@@ -1,0 +1,94 @@
+# Importing catalogs and assigning roles
+
+## Import settings
+
+The **Reference** defines the system into which Comparison is registered. For
+pixel-to-sky work place the astrometrized catalog in Reference. Import does not
+require IDs, RA/Dec, X/Y or magnitudes. The two previews show at most 150 rows;
+scientific operations and exports are not restricted to the preview.
+
+| Control | Meaning | Starting choice |
+|---|---|---|
+| File / Browse | Input catalog, preserved on disk | Choose each input |
+| Profile | Preset describing how bytes become a table | `auto` for ordinary files |
+| HDU / dataset | Which table inside FITS/HDF5 to read | Blank for CSV/TSV/text/Parquet |
+| Import setup / preview | Bounded sample, separator and header review | Use for unfamiliar text |
+| Load catalogs | Read the inputs and enable Column roles | After checking the layout |
+
+Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
+Parquet and supported HDF5 datasets/column groups. File extension alone is not a
+complete schema. Text detection inspects content; unusual layouts may need explicit
+separator/header settings. A numeric first record is usually data, not column names.
+For headerless text, review the generated column names in the preview. Duplicate
+text header labels are disambiguated; select the displayed names after loading.
+Fixed-width, mixed-section or arbitrarily nested binary files are not universally
+readable merely because their extension matches a supported format.
+
+**Profile `hugs`** is only for the supported HUGS text schema, such as the supplied
+`hugs_cat.txt`; it supplies column names and documented missing-value rules. It is
+not a general-purpose setting for every HST catalog. Binary/HUGS layouts define
+their own structure, so separator/header controls are disabled in the preview.
+
+**FITS HDU:** a FITS file contains Header/Data Units. Enter a table extension name
+such as `CATALOG`, or its zero-based index (`1` is the first extension after the
+primary HDU). Blank works only when exactly one table is available. An image HDU
+is not a source catalog.
+
+**HDF5 dataset:** enter the internal dataset or column-group path, e.g. `/stars`.
+External HDF5 files require an explicit path. CataPack's own HDF5 export can select
+its embedded catalog automatically. A supported column group contains equal-length
+one-dimensional column datasets; a supported structured dataset is a one-dimensional
+record array. This field is not the path of a second file.
+
+## Column roles
+
+After loading, **Catalogs → Column roles** offers selectors populated from the
+actual columns. Configure both catalogs and click **Apply column roles**. Merely
+changing a selector does not apply the draft. Invalid assignments do not replace
+the previous valid configuration. Applying roles clears analyses tied to old roles.
+
+| Role | Required when | Important detail |
+|---|---|---|
+| External ID | Optional | Blank creates a local row index; it cannot identify the same star across files |
+| RA and Dec | Celestial matching/reference | Assign both, with explicit units and ICRS interpretation |
+| RA unit / Dec unit | When sky columns are assigned | Normally degrees; hourangle for RA means hours × 15 degrees |
+| Epoch | Optional metadata | No automatic proper-motion propagation |
+| X and Y / unit | Native registration or native matching | Both axes must use compatible units and conventions |
+| Spatial reference | Automatic and manual fitting | Sky uses TAN arcsec; XY uses native columns; None leaves fitting unconfigured |
+| Magnitude / uncertainty | Photometric combination | Primary measurement and its error in magnitude units |
+| Sampling priority | Geometric initialization | Smaller values rank first; not a full-data filtering rule |
+| Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank excludes no finite sentinel |
+
+IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
+remain separate rows; source-row identity distinguishes them. Generated row indices
+are local to an input, so equal row numbers in different catalogs are not evidence
+of a correspondence. Non-finite priorities are unavailable to initialization.
+Exclude a finite sentinel such as `0` only when the catalog documents it as missing;
+zero may be a valid magnitude. Priority exclusion does not erase photometric values
+or input rows and is not used for spherical sky-seed matching.
+
+The display plane in Fields & pairs changes the visualization, **not these roles**.
+Additional Combination catalogs can also receive roles here after loading.
+
+![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
+
+## Python import and export
+
+```python
+from catapack import read_catalog, SkyColumns, write_catalog
+reference = read_catalog("reference.csv", id_column="star",
+    sky=SkyColumns("ra", "dec", "icrs", epoch="J2015.0"))
+detector = read_catalog("detector.csv")  # generated local ID; no sky required
+write_catalog(reference, "reference.parquet")
+```
+
+Use `hdu="CATALOG"` for a FITS table or `dataset="/stars"` for HDF5. Use
+`inspect_catalog` / `preview_catalog` to examine the schema before a full read.
+The API accepts explicit text format, delimiter, header and name options; see its
+signatures in the [API reference](api.rst).
+
+**Export reference / comparison** writes all original loaded rows and applied role
+metadata. It does not export the fitted transformation. CSV/TSV exports include a
+CataPack metadata sidecar: keep it next to the table and use `read_export` for
+restoration of exported metadata. Binary exports embed metadata. Renaming/moving
+only part of a multi-file product can lose that context.

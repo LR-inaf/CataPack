@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible beta problem
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please avoid credentials and private catalog contents. Synthetic or anonymized reproducers are preferred."
+  - type: input
+    id: version
+    attributes:
+      label: CataPack version
+      placeholder: "0.12.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Python version
+      placeholder: "Windows 11 / Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps, format, column roles and parameters
+      description: Include interface used, selected coordinate frame, units and alignment/matching settings.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error message or diagnostic output
+      render: text

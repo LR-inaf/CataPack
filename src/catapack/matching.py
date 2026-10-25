@@ -1,0 +1,314 @@
+"""Spherical candidate search with explicit ambiguity and assignment policies."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+from typing import Callable, Literal
+
+import numpy as np
+import pandas as pd
+from astropy import units as u
+from scipy.spatial import cKDTree
+
+from .catalog import Catalog
+from .errors import CancelledError, CandidateLimitError, MatchError
+
+
+def _vectors(ra, dec):
+    ra, dec = np.deg2rad(ra), np.deg2rad(dec)
+    return np.column_stack((np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)))
+
+
+def _check_cancel(cancel):
+    if cancel is not None and cancel():
+        raise CancelledError("Crossmatch cancelled by the caller.")
+
+
+@dataclass
+class MatchResult:
+    """Candidates, accepted matches and unmatched records, all in memory.
+
+    index columns are positions in the passed tables; row columns are original
+    zero-based source data rows, stable after Catalog.take(). IDs may repeat.
+    """
+
+    left: Catalog
+    right: Catalog
+    candidates: pd.DataFrame
+    unmatched_left: pd.DataFrame
+    unmatched_right: pd.DataFrame
+    config: dict
+    left_xy: np.ndarray | None = None
+    right_xy: np.ndarray | None = None
+
+    @property
+    def distance_column(self):
+        """Return distance for planar results or separation_arcsec for original-sky results."""
+        return "distance" if self.config.get("metric")=="planar" else "separation_arcsec"
+
+    @property
+    def distance_unit(self):
+        """Return the declared distance unit; original-sky matching defaults to arcsec."""
+        return self.config.get("distance_unit","arcsec")
+
+    @property
+    def matches(self):
+        """Return the accepted subset of the candidate table; rejected candidates remain available separately."""
+        return self.candidates.loc[self.candidates["accepted"]].reset_index(drop=True).copy()
+
+    def summary(self):
+        """Return input/accepted/ambiguous/unmatched counts and search configuration."""
+        matches = self.matches
+        sep = matches[self.distance_column].to_numpy()
+        return {"left_rows": len(self.left), "right_rows": len(self.right),
+                "candidate_pairs": len(self.candidates), "accepted_pairs": len(matches),
+                "ambiguous_candidate_pairs": int(self.candidates["ambiguous"].sum()),
+                "matched_left_rows": int(matches["left_index"].nunique()),
+                "matched_right_rows": int(matches["right_index"].nunique()),
+                "unmatched_left_rows": len(self.unmatched_left),
+                "unmatched_right_rows": len(self.unmatched_right),
+                ("median_distance" if self.distance_column=="distance" else "median_separation_arcsec"): float(np.median(sep)) if len(sep) else None,
+                ("p95_distance" if self.distance_column=="distance" else "p95_separation_arcsec"): float(np.quantile(sep, .95)) if len(sep) else None,
+                "config": dict(self.config)}
+
+    def joined(self, *, left_columns=None, right_columns=None):
+        """Accepted pairs plus selected original columns, prefixed by side.
+
+        A positional join deliberately avoids duplicate astronomical IDs.
+        """
+        pairs = self.matches
+        lt = self.left.table if left_columns is None else self.left.table[list(left_columns)]
+        rt = self.right.table if right_columns is None else self.right.table[list(right_columns)]
+        lt = lt.iloc[pairs["left_index"].to_numpy()].reset_index(drop=True).add_prefix("left.")
+        rt = rt.iloc[pairs["right_index"].to_numpy()].reset_index(drop=True).add_prefix("right.")
+        return pd.concat([pairs, lt, rt], axis=1)
+
+    def write(self, directory, *, overwrite=False):
+        """Explicitly write results and provenance. Existing outputs are protected."""
+        directory = Path(directory)
+        files = {"candidates.csv": self.candidates, "matches.csv": self.matches,
+                 "unmatched_left.csv": self.unmatched_left, "unmatched_right.csv": self.unmatched_right}
+        targets = [directory / name for name in (*files, "manifest.json")]
+        if not overwrite and any(path.exists() for path in targets):
+            raise FileExistsError(f"Result output already exists in {directory}")
+        from . import __version__
+        manifest = {"schema_version": 1, "catapack_version": __version__, "summary": self.summary(),
+                    "left_source": self.left.source_id, "right_source": self.right.source_id,
+                    "left_metadata": self.left.metadata, "right_metadata": self.right.metadata,
+                    "left_sky": asdict(self.left.sky) if self.left.sky else None, "right_sky": asdict(self.right.sky) if self.right.sky else None,
+                    "row_numbering": "zero-based source data records; header lines excluded"}
+        serialized = json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False)
+        directory.mkdir(parents=True, exist_ok=True)
+        for name, table in files.items():
+            table.to_csv(directory / name, index=False)
+        (directory / "manifest.json").write_text(serialized, encoding="utf-8")
+        return directory
+
+
+def crossmatch(
+    left: Catalog,
+    right: Catalog,
+    *,
+    radius: u.Quantity,
+    policy: Literal["unique", "greedy", "all"] = "unique",
+    batch_size: int = 20_000,
+    max_candidates: int = 1_000_000,
+    invalid: Literal["error", "exclude"] = "error",
+    progress: Callable[[int, int], None] | None = None,
+    cancel: Callable[[], bool] | None = None,
+    workers: int = 1,
+) -> MatchResult:
+    """Search great-circle neighbors without an all-by-all distance matrix.
+
+    ``unique`` accepts only isolated one-to-one candidates on both sides.
+    ``greedy`` processes increasing separation with source-row tie breaks,
+    accepting each row at most once. It is not a global optimum.
+    ``all`` accepts all candidates and may return many-to-many relations.
+
+    Both catalogs must declare ICRS coordinates. No frame conversion, proper
+    motion propagation, photometric cut or astrometric fitting is performed.
+    Candidate pairs stay in memory; a pre-allocation budget guards dense searches.
+    Batching bounds queries, not the whole catalog or spatial index.
+    """
+    if not isinstance(radius, u.Quantity) or not radius.isscalar:
+        raise MatchError("radius must be a scalar angular Quantity, e.g. 0.3 * u.arcsec.")
+    try:
+        rad = float(radius.to_value(u.rad))
+    except u.UnitConversionError as exc:
+        raise MatchError("radius must have angular units.") from exc
+    if not np.isfinite(rad) or not 0 < rad <= np.pi:
+        raise MatchError("radius must be finite, positive and at most 180 degrees.")
+    if policy not in ("unique", "greedy", "all") or invalid not in ("error", "exclude"):
+        raise MatchError("Unknown assignment policy or invalid-coordinate policy.")
+    if any(isinstance(v, bool) or not isinstance(v, int) or v < 1 for v in (batch_size, max_candidates)):
+        raise MatchError("batch_size and max_candidates must be positive integers.")
+    _check_cancel(cancel)
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers == 0 or workers < -1:
+        raise MatchError("workers must be -1 or a positive integer.")
+    coordinates, valid = [], []
+    for catalog in (left, right):
+        ra, dec = catalog.coordinates_deg()
+        ok = np.isfinite(ra) & np.isfinite(dec) & (ra >= 0) & (ra < 360) & (dec >= -90) & (dec <= 90)
+        if invalid == "error" and not ok.all():
+            raise MatchError(f"Invalid coordinates in {catalog.source_id}: {int((~ok).sum())} rows.")
+        valid.append(ok)
+        coordinates.append(_vectors(ra[ok], dec[ok]))
+    lmap, rmap = (np.flatnonzero(ok) for ok in valid)
+    lv, rv = coordinates
+    tree = cKDTree(rv) if len(rv) else None
+    left_parts, right_parts, separations = [], [], []
+    total = 0
+    chord = 2 * np.sin(rad / 2) + 8 * np.finfo(float).eps
+    if progress:
+        progress(0, len(lv))
+    for start in range(0, len(lv), batch_size):
+        _check_cancel(cancel)
+        stop = min(start + batch_size, len(lv))
+        if tree is not None:
+            counts = tree.query_ball_point(lv[start:stop], chord, return_length=True, workers=workers)
+            prospective = int(counts.sum())
+            if total + prospective > max_candidates:
+                raise CandidateLimitError(
+                    f"Candidate budget ({max_candidates}) exceeded. Reduce radius, filter catalogs "
+                    "or explicitly increase max_candidates; no full pair matrix was allocated.")
+            total += prospective
+            if prospective:
+                groups = tree.query_ball_point(lv[start:stop], chord, return_sorted=True, workers=workers)
+                li = np.repeat(np.arange(start, stop), counts)
+                ri = np.concatenate([np.asarray(group, dtype=np.int64) for group in groups if len(group)])
+                a, b = lv[li], rv[ri]
+                sep = np.arctan2(np.linalg.norm(np.cross(a, b), axis=1), np.einsum("ij,ij->i", a, b))
+                within = sep <= rad + 8 * np.finfo(float).eps
+                left_parts.append(lmap[li[within]])
+                right_parts.append(rmap[ri[within]])
+                separations.append(sep[within])
+        if progress:
+            progress(stop, len(lv))
+    _check_cancel(cancel)
+    li = np.concatenate(left_parts) if left_parts else np.empty(0, dtype=np.int64)
+    ri = np.concatenate(right_parts) if right_parts else np.empty(0, dtype=np.int64)
+    sep = np.concatenate(separations) if separations else np.empty(0)
+    order = np.lexsort((right.source_rows[ri], left.source_rows[li], sep))
+    li, ri, sep = li[order], ri[order], sep[order]
+    lc, rc = np.bincount(li, minlength=len(left)), np.bincount(ri, minlength=len(right))
+    ambiguous = (lc[li] > 1) | (rc[ri] > 1)
+    accepted = np.ones(len(li), dtype=bool)
+    if policy == "unique":
+        accepted = ~ambiguous
+    elif policy == "greedy":
+        used_l, used_r = np.zeros(len(left), dtype=bool), np.zeros(len(right), dtype=bool)
+        for pos, (i, j) in enumerate(zip(li, ri)):
+            if pos % 10_000 == 0:
+                _check_cancel(cancel)
+            accepted[pos] = not (used_l[i] or used_r[j])
+            if accepted[pos]:
+                used_l[i] = used_r[j] = True
+    candidates = pd.DataFrame({
+        "left_index": li, "right_index": ri,
+        "left_row": left.source_rows[li], "right_row": right.source_rows[ri],
+        "left_id": left.table[left.id_column].iloc[li].to_numpy(dtype=str),
+        "right_id": right.table[right.id_column].iloc[ri].to_numpy(dtype=str),
+        "separation_arcsec": np.rad2deg(sep) * 3600,
+        "left_candidate_count": lc[li], "right_candidate_count": rc[ri],
+        "ambiguous": ambiguous, "accepted": accepted,
+        "reason": np.where(accepted, "accepted", "ambiguous" if policy == "unique" else "assignment_conflict"),
+    })
+
+    def unmatched(catalog, indices, good, counts):
+        matched = np.zeros(len(catalog), dtype=bool)
+        matched[indices] = True
+        positions = np.flatnonzero(~matched)
+        reason = np.where(~good[positions], "invalid_coordinates",
+                          np.where(counts[positions] == 0, "no_candidate",
+                                   "ambiguous" if policy == "unique" else "assignment_conflict"))
+        return pd.DataFrame({"index": positions, "source_row": catalog.source_rows[positions],
+                             "id": catalog.table[catalog.id_column].iloc[positions].to_numpy(dtype=str),
+                             "candidate_count": counts[positions], "reason": reason})
+
+    config = {"radius_arcsec": float(radius.to_value(u.arcsec)), "policy": policy,
+              "invalid": invalid, "batch_size": batch_size, "max_candidates": max_candidates,
+              "frame": "icrs", "epoch_propagated": False,
+              "epoch_note": "Positions compared as supplied; no proper motion or epoch correction.",
+              "left_epoch": left.sky.epoch, "right_epoch": right.sky.epoch}
+    return MatchResult(left, right, candidates, unmatched(left, li[accepted], valid[0], lc),
+                       unmatched(right, ri[accepted], valid[1], rc), config)
+
+
+def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_columns=("x","y"),
+                      right_columns=("x","y"),unit="pixel",policy="unique",batch_size=20000,
+                      max_candidates=1_000_000,invalid="error",workers=1,progress=None,cancel=None,context=None):
+    """Match positions already expressed in ONE declared common plane.
+
+    radius is numeric in unit. Optional arrays allow registered coordinates while
+    results remain bound to original catalogs/row identities. No fit or sky inference.
+    Full candidate counts/assignments are global across batches, as in crossmatch.
+    """
+    if isinstance(radius,(bool,np.bool_)) or not isinstance(radius,(int,float,np.integer,np.floating)) or not np.isfinite(radius) or radius<=0:
+        raise MatchError("Planar radius must be a positive finite number in the declared plane unit.")
+    if policy not in ("unique","greedy","all") or invalid not in ("error","exclude") or not isinstance(unit,str) or not unit.strip():
+        raise MatchError("Declare a plane unit and valid assignment/coordinate policies.")
+    if (any(type(v) is not int or v<1 for v in (batch_size,max_candidates)) or type(workers) is not int or workers==0 or workers < -1):
+        raise MatchError("Invalid batch size, candidate limit or workers.")
+    _check_cancel(cancel)
+    coordinates=[];valid=[]
+    for cat,xy,columns in ((left,left_xy,left_columns),(right,right_xy,right_columns)):
+        points=np.array(cat.table[list(columns)].to_numpy(float,na_value=np.nan) if xy is None else xy,dtype=float,copy=True)
+        if points.shape!=(len(cat),2):raise MatchError("Planar coordinates must be an N-by-2 array aligned with each catalog.")
+        ok=np.isfinite(points).all(axis=1)
+        if invalid=="error" and not ok.all():raise MatchError("Non-finite planar coordinates; use invalid='exclude' to retain flagged unmatched rows.")
+        points.flags.writeable=False
+        coordinates.append(points);valid.append(ok)
+    _check_cancel(cancel)
+    lv,rv=[points[good] for points,good in zip(coordinates,valid)]
+    lm,rm=[np.flatnonzero(good) for good in valid]
+    tree=cKDTree(rv) if len(rv) else None
+    lp=[];rp=[];ds=[];total=0
+    if progress:progress(0,len(lv))
+    for start in range(0,len(lv),batch_size):
+        _check_cancel(cancel);stop=min(start+batch_size,len(lv))
+        if tree is not None:
+            counts=tree.query_ball_point(lv[start:stop],radius,return_length=True,workers=workers)
+            prospective=int(counts.sum())
+            if total+prospective>max_candidates:raise CandidateLimitError("Planar candidate budget exceeded; reduce the radius or increase max_candidates.")
+            total+=prospective
+            if prospective:
+                groups=tree.query_ball_point(lv[start:stop],radius,return_sorted=True,workers=workers)
+                a=np.repeat(np.arange(start,stop),counts)
+                b=np.concatenate([np.asarray(g,dtype=np.int64) for g in groups if len(g)])
+                distance=np.linalg.norm(lv[a]-rv[b],axis=1)
+                keep=distance<=radius
+                lp.append(lm[a[keep]]);rp.append(rm[b[keep]]);ds.append(distance[keep])
+        if progress:progress(stop,len(lv))
+    _check_cancel(cancel)
+    li=np.concatenate(lp) if lp else np.empty(0,np.int64)
+    ri=np.concatenate(rp) if rp else np.empty(0,np.int64)
+    distance=np.concatenate(ds) if ds else np.empty(0,float)
+    order=np.lexsort((right.source_rows[ri],left.source_rows[li],distance))
+    li,ri,distance=li[order],ri[order],distance[order]
+    lc,rc=np.bincount(li,minlength=len(left)),np.bincount(ri,minlength=len(right))
+    ambiguous=(lc[li]>1)|(rc[ri]>1);accepted=np.ones(len(li),bool)
+    if policy=="unique":accepted=~ambiguous
+    elif policy=="greedy":
+        used_l,used_r=np.zeros(len(left),bool),np.zeros(len(right),bool)
+        for i,(a,b) in enumerate(zip(li,ri)):
+            if i%10000==0:_check_cancel(cancel)
+            accepted[i]=not(used_l[a] or used_r[b])
+            if accepted[i]:used_l[a]=used_r[b]=True
+    delta=coordinates[1][ri]-coordinates[0][li]
+    candidates=pd.DataFrame({"left_index":li,"right_index":ri,"left_row":left.source_rows[li],"right_row":right.source_rows[ri],
+        "left_id":left.table[left.id_column].iloc[li].to_numpy(str),"right_id":right.table[right.id_column].iloc[ri].to_numpy(str),
+        "distance":distance,"residual_x":delta[:,0],"residual_y":delta[:,1],
+        "left_x":coordinates[0][li,0],"left_y":coordinates[0][li,1],
+        "right_x":coordinates[1][ri,0],"right_y":coordinates[1][ri,1],
+        "left_candidate_count":lc[li],"right_candidate_count":rc[ri],"ambiguous":ambiguous,"accepted":accepted,
+        "reason":np.where(accepted,"accepted","ambiguous" if policy=="unique" else "assignment_conflict")})
+    def unmatched(cat,found,good,counts):
+        mask=np.zeros(len(cat),bool);mask[found]=True;pos=np.flatnonzero(~mask)
+        reason=np.where(~good[pos],"invalid_coordinates",np.where(counts[pos]==0,"no_candidate","ambiguous" if policy=="unique" else "assignment_conflict"))
+        return pd.DataFrame({"index":pos,"source_row":cat.source_rows[pos],"id":cat.table[cat.id_column].iloc[pos].to_numpy(str),"candidate_count":counts[pos],"reason":reason})
+    config={"metric":"planar","distance_unit":unit,"radius":float(radius),"policy":policy,"invalid":invalid,
+            "batch_size":batch_size,"max_candidates":max_candidates,"epoch_propagated":False,
+            "context":dict(context or {}),"left_columns":list(left_columns),"right_columns":list(right_columns)}
+    return MatchResult(left,right,candidates,unmatched(left,li[accepted],valid[0],lc),unmatched(right,ri[accepted],valid[1],rc),
+                       config,*coordinates)

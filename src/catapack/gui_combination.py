@@ -1,0 +1,436 @@
+"""Desktop recipe builder. All scientific operations delegate to the public API."""
+from __future__ import annotations
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+from astropy import units as u
+
+from .associations import AssociationSet, CombinationError
+from .catalog import SkyColumns
+from .combination import CombinationRecipe
+from .io import read_catalog
+from .matching import crossmatch
+from .gui_help import help_tree, COMMON_HELP, hint, field_help
+
+
+def describe_source(cat):
+    path = cat.metadata.get("loaded_from") or cat.metadata.get("path")
+    if not path:
+        return None
+    path = str(Path(path).resolve())
+    roles = {"id_column": None if cat.metadata.get("generated_id") else cat.id_column,
+             "sky": asdict(cat.sky) if cat.sky else None}
+    if Path(path+".catapack.json").exists() or cat.metadata.get("loaded_from"):
+        return {"path": path, "exported": True, "roles": roles}
+    options = {"id_column": cat.metadata.get("import_id_column", roles["id_column"])}
+    if "preserve_text" in cat.metadata:
+        options["preserve_text"] = cat.metadata["preserve_text"]
+    for key, value in (("format", cat.metadata.get("format")), ("names", cat.metadata.get("names")),
+                       ("profile", cat.metadata.get("profile")), ("null_values", cat.metadata.get("null_values")),
+                       ("hdu", cat.metadata.get("fits_hdu")), ("dataset", cat.metadata.get("hdf5_dataset"))):
+        if value:
+            options[key] = int(value) if key == "hdu" and str(value).isdigit() else value
+    if "header" in cat.metadata:
+        options["header"] = cat.metadata["header"]
+    if cat.metadata.get("delimiter") is not None:
+        options["delimiter"] = cat.metadata["delimiter"]
+    return {"path": path, "options": options, "roles": roles}
+
+
+class CombinationWorkspace:
+    def __init__(self, app, parent):
+        self.app = app
+        self.specs, self.extra_catalogs = [], {}
+        self.bound = self.loaded_recipe = self.result = None
+        self.binding_boxes = []
+        self.selection = tk.StringVar()
+        self.join = tk.StringVar(value="reference")
+        self.link_mode = tk.StringVar(value="Matching")
+        self.info = tk.StringVar(value="Use loaded catalogs (a: reference, b: comparison), or open a complete recipe.")
+        top = ttk.Frame(parent); top.pack(fill="x")
+        for label, variable, values, width in (("Matching", self.link_mode, ["Matching", "Alignment", "Explicit IDs"], 23),
+                                                ("Objects to retain", self.join, ["reference", "common", "outer"], 14)):
+            frame = ttk.Frame(top); frame.pack(side="left", padx=(0, 12))
+            ttk.Label(frame, text=label).pack(anchor="w")
+            widget = ttk.Combobox(frame, textvariable=variable, values=values, state="readonly", width=width)
+            widget.pack(); self.binding_boxes.append(widget)
+        app._button(top, "Use current catalogs", self.use_current).pack(side="left", pady=(18, 0))
+        app._button(top, "Add catalog…", self.add_catalog_dialog).pack(side="left", padx=8, pady=(18, 0))
+        app._button(top, "Open recipe…", self.open_recipe).pack(side="right", pady=(18, 0))
+        ttk.Label(parent, text="reference: every row of a · common: present in all · outer: include other objects; no transitive merging.",
+                  wraplength=1050, style="Subtitle.TLabel").pack(anchor="w", pady=6)
+        ttk.Label(parent, textvariable=self.info, wraplength=1050).pack(anchor="w", pady=(0, 5))
+
+        # Reserve controls and status before allocating the resizable body.
+        footer = ttk.Frame(parent); footer.pack(side="bottom", fill="x", pady=(9, 0))
+        app._button(footer, "Preview", lambda: self.run(preview=True), style="Accent.TButton").pack(side="left")
+        app._button(footer, "Calculate all", self.run).pack(side="left", padx=7)
+        app._button(footer, "Save recipe…", self.save_recipe).pack(side="left")
+        app._button(footer, "Export result…", self.export_result).pack(side="left", padx=7)
+        app._button(footer, "Export blocks…", self.export_blocks).pack(side="left")
+        settings = ttk.Frame(parent); settings.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Label(settings, text="Object filter (e.g. IN2 or a.mag < 20)").pack(side="left")
+        ttk.Entry(settings, textvariable=self.selection, width=35).pack(side="left", padx=8, fill="x", expand=True)
+        self.batch = tk.StringVar(value="10000")
+        self.memory = tk.StringVar(value="64")
+        ttk.Label(settings, text="Objects/block").pack(side="left")
+        ttk.Entry(settings, textvariable=self.batch, width=7).pack(side="left", padx=5)
+        ttk.Label(settings, text="Numeric work MB*").pack(side="left")
+        ttk.Entry(settings, textvariable=self.memory, width=6).pack(side="left", padx=5)
+        note = ttk.Label(parent, text="* Target for temporary numeric arrays, not total RAM. Inputs and associations remain in memory. Preview examines the first 500 objects.",
+                         wraplength=1050, style="Subtitle.TLabel")
+        note.pack(side="bottom", anchor="w", pady=(5, 0))
+
+        body = ttk.Panedwindow(parent, orient="horizontal"); body.pack(fill="both", expand=True)
+        editor, preview = ttk.Frame(body, padding=(0, 0, 12, 0)), ttk.Frame(body)
+        body.add(editor, weight=1); body.add(preview, weight=2)
+        self.editor_tabs = ttk.Notebook(editor); self.editor_tabs.pack(fill="x")
+        form_page, legacy, output_page = (ttk.Frame(self.editor_tabs, padding=8) for _ in range(3))
+        self.editor_tabs.pack_forget(); self.editor_tabs.pack(fill="both", expand=True)
+        self.editor_tabs.add(form_page, text="Build column"); self.editor_tabs.add(legacy, text="CataComb")
+        self.editor_tabs.add(output_page, text="Output columns")
+        self.form_actions = ttk.Frame(form_page); self.form_actions.pack(side="bottom", fill="x")
+        scrollbox = ttk.Frame(form_page); scrollbox.pack(fill="both", expand=True)
+        self.form_canvas = tk.Canvas(scrollbox, background=app.colors["bg"], highlightthickness=0, width=360)
+        bar = ttk.Scrollbar(scrollbox, orient="vertical", command=self.form_canvas.yview)
+        bar.pack(side="right", fill="y"); self.form_canvas.pack(side="left", fill="both", expand=True)
+        self.form_canvas.configure(yscrollcommand=bar.set)
+        form = ttk.Frame(self.form_canvas)
+        item = self.form_canvas.create_window((0, 0), window=form, anchor="nw")
+        form.bind("<Configure>", lambda _: self.form_canvas.configure(scrollregion=self.form_canvas.bbox("all")))
+        self.form_canvas.bind("<Configure>", lambda e: self.form_canvas.itemconfigure(item, width=e.width))
+        self.values = {}
+        def field(label, key, default="", choices=None):
+            ttk.Label(form, text=label).pack(anchor="w", pady=(5, 1))
+            v = tk.StringVar(value=default); self.values[key] = v
+            w = ttk.Combobox(form, textvariable=v, values=choices) if choices is not None else ttk.Entry(form, textvariable=v)
+            w.pack(fill="x")
+            return w
+        field("Output column name", "name", "result")
+        field("Operation", "operation", "Expression", ["Expression", "First valid", "Mean", "Weighted mean", "Scatter", "Mean error", "Color (A−B)", "Photometry"])
+        self.reference_box = field("Expression or column list (comma separated)", "values", "a.id", [])
+        field("Errors for weighted mean / photometry (optional)", "errors")
+        row = ttk.Frame(form); row.pack(fill="x", pady=6)
+        self.band, self.system, self.space = tk.StringVar(), tk.StringVar(), tk.StringVar(value="magnitude")
+        for label, var, choices in (("Band", self.band, None), ("System", self.system, None), ("Average in", self.space, ["magnitude", "flux"])):
+            cell = ttk.Frame(row); cell.pack(side="left", fill="x", expand=True, padx=(0, 5))
+            ttk.Label(cell, text=label).pack(anchor="w")
+            widget = ttk.Entry(cell, textvariable=var, width=9) if choices is None else ttk.Combobox(cell, textvariable=var, values=choices, width=11)
+            widget.pack(fill="x")
+        self.comparable = tk.BooleanVar()
+        ttk.Checkbutton(form, text="Photometry: comparable band and system", variable=self.comparable).pack(anchor="w")
+        self.sigma, self.minimum = tk.StringVar(), tk.StringVar(value="1")
+        row = ttk.Frame(form); row.pack(fill="x", pady=5)
+        ttk.Label(row, text="Clipping σ (blank: none)").pack(side="left")
+        ttk.Entry(row, textvariable=self.sigma, width=5).pack(side="left", padx=5)
+        ttk.Label(row, text="Min. measurements").pack(side="left")
+        ttk.Entry(row, textvariable=self.minimum, width=4).pack(side="left", padx=5)
+        app._button(self.form_actions, "Add / update column", self.add_column).pack(fill="x", pady=(6, 0))
+        ttk.Label(legacy, text="Expressions separated by ;\nExample: ID; AVE(mag_[1-3]); a.mag-b.mag", wraplength=350).pack(anchor="w")
+        self.legacy_expression, self.legacy_names = tk.StringVar(value="ID; N_PRESENT"), tk.StringVar(value="association_id; n_catalogs")
+        expressions = ttk.Entry(legacy, textvariable=self.legacy_expression)
+        expressions.pack(fill="x", pady=8)
+        hint(expressions, "CataComb output expressions separated by semicolons. Example: ID; AVE(mag_[1-3]); a.mag-b.mag. Only the documented expression language is accepted, not Python code.", app)
+        ttk.Label(legacy, text="Output names in the same order, separated by ;").pack(anchor="w")
+        names = ttk.Entry(legacy, textvariable=self.legacy_names)
+        names.pack(fill="x", pady=8)
+        hint(names, "One unique output column name per expression, in the same order, separated by semicolons. Leave blank to generate names automatically.", app)
+        app._button(legacy, "Import expressions", self.import_legacy).pack(fill="x")
+        ttk.Label(legacy, text="Plain lists: first valid value. AVE/WAVE: measurements to combine. Statistics use symmetric clipping and valid uncertainties.", wraplength=350).pack(anchor="w", pady=12)
+        row = ttk.Frame(output_page); row.pack(side="bottom", fill="x", pady=(5, 0))
+        app._button(row, "Remove selected", self.remove_column).pack(side="left")
+        table_box = ttk.Frame(output_page); table_box.pack(fill="both", expand=True)
+        self.spec_table = ttk.Treeview(table_box, columns=("name", "expression"), show="headings", height=3)
+        self.spec_table.heading("name", text="Column"); self.spec_table.heading("expression", text="Operation")
+        self.spec_table.column("name", width=110); self.spec_table.column("expression", width=210)
+        specs_scroll = ttk.Scrollbar(table_box, orient="vertical", command=self.spec_table.yview)
+        specs_scroll.pack(side="right", fill="y")
+        self.spec_table.configure(yscrollcommand=specs_scroll.set)
+        self.spec_table.pack(fill="both", expand=True, pady=(8, 0))
+        self.spec_table.bind("<<TreeviewSelect>>", self.edit_column)
+        ttk.Label(preview, text="PREVIEW AND RESULTS", style="Subtitle.TLabel").pack(anchor="w")
+        self.preview_table = app._table(preview)
+        for widget,description in zip(self.binding_boxes,(
+            "Matching uses the accepted result from the Matching tab, whether original sky, registered plane or an explicitly common native plane. Alignment uses accepted correspondences from the fitted geometric model, including pixel-only data. Explicit IDs joins exact external identifiers; these must be unique and have the same meaning across inputs, and generated local indices cannot identify stars across catalogs. Loaded recipes retain their verified associations until Use current catalogs is selected.",
+            "reference retains every row of reference a, with missing values where secondary catalogs have no match. common retains only objects present in every catalog. outer also appends unmatched secondary sources as separate objects; it does not infer transitive links between different secondary catalogs. Each object has at most one row per input catalog.")):
+            hint(widget,description,app)
+        help_tree(parent, app, COMMON_HELP)
+        for variable in (self.selection, self.join, self.link_mode):
+            variable.trace_add("write", lambda *_: setattr(self, "result", None))
+
+    def error(self, exc):
+        self.app.last_error = str(exc)
+        self.app.status.set(str(exc))
+
+    def refresh_columns(self):
+        self.spec_table.delete(*self.spec_table.get_children())
+        for i, spec in enumerate(self.specs):
+            self.spec_table.insert("", "end", iid=str(i), values=(spec["name"], spec.get("expression", "Photometry")))
+        self.result = None
+        self.editor_tabs.tab(2, text=f"Output columns ({len(self.specs)})")
+
+    def edit_column(self, _=None):
+        selected = self.spec_table.selection()
+        if not selected:
+            return
+        spec = self.specs[int(selected[0])]
+        self.values["name"].set(spec["name"])
+        if "expression" in spec:
+            self.values["operation"].set("Expression")
+            self.values["values"].set(spec["expression"])
+            self.values["errors"].set("")
+        else:
+            config = spec["photometry"]
+            self.values["operation"].set("Photometry")
+            self.values["values"].set(",".join(config["values"]))
+            self.values["errors"].set(",".join(config.get("errors") or []))
+            self.band.set(config["band"]); self.system.set(config["system"])
+            self.space.set(config.get("space", "magnitude")); self.comparable.set(config.get("comparable", False))
+        options = spec.get("statistics", spec.get("photometry", {}))
+        self.sigma.set("" if options.get("sigma") is None else str(options["sigma"]))
+        self.minimum.set(str(options.get("min_count", 1)))
+
+    def add_column(self):
+        try:
+            name, op, text, error = (self.values[k].get().strip() for k in ("name", "operation", "values", "errors"))
+            options = {"sigma": float(self.sigma.get()) if self.sigma.get().strip() else None,
+                       "min_count": int(self.minimum.get())}
+            if op == "Photometry":
+                config = {"values": [v.strip() for v in text.split(",")], "comparable": self.comparable.get(),
+                          "band": self.band.get().strip(), "system": self.system.get().strip(), "space": self.space.get(), **options}
+                if error:
+                    config["errors"] = [v.strip() for v in error.split(",")]
+                spec = {"name": name, "photometry": config}
+            else:
+                expression = text
+                functions = {"Mean": "AVE", "Weighted mean": "WAVE", "Scatter": "STDEV", "Mean error": "STERR"}
+                if op in functions:
+                    expression = f"{functions[op]}({text}"+(f":{error}" if op == "Weighted mean" and error else "")+")"
+                elif op == "Color (A−B)":
+                    parts = text.split(",")
+                    if len(parts) != 2:
+                        raise CombinationError("A color requires two comma-separated columns.")
+                    expression = f"({parts[0]})-({parts[1]})"
+                spec = {"name": name, "expression": expression, "statistics": options}
+            updated = [s for s in self.specs if s["name"] != name]+[spec]
+            CombinationRecipe(updated)
+            self.specs = updated
+            self.refresh_columns()
+        except (ValueError, TypeError) as exc:
+            self.error(exc)
+
+    def remove_column(self):
+        selected = self.spec_table.selection()
+        if selected:
+            del self.specs[int(selected[0])]
+            self.refresh_columns()
+
+    def import_legacy(self):
+        try:
+            names = [n.strip() for n in self.legacy_names.get().split(";")] if self.legacy_names.get().strip() else None
+            recipe = CombinationRecipe.from_catacomb(self.legacy_expression.get(), names=names)
+            self.specs = recipe.columns
+            self.refresh_columns()
+        except (ValueError, TypeError) as exc:
+            self.error(exc)
+
+    def use_current(self):
+        self.bound = self.loaded_recipe = self.result = None
+        self.extra_catalogs = {}
+        for widget in self.binding_boxes:
+            widget.configure(state="readonly")
+        self.info.set("Current catalogs: a = reference, b = comparison. Choose associations and objects to retain.")
+        self.update_references()
+
+    def update_references(self):
+        cats = self.bound.catalogs if self.bound else {"a": self.app.left, "b": self.app.right, **self.extra_catalogs}
+        self.reference_box["values"] = [f"{a}.{c}" for a,cat in cats.items() if cat is not None for c in cat.table]
+
+    def recipe(self):
+        return CombinationRecipe(self.specs, selection=self.selection.get().strip() or None,
+                                 statistics=self.loaded_recipe.statistics if self.loaded_recipe else {"sigma": None, "min_count": 1})
+
+    def capture(self):
+        recipe = self.recipe()
+        options = {"batch_size": int(self.batch.get()), "working_memory_mb": float(self.memory.get()),
+                   "cancel": self.app.cancel_event.is_set}
+        if self.bound is not None:
+            bound = self.bound
+            # Join selection belongs to the saved binding; UI changes do not silently
+            # rebuild a loaded association table against unrelated current catalogs.
+            return recipe, lambda: bound, options
+        cats = {"a": self.app.left, "b": self.app.right, **self.extra_catalogs}
+        if cats["a"] is None or cats["b"] is None:
+            raise CombinationError("Load catalogs first, or open a complete recipe.")
+        mode, join = self.link_mode.get(), self.join.get()
+        match, alignment = self.app.result, self.app.alignment
+        radius, policy = float(self.app.fields["radius"].get()), self.app.fields["policy"].get()
+        angular_radius=self.app.angular_match_radius() if self.extra_catalogs and cats["a"].sky is not None else None
+        def build():
+            if mode == "Explicit IDs":
+                return AssociationSet.from_ids(cats, reference="a", join=join)
+            if mode == "Alignment":
+                if alignment is None:
+                    raise CombinationError("Align the current catalogs first.")
+                links = {"b": alignment}
+            else:
+                if match is None:
+                    raise CombinationError("Match the current catalogs first.")
+                links = {"b": match}
+            for alias, cat in cats.items():
+                if alias in ("a", "b"):
+                    continue
+                if cats["a"].sky is None or cat.sky is None:
+                    raise CombinationError(f"Additional catalog {alias} needs a common sky frame or explicit positional links through the Python API; pixel coordinates cannot be treated as RA/Dec.")
+                links[alias] = crossmatch(cats["a"], cat, radius=angular_radius*u.arcsec, policy=policy,
+                                         cancel=self.app.cancel_event.is_set)
+            return AssociationSet.from_links(cats, links, reference="a", join=join)
+        return recipe, build, options
+
+    def run(self, *, preview=False):
+        try:
+            recipe, build, options = self.capture()
+        except (ValueError, TypeError) as exc:
+            self.error(exc); return
+        if preview:
+            options["limit"] = 500
+        signature = (recipe.to_dict(), self.join.get(), self.link_mode.get(), self.bound)
+        def operation():
+            associations = build()
+            return recipe.execute(associations, **options), associations
+        def accept(value):
+            result, associations = value
+            try:
+                unchanged = (self.recipe().to_dict() == signature[0] and self.join.get() == signature[1]
+                             and self.link_mode.get() == signature[2] and self.bound is signature[3])
+            except (ValueError, TypeError):
+                unchanged = False
+            if not unchanged:
+                self.result = None
+                self.info.set("Settings changed during calculation: run a new preview or Calculate all.")
+                return
+            self.result = None if preview else result
+            scientific = [s["name"] for s in recipe.columns]
+            self.app._show(self.preview_table, result.table[scientific+[c for c in result.table if c not in scientific]])
+            self.info.set(f"{'Preview' if preview else 'Complete result'}: {len(result.table):,} objects · "
+                          f"{len(associations.catalogs)} catalogs · join {associations.join}. "
+                          f"{'Preview cannot be exported as a complete result.' if preview else 'Recipe and provenance are included in the export.'}")
+        self.app._start("Combining catalogs…", operation, accept)
+
+    def save_recipe(self):
+        try:
+            recipe, build, _ = self.capture()
+        except (ValueError, TypeError) as exc:
+            self.error(exc); return
+        path = filedialog.asksaveasfilename(parent=self.app.root, title="Save complete recipe", defaultextension=".json", filetypes=[("CataPack recipe", "*.json")])
+        if not path:
+            return
+        def operation():
+            associations = build()
+            recipe.inspect(associations)
+            sources = {a: describe_source(c) for a,c in associations.catalogs.items()}
+            if any(s is None for s in sources.values()):
+                sources = None
+            return recipe.save(path, associations, sources=sources, overwrite=True)
+        self.app._start("Saving recipe and associations…", operation,
+                        lambda _: self.info.set("Recipe saved. Source contents are checked before reuse."))
+
+    def open_recipe(self):
+        path = filedialog.askopenfilename(parent=self.app.root, title="Open recipe", filetypes=[("CataPack recipe", "*.json")])
+        if path:
+            self.load_recipe(path)
+
+    def load_recipe(self, path):
+        def accept(value):
+            recipe, bound = value
+            self.loaded_recipe, self.bound = recipe, bound
+            self.specs = recipe.columns
+            self.selection.set(recipe.selection or "")
+            self.refresh_columns()
+            if bound:
+                self.join.set(bound.join)
+                for widget in self.binding_boxes:
+                    widget.configure(state="disabled")
+                self.info.set("Recipe verified · "+" · ".join(f"{a}: {len(c):,} sources" for a,c in bound.catalogs.items())+
+                              ". To change associations: Use current catalogs.")
+            else:
+                for widget in self.binding_boxes:
+                    widget.configure(state="readonly")
+                self.info.set("Definition loaded. Current catalogs will be used.")
+            self.update_references()
+        self.app._start("Opening and verifying recipe…", lambda: CombinationRecipe.load(path), accept)
+
+    def export_result(self):
+        if not self.app._guard(self.result is not None, "Calculate all before exporting the complete result."):
+            return
+        result = self.result
+        path = self.app._save_path("Export combined catalog")
+        if path:
+            self.app._start("Exporting combined catalog…", lambda: result.write(path, overwrite=True), lambda _: None)
+
+    def export_blocks(self):
+        try:
+            recipe, build, options = self.capture()
+        except (ValueError, TypeError) as exc:
+            self.error(exc); return
+        # A save-file chooser selects a NEW directory name, not an existing folder.
+        path = filedialog.asksaveasfilename(parent=self.app.root, title="Name of a new folder for output blocks", defaultextension="")
+        if path:
+            self.app._start("Calculating and exporting Parquet blocks…",
+                            lambda: recipe.write_dataset(build(), path, **options),
+                            lambda s: self.info.set(f"Exported {s['objects_output']:,} objects in {len(s['parts'])} blocks."))
+
+    def add_catalog_dialog(self):
+        if self.bound is not None:
+            self.error("Choose Use current catalogs before adding catalogs; loaded recipe associations are already defined.")
+            return
+        window = tk.Toplevel(self.app.root)
+        window.title("Add a catalog to combination")
+        window.geometry("620x420"); window.transient(self.app.root)
+        box = ttk.Frame(window, padding=18); box.pack(fill="both", expand=True)
+        ttk.Label(box, text="New sources are linked to a. Sky matching uses the radius and policy from the Matching tab.", wraplength=570).pack(anchor="w")
+        fields = {}
+        for label, key, default in (("Alias (e.g. c)", "alias", f"cat{len(self.extra_catalogs)+3}"),
+                                    ("File", "path", ""),
+                                    ("hugs profile or blank", "profile", ""), ("FITS HDU / HDF5 dataset (optional)", "selector", "")):
+            ttk.Label(box, text=label).pack(anchor="w", pady=(5, 0))
+            fields[key] = tk.StringVar(value=default)
+            row = ttk.Frame(box); row.pack(fill="x")
+            entry = ttk.Entry(row, textvariable=fields[key])
+            entry.pack(side="left", fill="x", expand=True)
+            hint(entry, COMMON_HELP.get(label, field_help(key)), self.app)
+            if key == "path":
+                def browse():
+                    name = filedialog.askopenfilename(parent=window, title="Choose catalog")
+                    if name: fields["path"].set(name)
+                ttk.Button(row, text="Browse…", command=browse).pack(side="left", padx=6)
+        def load():
+            import re
+            alias = fields["alias"].get().strip()
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", alias) or alias in ("a", "b") or alias in self.extra_catalogs:
+                self.error("Choose a new alias using letters, digits and underscores."); return
+            try:
+                path = fields["path"].get().strip()
+                options = {}
+                if fields["profile"].get().strip(): options["profile"] = fields["profile"].get().strip()
+                selector = fields["selector"].get().strip()
+                if selector:
+                    key = "dataset" if Path(path).suffix.lower() in (".h5", ".hdf5", ".hd5") else "hdu"
+                    options[key] = int(selector) if key == "hdu" and selector.isdigit() else selector
+            except (ValueError, TypeError) as exc:
+                self.error(exc); return
+            window.destroy()
+            def accept(cat):
+                self.bound = self.result = None
+                self.extra_catalogs[alias] = cat
+                self.info.set("Additional catalogs: "+" · ".join(f"{a}: {len(c):,}" for a,c in self.extra_catalogs.items()))
+                self.update_references()
+                self.app.column_editor.refresh()
+                self.app.choose_columns()
+            self.app._start("Loading additional catalog…", lambda: read_catalog(path, **options), accept)
+        ttk.Button(box, text="Load catalog", command=load, style="Accent.TButton").pack(anchor="e", pady=12)
+        help_tree(box, self.app, COMMON_HELP)

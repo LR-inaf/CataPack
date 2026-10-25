@@ -1,0 +1,46 @@
+.venv/
+.tmp/
+.catapack-ui.json
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+build/
+dist/
+outputs/
+.megamemory/
+.codex/
+.serena/
+
+# Original source archive stays local; this repository distributes Python.
+/CataPack-2.2.0/
+
+# User-supplied astronomy catalogs are not beta distribution assets.
+/*.csv
+/*.tsv
+/*.fits
+/*.fit
+/*.parquet
+/*.h5
+/*.hdf5
+/*.hd5
+/hugs_cat.txt
+/NGC6749.CAT.v1
+/data/
+
+# Retain human-readable validation reports, not raw analysis products.
+/analysis/*
+!/analysis/*.md
+
+# Local credentials and editor/OS state.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+/docs/MEGAMEMORY.md

@@ -1,0 +1,85 @@
+"""Catalog registration shared by GUI, CLI and scientific Python clients."""
+from dataclasses import dataclass
+import numpy as np
+from astropy import units as u
+from .alignment import align, transform, project_sky, AlignmentError
+from .catalog import Catalog, SkyColumns
+from .matching import crossmatch
+
+
+@dataclass
+class RegistrationResult:
+    """Catalog-level registration with its fitted AlignmentResult and output catalog.
+
+    ``catalog`` preserves original measurements and adds registered coordinates;
+    moving/reference column tuples record the input geometry. ``summary()``
+    delegates to the fitted-pair report, not an independent WCS validation.
+    """
+    alignment: object
+    catalog: Catalog
+    moving_columns: tuple
+    reference_columns: tuple
+
+    def summary(self):
+        """Return the AlignmentResult fitted-pair summary; this is not held-out WCS validation."""
+        return self.alignment.summary()
+
+
+def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
+                      reference_columns=("x", "y"), reference_sky=False,
+                      sky_seed_radius=None, moving_priority=None, reference_priority=None, **options):
+    """Register moving into reference; sky roles must be explicitly declared.
+
+    reference_sky=True projects reference into TAN arcsec. Sky seed matching is
+    opt-in via an angular radius; no hidden use of moving sky coordinates occurs.
+    """
+    moving_columns, reference_columns = tuple(moving_columns), tuple(reference_columns)
+    plane = None
+    reference_is_sky = reference.sky is not None and reference_columns == (reference.sky.ra, reference.sky.dec)
+    if reference_sky:
+        if reference.sky is None:
+            raise AlignmentError("Declare reference SkyColumns before TAN registration.")
+        rxy, plane = project_sky(reference)
+    else:
+        rxy = reference.table[list(reference_columns)].to_numpy(float)
+    mxy = moving.table[list(moving_columns)].to_numpy(float)
+    if sky_seed_radius is not None:
+        if moving.sky is None or reference.sky is None or moving_columns != (moving.sky.ra, moving.sky.dec):
+            raise AlignmentError("Sky seeds require declared sky inputs on both sides.")
+        for cat, columns in ((moving, moving_columns), (reference, reference_columns)):
+            if cat is reference and plane:
+                continue
+            period = (360*u.deg).to_value(u.Unit(cat.sky.ra_unit))
+            if np.ptp(cat.table[columns[0]].to_numpy(float)) > period/2:
+                label = "reference" if cat is reference else "sky input"
+                raise AlignmentError(f"The {label} crosses the RA wrap. Use TAN fit inputs in Fields & pairs.")
+        seeds = crossmatch(reference, moving, radius=sky_seed_radius, policy="unique", cancel=options.get("cancel")).matches
+        if len(seeds) < 6:
+            raise AlignmentError("Fewer than six unique sky seed pairs. Review the Matching radius, sky-column roles and epochs, or use native X/Y inputs for triangle initialization.")
+        options["initial_pairs"] = seeds[["right_index", "left_index"]].to_numpy(dtype=np.int64)
+        moving_priority = reference_priority = None
+    options.setdefault("unit", "arcsec" if plane else (
+        reference.sky.ra_unit if reference_is_sky and reference.sky.ra_unit == reference.sky.dec_unit else
+        "native" if reference_is_sky else "pixel"))
+    result = align(mxy, rxy, moving_priority=moving_priority, reference_priority=reference_priority, **options)
+    result.model.reference_plane = plane
+    if sky_seed_radius is not None:
+        result.initialization = f"sky matches ({len(seeds):,} seeds, {sky_seed_radius.to_value(u.arcsec):g} arcsec)"
+    catalog = transform(moving, result.model, columns=moving_columns)
+    if plane or reference_is_sky:
+        if {"ra_aligned", "dec_aligned"} & set(catalog.table):
+            raise AlignmentError("Aligned sky output columns already exist. Rename them or reload the original catalog.")
+        if plane:
+            sky = plane.unproject(catalog.table[["x_aligned", "y_aligned"]].to_numpy(float))
+        else:
+            xy = catalog.table[["x_aligned", "y_aligned"]].to_numpy(float)
+            sky = np.column_stack(((xy[:, 0]*u.Unit(reference.sky.ra_unit)).to_value(u.deg) % 360,
+                                   (xy[:, 1]*u.Unit(reference.sky.dec_unit)).to_value(u.deg)))
+        catalog.table["ra_aligned"], catalog.table["dec_aligned"] = sky.T
+        catalog.sky = SkyColumns("ra_aligned", "dec_aligned", "icrs", epoch=moving.sky.epoch if moving.sky else None)
+        catalog.metadata["aligned_sky"] = True
+        if reference_is_sky and not plane:
+            catalog.metadata["units"].update(x_aligned=reference.sky.ra_unit, y_aligned=reference.sky.dec_unit)
+        if plane:
+            catalog.metadata["tangent_plane"] = {"ra_deg": plane.ra_deg, "dec_deg": plane.dec_deg}
+    return RegistrationResult(result, catalog, moving_columns, reference_columns)

@@ -1,0 +1,89 @@
+# Methods and interpretation
+
+## Coordinates and projection
+
+ICRS RA/Dec are spherical angles. Equal RA differences do not represent equal
+on-sky distances at different declinations. CataPack converts declared angular
+units to degrees for celestial operations; a unit declaration does not perform
+precession, equinox conversion or proper-motion propagation.
+
+For a field centered at (α₀, δ₀), TAN projects the sphere onto a tangent plane.
+With angles in radians and Δα = α − α₀:
+
+```text
+D = sin(δ₀) sin(δ) + cos(δ₀) cos(δ) cos(Δα)
+ξ = cos(δ) sin(Δα) / D
+η = [cos(δ₀) sin(δ) − sin(δ₀) cos(δ) cos(Δα)] / D
+```
+
+Convert these angular plane coordinates to arcseconds with 206264.806... arcsec/rad.
+TAN is a local projection, not a globally undistorted flat sky. Original-sky
+matching uses great-circle distance; planar matching uses Euclidean distance in
+its declared plane. Both require sensible input geometry, but their thresholds
+are not identical definitions at arbitrary field size.
+
+![Coordinate workflow](_static/coordinate-workflow.svg)
+
+## Discovery, model, rejection and assignment are separate
+
+**Discovery** identifies candidate star correspondences. Bounded triangle samples
+use geometric invariants to propose scale/rotation/reflection hypotheses. Local
+triangles limit neighbor combinations. Sky-seed matching is appropriate only when
+both selected inputs already have consistent declared sky positions. Manual
+controls are explicit user confirmations, not discovered hypotheses.
+
+**Model:** degree 1 is affine (translation plus a general 2×2 linear mapping).
+The total-degree polynomial basis begins `1, x, y, x², xy, y², ...` after input
+centering/scaling. A degree d model has `(d+1)(d+2)/2` terms per output axis.
+Higher degrees need more well-distributed pairs and can extrapolate badly. Rank
+deficiency or near-collinearity can make a fit invalid despite numerous pairs.
+
+**Rejection:** radial residual is `r = sqrt(Δx² + Δy²)`. Iterative clipping uses a
+threshold based on `median(r) + sigma × robust_scale`, where robust_scale uses
+`1.4826 × median(abs(r − median(r)))` with a numerical floor. RANSAC repeatedly
+fits small nondegenerate affine hypotheses, tests consensus within a plane-unit
+threshold and selects a sufficiently large consistent set before polynomial
+refinement. The subsequent fit still clips. A recorded seed makes random trials
+repeatable; it cannot make unsuitable correspondences scientifically correct.
+
+**Assignment:** unique, greedy and all decide which neighbors to retain after
+radius search. They do not change the geometry or fit a model. ICP instead refines
+an existing approximate transformation by alternating nearby-pair selection and
+fit; without a good initial estimate it can converge to the wrong association.
+
+## Statistics and scientific caution
+
+Component RMS is `sqrt(mean(Δx²))` or `sqrt(mean(Δy²))`; it includes a mean offset.
+The p95 separation is the distance below which 95% of the evaluated pairs fall.
+Always identify which pairs supplied a statistic: training, accepted matches or
+held-out validation. An extremely small training RMS can result from overfitting.
+
+Measured inter-epoch offsets contain centroid errors, reference errors, optical
+and reduction distortions, registration errors and potentially real stellar
+motion. An alignment can absorb population motion or distortion into its fitted
+coefficients. Dividing a residual by an epoch difference alone is not a validated
+proper-motion solution. This release does not do that calculation automatically.
+
+Registration against a supplied reference inherits its limitations. Independent
+WCS holdout tests the mapping on reserved pairs, conditional on correct discovery;
+it does not certify external reference accuracy. Finite extrapolations outside
+the calibration hull need separate validation. Missing validation is not a pass.
+
+## Photometric statistics
+
+For valid comparable measurements, inverse-variance weighting uses `wᵢ = 1/σᵢ²`,
+mean `Σ(wᵢ xᵢ)/Σwᵢ`, and propagated mean error `sqrt(1/Σwᵢ)` in its working space.
+Flux-space averaging propagates magnitude errors into flux and back. Observed
+scatter, propagated error and systematic uncertainty are distinct. Neither clipping
+nor an output error estimate calibrates different filters or removes correlated
+systematics. See [Photometry](photometry.md) before averaging catalogs.
+
+## Further reading
+
+- [Astropy WCS fitting](https://docs.astropy.org/en/stable/api/astropy.wcs.utils.fit_wcs_from_points.html)
+- [Astropy coordinate matching](https://docs.astropy.org/en/stable/coordinates/matchsep.html)
+- [SciPy cKDTree](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html)
+
+These external references complement the local manual. CataPack implements its own
+registration/assignment workflows; listing a library does not imply identical
+defaults or that an external RANSAC implementation is called.

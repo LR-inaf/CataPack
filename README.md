@@ -1,0 +1,110 @@
+# CataPack
+
+**Astronomical catalog registration, matching, photometry and combination — Python beta 0.12.0.**
+
+CataPack provides an interactive desktop GUI, a CLI and the same scientific API for
+Python scripts and Jupyter notebooks. This private beta is for invited testers;
+the project has not been published on PyPI and is not yet a 1.0 release.
+
+## Install and start
+
+Download the wheel from [GitHub Releases](https://github.com/RhoLuke/CataPack/releases)
+while signed in to your invited GitHub account. Python **3.12** is the recommended
+starting point; the package supports Python 3.10+.
+
+```console
+python -m venv .venv
+```
+
+Activate with `.venv\Scripts\Activate.ps1` on Windows PowerShell or
+`source .venv/bin/activate` on Linux/macOS. From the wheel's download directory:
+
+```console
+python -m pip install ./catapack-0.12.0-py3-none-any.whl
+python -m catapack gui
+python -m catapack docs
+```
+
+The GUI requires Tkinter/Tcl/Tk from your Python distributor (Debian/Ubuntu:
+`python3-tk`). The normal package includes FITS, Parquet and HDF5 dependencies.
+The built manual is included; reading it needs neither Sphinx nor an Internet
+connection. See [beta testing instructions](BETA_TESTING.md) for installation,
+suggested checks and reporting problems.
+
+## What you can do
+
+- Import CSV, TSV, supported delimited/whitespace text, FITS tables, Parquet and HDF5.
+  Assign spatial, photometric and optional ID roles after loading.
+- Register pixel→pixel or pixel→sky catalogs using triangles, robust candidate
+  rejection or manually confirmed controls. Scripts also support ICP refinement.
+- Search original celestial positions or a common native/registered plane, with
+  explicit units and unique/greedy/all ambiguity policies.
+- Inspect overlaid fields, linked pair highlights and residual diagnostics with
+  direct mouse navigation and light/dark appearance.
+- Fit/export standard TAN or explicit TAN-SIP WCS, with pixel convention, held-out
+  validation and extrapolation flags.
+- Combine comparable photometry and build source-bound CataComb-compatible recipes.
+- Process larger data using explicit file-source/disk APIs and the dedicated GUI
+  workflow instead of loading the full input into the main GUI.
+
+## Manual and reproducible examples
+
+Use **Documentation** in the GUI, **F1** for contextual help, or:
+
+```console
+catapack docs --list
+catapack docs alignment
+catapack docs wcs --path
+```
+
+The [manual source](docs/manual/index.md) contains the practical guide, method
+explanations, API/CLI reference and troubleshooting. Its downloadable
+[Python tutorial](examples/manual_workflow.py) and
+[notebook](examples/manual_workflow.ipynb) create 100 synthetic sources and require
+no private catalogs. Run the script with `--output` pointing to a new directory.
+
+## Scientific status
+
+Registration is relative to the supplied reference. A low fitted RMS or convergence
+does not certify absolute astrometry. There is no automatic epoch propagation or
+proper-motion measurement, blind sky solving, GPU mode, image-FITS modification or
+automatic calibration between photometric bands. Working-memory settings are not
+hard process-RAM limits. Validate your associations and WCS before scientific use.
+
+Local verification before this beta included 210 tests, executable Python/Jupyter
+tutorials, offline browser search and clean wheel/source installs without Sphinx.
+See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions matrix targets
+Windows/Linux/macOS and Python 3.10–3.14; inspect actual run results before treating
+any combination as verified.
+
+## Develop from source
+
+After accepting a repository invitation and authenticating GitHub:
+
+```console
+git clone https://github.com/RhoLuke/CataPack.git
+cd CataPack
+python -m venv .venv
+```
+
+Activate the environment, then:
+
+```console
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+Optional tests requiring locally supplied real catalogs skip when they are absent.
+To rebuild the manual use Python 3.11+, install `.[docs]`, then run
+`python tools/build_manual.py` and `python tools/build_manual.py --check`.
+Both source and prebuilt manual are retained in the repository. Historical Italian
+development notes are preserved [separately](docs/DEVELOPMENT_HISTORY_IT.md).
+
+## Credits and license
+
+The original CataPack was authored by **Paolo Montegriffo**, copyright
+**2001–2006 INAF — Osservatorio Astronomico di Bologna**. Python modernization:
+**Luca Rosignoli and contributors**. The repository distributes the Python suite;
+original C archives, user catalogs, environments and working databases stay local.
+
+Licensed under **GPL-2.0-or-later**. See [LICENSE](LICENSE) and [CREDITS](CREDITS.md).

@@ -1,0 +1,68 @@
+"""Project-local appearance preferences; no GUI toolkit state in the core API."""
+import json
+from pathlib import Path
+from tkinter import ttk
+
+PALETTES = {
+    "Dark": {"bg": "#0d1523", "panel": "#162237", "surface": "#1e2e46", "fg": "#e4edf8",
+              "muted": "#9ab0c9", "accent": "#397dc2", "line": "#33465d", "left": "#60c4ef", "right": "#f5b66a", "selected": "#ee7195"},
+    "Light": {"bg": "#eef3f9", "panel": "#ffffff", "surface": "#e2eaf4", "fg": "#172b42",
+               "muted": "#526b86", "accent": "#245e96", "line": "#c4d1e0", "left": "#0077a8", "right": "#bb6811", "selected": "#bf315b"},
+}
+
+
+def read_preferences(path):
+    if path is None:
+        return {}
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_preferences(path, preferences):
+    if path is not None:
+        Path(path).write_text(json.dumps(preferences, indent=2), encoding="utf-8")
+
+
+def normalize_theme(name):
+    return {"Scuro": "Dark", "Chiaro": "Light"}.get(name, name)
+
+
+def apply_theme(root, name):
+    name = normalize_theme(name)
+    colors = PALETTES.get(name, PALETTES["Dark"])
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    root.configure(background=colors["bg"])
+    style.configure(".", font=("Segoe UI", 10), background=colors["bg"], foreground=colors["fg"])
+    for item in ("TFrame", "TLabel", "TCheckbutton", "TLabelframe", "TLabelframe.Label"):
+        style.configure(item, background=colors["bg"], foreground=colors["fg"])
+    style.configure("Title.TLabel", font=("Segoe UI", 23, "bold"))
+    style.configure("Subtitle.TLabel", foreground=colors["muted"])
+    style.configure("TLabelframe", bordercolor=colors["line"], relief="solid")
+    style.configure("TButton", padding=(11, 7), background=colors["surface"], foreground=colors["fg"], borderwidth=0)
+    style.map("TButton", background=[("active", colors["line"])], foreground=[("disabled", colors["muted"])])
+    style.configure("Accent.TButton", background=colors["accent"], foreground="white")
+    style.map("Accent.TButton", background=[("active", colors["accent"]), ("disabled", colors["surface"])])
+    style.configure("Toolbutton", background=colors["surface"], foreground=colors["fg"], padding=(9, 5), borderwidth=0)
+    style.map("Toolbutton", background=[("selected", colors["accent"]), ("active", colors["line"])],
+              foreground=[("selected", "white")])
+    for item in ("TEntry", "TCombobox", "TSpinbox"):
+        style.configure(item, fieldbackground=colors["panel"], background=colors["surface"],
+                        foreground=colors["fg"], insertcolor=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["line"])
+        style.map(item, fieldbackground=[("readonly", colors["panel"])], foreground=[("readonly", colors["fg"])])
+    style.configure("Treeview", rowheight=27, background=colors["panel"], fieldbackground=colors["panel"],
+                    foreground=colors["fg"], bordercolor=colors["line"])
+    style.map("Treeview", background=[("selected", colors["accent"])], foreground=[("selected", "white")])
+    style.configure("Treeview.Heading", background=colors["surface"], foreground=colors["fg"], font=("Segoe UI", 9, "bold"))
+    style.configure("TNotebook", background=colors["bg"], borderwidth=0)
+    style.configure("TNotebook.Tab", padding=(15, 10), background=colors["surface"], foreground=colors["muted"])
+    style.map("TNotebook.Tab", background=[("selected", colors["panel"])], foreground=[("selected", colors["fg"])])
+    style.map("TCheckbutton", background=[("active", colors["bg"])])
+    style.configure("TProgressbar", background=colors["accent"], troughcolor=colors["surface"])
+    root.option_add("*TCombobox*Listbox.background", colors["panel"])
+    root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
+    root.option_add("*TCombobox*Listbox.selectBackground", colors["accent"])
+    return colors

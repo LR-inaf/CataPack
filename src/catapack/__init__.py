@@ -1,0 +1,25 @@
+"""Public Python API shared by scripts, notebooks and the command line."""
+from .catalog import Catalog, SkyColumns
+from .errors import CataPackError, CatalogError, MatchError, CandidateLimitError, CancelledError
+from .io import CatalogSource, inspect_catalog, preview_catalog, open_catalog, read_catalog, read_export, write_catalog
+from .matching import MatchResult, crossmatch, crossmatch_planar
+from .alignment import (AlignmentError, AlignmentResult, FitResult, PlateTransform,
+                        TangentPlane, align, fit_transform, project_sky, transform)
+from .photometry import PhotometryError, PhotometryResult, combine_photometry, combine_matched_photometry
+from .manual import ControlPairs, align_from_pairs
+from .associations import AssociationSet, CombinationError
+from .combination import CombinationRecipe, CombinationResult
+from .registration import RegistrationResult, register_catalogs
+from .astrometry import AstrometricSolution, solve_wcs
+from .disk import DiskMatchResult, crossmatch_to_disk, crossmatch_planar_to_disk
+from .storage import DiskCatalog, DiskAssociations
+from .source_registration import DiskRegistrationResult, register_sources
+
+__version__ = "0.12.0"
+__all__ = ["crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
+           "open_catalog", "read_catalog", "write_catalog", "read_export", "crossmatch",
+           "CataPackError", "CatalogError", "MatchError", "CandidateLimitError", "CancelledError",
+           "AlignmentError", "AlignmentResult", "FitResult", "PlateTransform", "TangentPlane",
+           "align", "fit_transform", "project_sky", "transform", "PhotometryError", "PhotometryResult",
+           "combine_photometry", "combine_matched_photometry", "ControlPairs", "align_from_pairs",
+           "AssociationSet", "CombinationError", "CombinationRecipe", "CombinationResult"]

@@ -1,0 +1,15 @@
+include README.md
+include LICENSE CREDITS.md BETA_TESTING.md
+recursive-include docs *.md
+recursive-include docs/manual *.py *.rst *.css *.svg *.png *.ipynb
+recursive-include docs/manual/_static *.txt
+recursive-include src/catapack/_docs *
+recursive-include tools *.py
+recursive-include examples *.py *.ipynb
+recursive-include constraints *.txt
+recursive-include tests *.py
+exclude *.csv
+exclude hugs_cat.txt
+exclude NGC6749.CAT.v1
+global-exclude *.py[cod]
+exclude docs/MEGAMEMORY.md

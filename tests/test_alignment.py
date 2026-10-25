@@ -1,0 +1,96 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from catapack import (AlignmentError, Catalog, SkyColumns, TangentPlane, PlateTransform,
+                      align, fit_transform, project_sky, transform, CancelledError)
+
+
+def test_triangle_unknown_rotation_scale_reflection_and_order():
+    rng = np.random.default_rng(42)
+    moving = rng.uniform(-100, 100, (90, 2))
+    matrix = np.array([[.8, -.6], [-.6, -.8]])*1.7
+    reference = moving @ matrix.T + [830., -512.]
+    order = rng.permutation(len(reference))
+    result = align(moving, reference[order], tolerance=.05, max_stars=45, min_matches=10)
+    assert len(result.pairs) == len(moving)
+    np.testing.assert_allclose(result.model.apply(moving), reference, atol=1e-8)
+    assert result.converged
+
+
+def test_triangle_with_noise_missing_stars_and_outliers():
+    rng = np.random.default_rng(19)
+    common = rng.uniform(0, 1000, (45, 2))
+    extra = rng.uniform(0, 1000, (8, 2))
+    angle = .32
+    matrix = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])*.7
+    moving = np.vstack([common, extra])
+    truth = common @ matrix.T + [100., -40.]
+    ref = np.vstack([truth + rng.normal(0, .01, truth.shape), rng.uniform(0, 1000, (8, 2))])
+    result = align(moving, ref, tolerance=.15, max_stars=60, max_trials=3000, min_matches=12)
+    assert len(result.pairs) >= 40
+    np.testing.assert_allclose(result.model.apply(common), truth, atol=.03)
+
+
+def test_polynomial_fit_holdout_clipping_and_serialization(tmp_path):
+    rng = np.random.default_rng(8)
+    xy = rng.uniform(-1, 1, (160, 2))
+    target = np.column_stack([2+3*xy[:, 0]-.2*xy[:, 1]+.4*xy[:, 0]**2,
+                              -1+xy[:, 1]+.1*xy[:, 0]*xy[:, 1]])
+    observed = target[:120].copy()
+    observed[0] += 100
+    result = fit_transform(xy[:120], observed, degree=2)
+    assert not result.inliers[0]
+    np.testing.assert_allclose(result.model.apply(xy[120:]), target[120:], atol=1e-10)
+    path = tmp_path / "model.json"
+    result.model.save(path)
+    np.testing.assert_allclose(PlateTransform.load(path).apply(xy), target, atol=1e-10)
+    cat = Catalog.from_dataframe(pd.DataFrame({"id": ["a", "b"], "x": xy[:2, 0], "y": xy[:2, 1]}), id_column="id")
+    output = transform(cat, result.model)
+    assert "x_aligned" not in cat.table and "x_aligned" in output.table
+    assert output.source_id == cat.source_id
+
+
+def test_degenerate_insufficient_cancel():
+    with pytest.raises(AlignmentError):
+        fit_transform(np.array([[0, 0], [1, 1], [2, 2]]), np.array([[0, 0], [1, 1], [2, 2]]))
+    with pytest.raises(AlignmentError):
+        align([[0, 0]], [[0, 0]], tolerance=1)
+    xy = np.random.default_rng(1).normal(size=(10, 2))
+    with pytest.raises(CancelledError):
+        align(xy, xy, tolerance=1, cancel=lambda: True)
+
+
+def test_tangent_projection_wrap_inverse():
+    plane = TangentPlane(0, -72)
+    sky = np.array([[359.99, -72.01], [.01, -71.99], [0, -72.]])
+    np.testing.assert_allclose(plane.unproject(plane.project(*sky.T)), sky, atol=1e-10)
+    cat = Catalog.from_dataframe(pd.DataFrame({"id": ["a", "b"], "ra": [359.99, .01], "dec": [-72., -72.]}),
+                               id_column="id", sky=SkyColumns("ra", "dec", "icrs"))
+    projected, center = project_sky(cat)
+    assert np.max(np.abs(projected)) < 15
+
+
+def test_model_serializes_tangent_point_for_reusable_sky_transform(tmp_path):
+    rng = np.random.default_rng(62)
+    xy = rng.normal(size=(15, 2))
+    model = fit_transform(xy, xy*2+[7., -4.], clip=False, unit="arcsec").model
+    model.reference_plane = TangentPlane(359.99, -72.)
+    path = tmp_path / "sky_model.json"
+    model.save(path)
+    restored = PlateTransform.load(path)
+    np.testing.assert_allclose(restored.apply_sky(xy), model.apply_sky(xy))
+
+
+def test_nonfinite_sampling_priorities_never_reenter_and_do_not_filter_rows():
+    from catapack.alignment import _sample
+    xy=np.random.default_rng(37).uniform(0,100,(80,2))
+    priority=np.arange(80,dtype=float);priority[:60]=np.nan
+    sample=_sample(xy,60,priority)
+    np.testing.assert_array_equal(sample,np.arange(60,80))
+    assert _sample(xy,20,np.full(80,np.inf)).size==0
+    np.testing.assert_array_equal(_sample(xy,3,np.zeros(80)),[0,1,2])
+    result=align(xy,xy*1.2+[6,-4],tolerance=.001,moving_priority=priority,reference_priority=priority)
+    assert len(result.pairs)==80
+    with pytest.raises(AlignmentError,match="Insufficient finite priority"):
+        align(xy,xy,tolerance=.1,moving_priority=np.full(80,np.nan))

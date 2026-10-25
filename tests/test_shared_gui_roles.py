@@ -1,0 +1,163 @@
+import time
+from dataclasses import asdict
+import numpy as np
+import pandas as pd
+import tkinter as tk
+from tkinter import ttk
+from catapack import Catalog,SkyColumns,TangentPlane,write_catalog,read_catalog
+from catapack.gui import CataPackApp
+from catapack.gui_roles import ColumnRoles
+from catapack.gui_columns import apply_roles
+
+
+def wait(app):
+    limit=time.monotonic()+15
+    while app.busy and time.monotonic()<limit:
+        app.root.update();time.sleep(.01)
+    assert not app.busy
+
+
+def walk(parent):
+    for child in parent.winfo_children():
+        yield child
+        yield from walk(child)
+
+
+def test_one_post_import_assignment_drives_all_consumers(tk_root,tmp_path,monkeypatch):
+    rng=np.random.default_rng(94);xy=rng.uniform(0,100,(30,2));sky=TangentPlane(10,-30).unproject(xy*.1)
+    for side,coords,offset in (("a",xy,0),("b",(xy-[4,-9])/1.2,.1)):
+        pd.DataFrame(dict(star=[f"00{i:03d}" for i in range(30)],det_u=coords[:,0],det_v=coords[:,1],
+            longitude=sky[:,0],latitude=sky[:,1],phot=15+np.arange(30)*.1+offset,unc=np.full(30,.05))).to_csv(tmp_path/f"{side}.csv",index=False)
+    app=CataPackApp(tk.Toplevel(tk_root),paths=(tmp_path/"a.csv",tmp_path/"b.csv"),settings_path=tmp_path/"prefs.json")
+    try:
+        assert app.catalog_setup.tab(app.roles_page,"state")=="disabled"
+        assert app.column_editor.apply_button.instate(["disabled"])
+        app.load_catalogs();wait(app);assert app.last_error is None
+        assert app.catalog_setup.select()==str(app.roles_page)
+        assert app.left.sky is None
+        for side in ("left","right"):
+            values=dict(id_column="star",spatial="XY",x="det_u",y="det_v",ra="longitude",dec="latitude",
+                        magnitude="phot",error="unc",priority="phot")
+            for key,value in values.items():app.column_editor.fields[side][key].set(value)
+        app.column_editor.apply();wait(app);assert app.last_error is None
+        assert app.fields["moving_x"].get()=="det_u"
+        assert app.workspace.views["left"].columns==("det_u","det_v")
+        assert not app.tan.get()
+        assert app.fields["left_mag"].get()=="phot" and app.fields["right_error"].get()=="unc"
+        assert app.left.table.star.iloc[0]=="00000"
+        assert not any(isinstance(w,ttk.Combobox) and w.get() in ("det_u","det_v","phot","unc") for panel in (app.align_tab,app.photo_tab) for w in walk(panel))
+        app.fields["tolerance"].set(".01");app.align_catalogs();wait(app)
+        assert app.last_error is None and len(app.alignment.pairs)==30
+        app.fields["radius"].set(".001");app.match();wait(app);assert len(app.result.matches)==30
+        app.same_band.set(True);app.combine();wait(app)
+        assert app.last_error is None
+        np.testing.assert_allclose(app.photometry.table.value,15+app.result.matches.left_index.to_numpy()*.1+.05)
+        for side in ("left","right"):app.column_editor.fields[side]["spatial"].set("Sky")
+        app.column_editor.apply();wait(app)
+        assert app.result is None and app.alignment is None and app.photometry is None
+        assert not app.same_band.get()
+        assert app.tan.get() and app.workspace.mode["left"].get()=="TAN"
+        app.workspace.display_mode.set("Columns");app.workspace._display_changed()
+        assert app.workspace.mode["left"].get()=="TAN"
+        path=tmp_path/"configured.parquet";write_catalog(app.left,path)
+        restored=read_catalog(path)
+        assert ColumnRoles.from_catalog(restored)==ColumnRoles.from_catalog(app.left)
+        # WCS always uses the declared native columns, even when alignment uses sky.
+        monkeypatch.setattr("catapack.gui.filedialog.asksaveasfilename",lambda **_:str(tmp_path/"wcs"))
+        app.solve_wcs_dialog();app.root.update()
+        dialog=next(w for w in app.root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=="Catalog WCS calibration")
+        origin=next(w for w in walk(dialog) if isinstance(w,ttk.Combobox) and tuple(w.cget("values"))==("0","1"))
+        origin.set("0")
+        next(w for w in walk(dialog) if isinstance(w,ttk.Button) and w.cget("text")=="Solve and export").invoke()
+        wait(app);assert app.last_error is None
+        assert app.astrometry.moving_columns==("det_u","det_v")
+        assert (tmp_path/"wcs"/"calibrated.parquet").exists()
+    finally:app._close()
+
+
+def test_invalid_roles_are_atomic_and_drafts_survive_navigation(tk_root,tmp_path):
+    cat=Catalog.from_dataframe(pd.DataFrame(dict(x=[1.,3.,4.],y=[2.,4.,7.],mag=[10.,11.,12.])))
+    app=CataPackApp(tk.Toplevel(tk_root),settings_path=tmp_path/"prefs.json")
+    try:
+        app._accept_catalogs([cat,cat]);app.column_editor.fields["left"]["priority"].set("y")
+        app.tabs.select(app.align_tab);app.choose_columns()
+        assert app.column_editor.fields["left"]["priority"].get()=="y"
+        previous=app.left;app.result=object();old_result=app.result
+        roles=asdict(ColumnRoles.from_catalog(cat));roles["x"]="missing"
+        apply_roles(app,{"left":{"roles":roles},"right":{}});wait(app)
+        assert "Column does not exist" in app.last_error
+        assert app.left is previous and app.result is old_result
+    finally:app._close()
+
+
+def test_tooltips_show_on_readonly_choices_and_all_exports(tk_root,tmp_path):
+    app=CataPackApp(tk.Toplevel(tk_root),settings_path=tmp_path/"prefs.json")
+    try:
+        app.tabs.select(app.align_tab);app.root.update()
+        choices=[w for w in walk(app.align_tab) if isinstance(w,ttk.Combobox)]
+        strategy=next(w for w in choices if "local" in w.cget("values"))
+        assert all(term in strategy.tooltip.text for term in ("local","auto","RANSAC","triangles"))
+        strategy.tooltip.show();app.root.update()
+        assert strategy.tooltip.window is not None
+        text=strategy.tooltip.window.winfo_children()[0].cget("text")
+        assert "Current selection: triangles" in text
+        strategy.tooltip.hide();strategy.tooltip.ensure_scheduled()
+        assert strategy.tooltip.job is not None
+        for button in (w for w in walk(app.root) if isinstance(w,ttk.Button)):
+            if button.cget("text").startswith(("Save","Export")):
+                assert hasattr(button,"tooltip"),button.cget("text")
+                assert len(button.tooltip.text)>100
+    finally:app._close()
+
+
+def test_none_spatial_disables_fit_but_keeps_display_and_sky_matching(tk_root,tmp_path):
+    xy=np.array([[1.,2.],[3.,5.],[4.,7.],[9.,3.]])
+    cat=Catalog.from_dataframe(pd.DataFrame(dict(x=xy[:,0],y=xy[:,1],ra=10+xy[:,0]*.001,dec=xy[:,1]*.001)),sky=SkyColumns("ra","dec","icrs"))
+    cat=ColumnRoles("None","x","y").apply(cat)
+    app=CataPackApp(tk.Toplevel(tk_root),settings_path=tmp_path/"prefs.json")
+    try:
+        app._accept_catalogs([cat,cat])
+        app.align_catalogs();assert not app.busy and app.alignment is None
+        assert "Assign a spatial reference" in app.last_error
+        app.workspace.controls.add(0,0);app.workspace.controls.add(1,1);app.workspace.controls.add(2,2)
+        app.workspace.fit_manual();assert not app.busy and app.alignment is None
+        app.workspace.display_mode.set("RA/Dec");app.workspace.render()
+        assert app.workspace.plot_points
+        app.fields["radius"].set(".01");app.match();wait(app)
+        assert app.last_error is None and len(app.result.matches)==4
+    finally:app._close()
+
+
+def test_pair_load_cannot_change_applied_sky_roles_or_fit_settings(tk_root,tmp_path,monkeypatch):
+    from catapack import ControlPairs
+    cat=Catalog.from_dataframe(pd.DataFrame(dict(ra=[10.,11.,12.],dec=[0.,.1,-.1])),sky=SkyColumns("ra","dec","icrs"))
+    app=CataPackApp(tk.Toplevel(tk_root),settings_path=tmp_path/"prefs.json")
+    try:
+        app._accept_catalogs([cat,cat])
+        roles=ColumnRoles.from_catalog(cat).spatial_spec(cat)
+        roles["sky"]["ra_unit"]="hourangle"
+        path=tmp_path/"controls.json"
+        ControlPairs([(0,0),(1,1),(2,2)]).save(path,cat,cat,views={
+            "catalog_roles":{"left":roles,"right":roles},"fit":{"degree":3,"tolerance":20,"refine":True}})
+        monkeypatch.setattr("catapack.gui_plots.filedialog.askopenfilename",lambda **_:str(path))
+        app.workspace.load_pairs()
+        assert app.workspace.controls.pairs==[]
+        assert app.workspace.degree.get()=="1" and not app.workspace.refine.get()
+        assert app.left.sky.ra_unit=="deg"
+        assert "different spatial roles" in app.status.get()
+    finally:app._close()
+
+
+def test_explicit_priority_exclusions_preserve_measurements():
+    from catapack import CatalogError
+    import pytest
+    c=Catalog.from_dataframe(pd.DataFrame(dict(x=[1.,2.,3.],y=[3.,1.,4.],mag=[0.,15.,16.])))
+    default=ColumnRoles(priority="mag")
+    np.testing.assert_array_equal(default.priority_values(c),[0,15,16])
+    filtered=ColumnRoles(priority="mag",priority_exclude="0, 99.999")
+    filtered.validate(c)
+    assert np.isnan(filtered.priority_values(c)[0])
+    assert c.table.mag.iloc[0]==0 and len(c)==3
+    np.testing.assert_array_equal(filtered.priority_values(c,"x"),[1,2,3])
+    with pytest.raises(CatalogError):ColumnRoles(priority="mag",priority_exclude="nan").validate(c)
+    with pytest.raises(CatalogError):ColumnRoles(priority_exclude="0").validate(c)
