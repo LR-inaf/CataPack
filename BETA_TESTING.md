@@ -36,9 +36,9 @@ state the actual combination you tested.
 
 ## First useful checks
 
-- In the GUI choose **Documentation**, follow **Getting started**, download the
+- In the GUI choose **Help → Getting started**, download the
   synthetic script/notebook, and complete the 100-source example.
-- Try your own supported input formats; verify Import preview, Profile/HDU selection,
+- Try your own supported input formats with **File → Add catalogs…**; verify Setup / preview, Profile/HDU selection,
   column-role assignment and generated IDs for catalogs without an ID column.
 - Test pixel→pixel and pixel→sky registration; run Matching afterward with Auto.
 - Inspect residuals, select matching rows to highlight pairs and export results.

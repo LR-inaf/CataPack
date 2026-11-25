@@ -2,7 +2,8 @@
 
 ## The import window
 
-**Add catalogs…** (Catalogs step, or *Add…* in the sidebar) opens one import window for any number of files. In a new session the
+**Add catalogs…** (Catalogs step, *Add…* in the sidebar, or *File → Add catalogs…*,
+Ctrl+O) opens one import window for any number of files. In a new session the
 **first file becomes the reference**, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use *Move
 up / Move down*). Later imports add comparisons to the current reference. Import
@@ -122,7 +123,7 @@ Use `hdu="CATALOG"` for a FITS table or `dataset="/stars"` for HDF5. Use
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the [API reference](api.rst).
 
-**Export catalog…** (right-click in the sidebar) writes all original loaded rows and applied role
+**Export catalog…** (right-click in the sidebar, or *File → Export*) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use `read_export` for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving

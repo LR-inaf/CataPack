@@ -74,19 +74,8 @@ class CataPackApp:
         titles = ttk.Frame(header); titles.pack(side="left", fill="x", expand=True)
         ttk.Label(titles, textvariable=self.step_title, style="PageTitle.TLabel").pack(anchor="w")
         ttk.Label(titles, textvariable=self.step_caption, style="Subtitle.TLabel", wraplength=640).pack(anchor="w", pady=(2, 0))
-        controls = ttk.Frame(header); controls.pack(side="right", anchor="n")
-        documentation = ttk.Button(controls, text="Documentation", command=lambda:self.show_documentation("index"))
-        documentation.pack(side="left", padx=(0, 12))
-        hint(documentation,"Open the English offline manual in your browser. F1 opens help for the current tab or dialog. No connection is required.",self)
-        ttk.Label(controls, text="Text", style="Subtitle.TLabel").pack(side="left", padx=(0, 4))
+        # Appearance and documentation live in the menu bar (View, Help).
         self.text_size = tk.StringVar(value=self.ui.text_size)
-        text_size = ttk.Combobox(controls, textvariable=self.text_size, values=list(TEXT_SIZES), state="readonly", width=6)
-        text_size.pack(side="left", padx=(0, 12)); text_size.bind("<<ComboboxSelected>>", lambda _: self.change_text_size())
-        hint(text_size, "Text size for the whole interface, tables and plots. Monitor scaling is applied automatically on top of this choice, which is saved locally.", self)
-        ttk.Label(controls, text="Theme", style="Subtitle.TLabel").pack(side="left", padx=(0, 4))
-        theme = ttk.Combobox(controls, textvariable=self.theme_name, values=["Dark", "Light"], state="readonly", width=7)
-        theme.pack(side="left"); theme.bind("<<ComboboxSelected>>", lambda _: self.change_theme())
-        hint(theme, "Switch between light and dark appearance. The choice is saved locally.", self)
         shell = content  # the footer below belongs to the content column
         self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
@@ -154,6 +143,7 @@ class CataPackApp:
         hint(self.tabs, "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a step in the sidebar for its purpose and prerequisites.", self)
         self._sync_steps()
         self.catalog_list = CatalogList(self, self.sidebar_extra)
+        self._build_menu()
         from .documentation import bind_documentation
         bind_documentation(root,None,self)
 
@@ -254,7 +244,7 @@ class CataPackApp:
         intro.pack(anchor="w", pady=(4, 10))
         add = self._button(self.import_page, "Add catalogs…", self.open_import, style="Accent.TButton")
         add.pack(fill="x")
-        hint(add, "Open the import window (also Add… in the sidebar).", self)
+        hint(add, "Open the import window (also File → Add catalogs…, Ctrl+O, or Add… in the sidebar).", self)
         ttk.Label(self.import_page, wraplength=270, style="Subtitle.TLabel", text=(
             "Right-click a catalog in the sidebar to make it the reference, edit its column roles, export it or "
             "remove it. Column roles of loaded catalogs can be changed on the next page.")).pack(anchor="w", pady=(10, 0))
@@ -1208,6 +1198,81 @@ class CataPackApp:
         "Photometry": "Combine comparable magnitudes of associated sources.",
         "Combination": "Build a new catalog from associations, named columns and expressions.",
     }
+
+    def _build_menu(self):
+        """Native File / View / Help menu bar with keyboard shortcuts."""
+        bar = tk.Menu(self.root)
+        file = tk.Menu(bar, tearoff=False)
+        file.add_command(label="Add catalogs…", accelerator="Ctrl+O", command=self.open_import)
+        file.add_command(label="Large catalogs / disk workflow…", command=self.open_large_catalogs)
+        file.add_separator()
+        file.add_command(label="Open combination recipe…", command=lambda: self.combinations.open_recipe())
+        file.add_command(label="Save combination recipe…", command=lambda: self.combinations.save_recipe())
+        file.add_separator()
+        export = tk.Menu(file, tearoff=False)
+        export.add_command(label="Reference catalog…", command=lambda: self.export_catalog("left"))
+        export.add_command(label="Selected comparison catalog…", command=lambda: self.export_catalog("right"))
+        export.add_command(label="Transformed coordinates…", command=lambda: self.export_catalog("transformed"))
+        export.add_separator()
+        export.add_command(label="Alignment model…", command=self.export_model)
+        export.add_command(label="Matching results…", command=self.export_matches)
+        export.add_command(label="Photometry…", command=self.export_photometry)
+        export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
+        file.add_cascade(label="Export", menu=export)
+        file.add_separator()
+        file.add_command(label="Exit", accelerator="Alt+F4", command=self._close)
+        bar.add_cascade(label="File", menu=file, underline=0)
+        view = tk.Menu(bar, tearoff=False)
+        steps = tk.Menu(view, tearoff=False)
+        for number, tab in enumerate(self.tabs.tabs(), start=1):
+            steps.add_command(label=f"{number}  {self.tabs.tab(tab, 'text')}", accelerator=f"Ctrl+{number}",
+                              command=lambda tab=tab: self.tabs.select(tab))
+            self.root.bind(f"<Control-Key-{number}>", lambda _, tab=tab: self.tabs.select(tab))
+        view.add_cascade(label="Go to step", menu=steps)
+        view.add_separator()
+        theme = tk.Menu(view, tearoff=False)
+        for name in ("Dark", "Light"):
+            theme.add_radiobutton(label=name, value=name, variable=self.theme_name, command=self.change_theme)
+        view.add_cascade(label="Theme", menu=theme)
+        size = tk.Menu(view, tearoff=False)
+        for label in TEXT_SIZES:
+            size.add_radiobutton(label=label, value=label, variable=self.text_size, command=self.change_text_size)
+        view.add_cascade(label="Text size", menu=size)
+        bar.add_cascade(label="View", menu=view, underline=0)
+        help_menu = tk.Menu(bar, tearoff=False)
+        help_menu.add_command(label="Help for this step", accelerator="F1", command=lambda: self.show_documentation())
+        help_menu.add_command(label="Manual", command=lambda: self.show_documentation("index"))
+        help_menu.add_command(label="Getting started", command=lambda: self.show_documentation("quickstart"))
+        help_menu.add_separator()
+        help_menu.add_command(label="Open log folder", command=self.open_log_folder)
+        help_menu.add_separator()
+        help_menu.add_command(label="About CataPack", command=self.show_about)
+        bar.add_cascade(label="Help", menu=help_menu, underline=0)
+        self.root.configure(menu=bar)
+        self.root.bind("<Control-o>", lambda _: self.open_import())
+        self.menu_bar = bar
+        self.menus = {"file": file, "export": export, "view": view, "help": help_menu}
+
+    def open_log_folder(self):
+        from .gui_log import log_location, _log_directory
+        folder = Path(log_location()).parent if Path(log_location()).is_file() else _log_directory()
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            import os, subprocess, sys
+            if sys.platform == "win32":
+                os.startfile(folder)  # noqa: S606 — opens Explorer on a local folder
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+        except OSError as exc:
+            self.status.set(f"Log folder: {folder} ({exc})")
+
+    def show_about(self):
+        messagebox.showinfo("About CataPack", f"CataPack {__version__}\n\n"
+            "Astronomical catalog registration, matching, photometry and combination.\n\n"
+            "Original CataPack: Paolo Montegriffo, 2001–2006 INAF — Osservatorio Astronomico di Bologna.\n"
+            "Python modernization: Luca Rosignoli and contributors.\n\n"
+            "Licensed under GPL-2.0-or-later. Private beta: validate associations and WCS before scientific use.",
+            parent=self.root)
 
     def _sync_steps(self):
         """Highlight the active workflow step and show its title in the page header."""

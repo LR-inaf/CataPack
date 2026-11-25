@@ -60,7 +60,7 @@ suggested checks and reporting problems.
 
 ## Manual and reproducible examples
 
-Use **Documentation** in the GUI, **F1** for contextual help, or:
+Use **Help → Manual** in the GUI, **F1** for contextual help, or:
 
 ```console
 catapack docs --list

@@ -111,10 +111,12 @@ field overlap and role assignments before changing algorithms.
 
 The window is organized as a numbered workflow. The sidebar lists the steps
 (Catalogs, Fields & pairs, Alignment, Matching, Residuals, Photometry,
-Combination); hover over a step for its purpose and prerequisites. The header
-shows the current step, **Documentation**, **Text** size (100–150%, applied to
-controls, tables and plots) and the light/dark **Theme**; both choices are saved
-locally. On Windows each monitor's scaling is applied automatically, so the
+Combination); hover over a step for its purpose and prerequisites, or press
+Ctrl+1…7. Below them the sidebar lists the session catalogs. The menu bar holds
+**File** (Add catalogs… Ctrl+O, large-catalog workflow, combination recipes,
+Export), **View** (step, light/dark **Theme**, **Text size** 100–150% applied to
+controls, tables and plots; both saved locally) and **Help** (help for the current
+step F1, manual, log folder, About). On Windows each monitor's scaling is applied automatically, so the
 window stays sharp and keeps its apparent size when moved between screens with
 different scaling.
 

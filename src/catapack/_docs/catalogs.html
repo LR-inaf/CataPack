@@ -257,7 +257,8 @@
 <h1>Importing catalogs and assigning roles<a class="headerlink" href="#importing-catalogs-and-assigning-roles" title="Link to this heading">¶</a></h1>
 <section id="the-import-window">
 <h2>The import window<a class="headerlink" href="#the-import-window" title="Link to this heading">¶</a></h2>
-<p><strong>Add catalogs…</strong> (Catalogs step, or <em>Add…</em> in the sidebar) opens one import window for any number of files. In a new session the
+<p><strong>Add catalogs…</strong> (Catalogs step, <em>Add…</em> in the sidebar, or <em>File → Add catalogs…</em>,
+Ctrl+O) opens one import window for any number of files. In a new session the
 <strong>first file becomes the reference</strong>, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use <em>Move
 up / Move down</em>). Later imports add comparisons to the current reference. Import
@@ -434,7 +435,7 @@ columns allow it.</p></li>
 <code class="docutils literal notranslate"><span class="pre">inspect_catalog</span></code> / <code class="docutils literal notranslate"><span class="pre">preview_catalog</span></code> to examine the schema before a full read.
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the <a class="reference internal" href="api.html"><span class="std std-doc">API reference</span></a>.</p>
-<p><strong>Export catalog…</strong> (right-click in the sidebar) writes all original loaded rows and applied role
+<p><strong>Export catalog…</strong> (right-click in the sidebar, or <em>File → Export</em>) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use <code class="docutils literal notranslate"><span class="pre">read_export</span></code> for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving
