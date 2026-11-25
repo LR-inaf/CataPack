@@ -58,7 +58,9 @@ class CataPackApp:
         # Workflow sidebar: numbered steps (and, below them, room for catalog lists).
         self.sidebar = ttk.Frame(shell, style="Sidebar.TFrame", padding=(14, 20, 12, 14))
         self.sidebar.pack(side="left", fill="y")
-        ttk.Label(self.sidebar, text="CataPack", style="SidebarBrand.TLabel").pack(anchor="w", padx=(6, 0))
+        self.brand = ttk.Label(self.sidebar, style="SidebarBrand.TLabel")
+        self.brand.pack(anchor="w", padx=(6, 0), pady=(0, 6))
+        self._apply_icons()
         ttk.Label(self.sidebar, text=f"Version {__version__}", style="SidebarMuted.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 18))
         ttk.Label(self.sidebar, text="WORKFLOW", style="SidebarSection.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 6))
         self.steps_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
@@ -1201,9 +1203,22 @@ class CataPackApp:
         if hasattr(self, "residuals") and self.tabs.select() == str(self.residual_tab):
             if self.alignment is not None or self.result is not None: self.residuals.render()
 
+    def _apply_icons(self):
+        """Window/taskbar icon and the sidebar mark, at the current UI scale."""
+        from .gui_assets import mark_image, window_icons
+        try:
+            self._icon_images = window_icons(self.root)
+            self.root.iconphoto(True, *self._icon_images)
+            self._brand_image = mark_image(self.root, self.ui.px(46))
+            self.brand.configure(image=self._brand_image, text="")
+        except (tk.TclError, OSError):  # assets missing from a partial install: keep the text brand
+            self.brand.configure(text="CataPack")
+
     def _scale_changed(self, ui):
         """Monitor DPI or text size changed: restyle, resize limits and plots."""
         self.colors = apply_theme(self.root, self.theme_name.get(), ui)
+        if hasattr(self, "brand"):
+            self._apply_icons()
         area = monitor_work_area(self.root)
         screen_w, screen_h = ((area[2]-area[0], area[3]-area[1]) if area else
                               (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
@@ -1342,6 +1357,8 @@ class CataPackApp:
 def main(*, demo=False):
     # Must precede the first window so every monitor renders at its own DPI.
     enable_dpi_awareness()
+    from .gui_assets import set_app_id
+    set_app_id()
     root = tk.Tk()
     paths = None
     if demo:

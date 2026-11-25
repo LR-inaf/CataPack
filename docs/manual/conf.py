@@ -14,7 +14,9 @@ html_copy_source = False
 html_show_sourcelink = False
 html_show_search_summary = False  # No fetch() of file:// pages for snippets.
 html_last_updated_fmt = None
-html_theme_options = {"navigation_with_keys": True}
+html_theme_options = {"navigation_with_keys": True, "sidebar_hide_name": True,
+                      "light_logo": "catapack-logo-light.svg", "dark_logo": "catapack-logo-dark.svg"}
+html_favicon = "_static/favicon.png"
 autodoc_typehints = "description"
 autodoc_member_order = "bysource"
 exclude_patterns = []

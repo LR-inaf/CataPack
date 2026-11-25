@@ -40,7 +40,7 @@ catapack-gui = "catapack.gui:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-catapack = ["_docs/*", "_docs/**/*"]
+catapack = ["_docs/*", "_docs/**/*", "_assets/*"]
 
 [tool.setuptools.exclude-package-data]
 catapack = ["**/__pycache__/*", "**/*.pyc"]

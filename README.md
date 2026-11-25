@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/manual/_static/catapack-logo-dark.svg">
+    <img alt="CataPack" src="docs/manual/_static/catapack-logo-light.svg" width="360">
+  </picture>
+</p>
+
 # CataPack
 
 **Astronomical catalog registration, matching, photometry and combination — Python beta 0.12.0.**

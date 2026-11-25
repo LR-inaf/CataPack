@@ -85,3 +85,14 @@ def test_text_size_rescales_fonts_and_plots_and_is_saved(app, tmp_path):
         assert app.workspace.ax.xaxis.get_ticklabels()[0].get_fontsize() == pytest.approx(ticks*1.5)
     assert json.loads((tmp_path/"ui.json").read_text(encoding="utf-8"))["text_size"] == "150%"
     app.text_size.set("115%"); app.change_text_size()
+
+
+def test_logo_assets_are_packaged_and_used(app):
+    from catapack.gui_assets import asset_path, SIZES
+    for size in SIZES:
+        assert asset_path(f"catapack-mark-{size}.png").is_file()
+    assert asset_path("catapack.ico").is_file() and asset_path("catapack-mark.svg").is_file()
+    assert app.brand.cget("image") and len(app._icon_images) == 5
+    small = app._brand_image.width()
+    app.ui.refresh(app.ui.dpi*2)
+    assert app._brand_image.width() > small
