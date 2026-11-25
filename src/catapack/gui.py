@@ -89,8 +89,9 @@ class CataPackApp:
         self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
         self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab = [ttk.Frame(self.tabs, padding=14) for _ in range(6)]
-        for tab, label in zip((self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab),
-                              ("Catalogs", "Fields & pairs", "Matching", "Alignment", "Residuals", "Photometry")):
+        # Workflow order: registration precedes the association search in the registered plane.
+        for tab, label in zip((self.catalog_tab, self.visual_tab, self.align_tab, self.match_tab, self.residual_tab, self.photo_tab),
+                              ("Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry")):
             self.tabs.add(tab, text=label)
         self.fields, self.actions, self.column_boxes = {}, [], []
         self.import_options, self.import_paths = {}, {}

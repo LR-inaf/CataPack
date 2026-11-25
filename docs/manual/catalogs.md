@@ -87,7 +87,7 @@ CataPack does not chain comparisons or merge them into a cumulative master list.
 - The sidebar list marks the reference with ★ and shows, for each comparison,
   `A` (aligned) and `M` (matched), or `failed` after a Run all error. Hover over a
   row for its full name, state and last error. Selecting a comparison makes it the
-  target of Fields, Matching, Alignment, Residuals and pair photometry; its results
+  target of Fields, Alignment, Matching, Residuals and pair photometry; its results
   and manual control pairs are kept when you switch.
 - Catalogs of the same format rarely need separate role work: assign the roles of
   one comparison, then **Apply to all compatible comparisons** copies its ID, sky,

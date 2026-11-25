@@ -108,7 +108,7 @@ field overlap and role assignments before changing algorithms.
 ## A view of the desktop
 
 The window is organized as a numbered workflow. The sidebar lists the steps
-(Catalogs, Fields & pairs, Matching, Alignment, Residuals, Photometry,
+(Catalogs, Fields & pairs, Alignment, Matching, Residuals, Photometry,
 Combination); hover over a step for its purpose and prerequisites. The header
 shows the current step, **Documentation**, **Text** size (100–150%, applied to
 controls, tables and plots) and the light/dark **Theme**; both choices are saved

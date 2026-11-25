@@ -38,7 +38,7 @@ def test_two_previews_and_english_controls(app):
     assert len(app.catalog_tables["left"].get_children()) == 2
     assert len(app.catalog_tables["right"].get_children()) == 1
     labels = [app.tabs.tab(tab, "text") for tab in app.tabs.tabs()]
-    assert labels == ["Catalogs", "Fields & pairs", "Matching", "Alignment", "Residuals", "Photometry", "Combination"]
+    assert labels == ["Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry", "Combination"]
     assert app.theme_name.get() in ("Dark", "Light")
     assert hasattr(app.catalog_tables["left"], "tooltip")
     assert hasattr(app.combinations.reference_box, "tooltip")

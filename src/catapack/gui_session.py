@@ -155,7 +155,7 @@ class CatalogList:
 
     def _describe_row(self):
         """Hover text: full name, state and last error of the row under the pointer."""
-        general = ("Session catalogs. The selected comparison drives Fields, Matching, Alignment, Residuals and pair "
+        general = ("Session catalogs. The selected comparison drives Fields, Alignment, Matching, Residuals and pair "
                    "photometry; its results are kept when you switch.")
         try:
             row = self.tree.identify_row(self.tree.winfo_pointery()-self.tree.winfo_rooty())
