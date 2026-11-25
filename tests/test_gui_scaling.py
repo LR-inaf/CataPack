@@ -20,16 +20,16 @@ def test_monitor_dpi_change_rescales_the_whole_interface(app):
     ui.refresh(96); app.root.update_idletasks()
     body = ui.fonts["CataPackBody"].metrics("linespace")
     row = int(ttk.Style(app.root).lookup("Treeview", "rowheight"))
-    label = next(w for w in _walk(app.root) if w.winfo_class() == "TLabel" and int(float(str(w.cget("wraplength")) or 0)) == 1040)
+    label = next(w for w in _walk(app.root) if ui._base.get(str(w)) == 1040)
     ui.refresh(144); app.root.update_idletasks()
     assert float(app.root.tk.call("tk", "scaling")) == pytest.approx(2.0, rel=1e-3)
     assert ui.fonts["CataPackBody"].metrics("linespace") > body*1.3
     assert int(ttk.Style(app.root).lookup("Treeview", "rowheight")) > row*1.3
-    assert int(float(str(label.cget("wraplength")))) == 1560
+    assert int(float(str(label.cget("wraplength")))) == round(1040*1.5*ui.text_factor)
     assert app.workspace.canvas.device_pixel_ratio == pytest.approx(1.5)
     ui.refresh(96); app.root.update_idletasks()
     assert ui.fonts["CataPackBody"].metrics("linespace") == body
-    assert int(float(str(label.cget("wraplength")))) == 1040
+    assert int(float(str(label.cget("wraplength")))) == round(1040*ui.text_factor)
     assert app.workspace.canvas.device_pixel_ratio == pytest.approx(1.0)
 
 
@@ -40,7 +40,7 @@ def test_new_dialog_labels_are_scaled_when_shown(app):
     dialog = tk.Toplevel(app.root)
     label = ttk.Label(dialog, text="x", wraplength=400); label.pack()
     app.root.update()
-    assert int(float(str(label.cget("wraplength")))) == 500
+    assert int(float(str(label.cget("wraplength")))) == round(400*1.25*app.ui.text_factor)
     dialog.destroy()
 
 
@@ -57,3 +57,31 @@ def _walk(widget):
     yield widget
     for child in widget.winfo_children():
         yield from _walk(child)
+
+
+def test_sidebar_steps_drive_the_workflow_pages(app):
+    labels = [app.step_buttons[str(tab)][0].cget("text") for tab in app.tabs.tabs()]
+    assert labels[0].endswith("Catalogs") and labels[-1].endswith("Combination") and len(labels) == 7
+    button, marker = app.step_buttons[str(app.align_tab)]
+    button.invoke(); app.root.update()
+    assert app.tabs.select() == str(app.align_tab)
+    assert button.cget("style") == "StepActive.TButton" and marker.cget("style") == "StepMarkerActive.TFrame"
+    assert app.step_title.get().endswith("Alignment") and app.step_caption.get()
+    others = [b for tab, (b, _) in app.step_buttons.items() if tab != str(app.align_tab)]
+    assert all(b.cget("style") == "Step.TButton" for b in others)
+
+
+def test_text_size_rescales_fonts_and_plots_and_is_saved(app, tmp_path):
+    import json
+    from tkinter import font as tkfont
+    app.text_size.set("100%"); app.change_text_size()
+    small = tkfont.nametofont("CataPackBody", root=app.root).actual("size")
+    ticks = app.workspace.ax.xaxis.get_ticklabels()[0].get_fontsize() if app.workspace.ax.xaxis.get_ticklabels() else None
+    app.text_size.set("150%"); app.change_text_size()
+    assert tkfont.nametofont("CataPackBody", root=app.root).actual("size") >= small*1.4
+    assert tkfont.nametofont("TkDefaultFont", root=app.root).actual("size") == tkfont.nametofont("CataPackBody", root=app.root).actual("size")
+    app.workspace.theme_changed()
+    if ticks is not None:
+        assert app.workspace.ax.xaxis.get_ticklabels()[0].get_fontsize() == pytest.approx(ticks*1.5)
+    assert json.loads((tmp_path/"ui.json").read_text(encoding="utf-8"))["text_size"] == "150%"
+    app.text_size.set("115%"); app.change_text_size()

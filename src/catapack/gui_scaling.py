@@ -17,12 +17,13 @@ import weakref
 
 BASE_DPI = 96
 TEXT_SIZES = {"100%": 1.0, "115%": 1.15, "130%": 1.3, "150%": 1.5}
-DEFAULT_TEXT_SIZE = "100%"
+DEFAULT_TEXT_SIZE = "115%"
 # name: (base points, weight); family resolved per platform.
 FONTS = {"CataPackBody": (10, "normal"), "CataPackSmall": (9, "normal"),
          "CataPackHeading": (12, "bold"), "CataPackTitle": (22, "bold"),
          "CataPackTableHeading": (9, "bold"), "CataPackStep": (11, "normal"),
-         "CataPackStepActive": (11, "bold"), "CataPackSection": (9, "bold")}
+         "CataPackStepActive": (11, "bold"), "CataPackSection": (9, "bold"),
+         "CataPackBrand": (18, "bold"), "CataPackPageTitle": (17, "bold")}
 TK_FONTS = {"TkDefaultFont": "CataPackBody", "TkTextFont": "CataPackBody", "TkMenuFont": "CataPackBody",
             "TkHeadingFont": "CataPackTableHeading", "TkTooltipFont": "CataPackSmall",
             "TkCaptionFont": "CataPackBody", "TkSmallCaptionFont": "CataPackSmall", "TkIconFont": "CataPackBody"}
@@ -227,6 +228,9 @@ class UiScale:
             height = min(height, bottom-top-self.px(48))
             x = min(max(x, left), right-width-self.px(8))
             y = min(max(y, top), bottom-height-self.px(40))
+        min_w, min_h = self.root.minsize()
+        if width < min_w or height < min_h:  # a smaller monitor must still fit the window
+            self.root.minsize(min(min_w, width), min(min_h, height))
         self.root.geometry(f"{max(width, 200)}x{max(height, 200)}+{x}+{y}")
 
     def adopt(self, widget):

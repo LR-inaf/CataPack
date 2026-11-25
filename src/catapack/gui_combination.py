@@ -147,7 +147,7 @@ class CombinationWorkspace:
         table_box = ttk.Frame(output_page); table_box.pack(fill="both", expand=True)
         self.spec_table = ttk.Treeview(table_box, columns=("name", "expression"), show="headings", height=3)
         self.spec_table.heading("name", text="Column"); self.spec_table.heading("expression", text="Operation")
-        self.spec_table.column("name", width=110); self.spec_table.column("expression", width=210)
+        self.spec_table.column("name", width=app.ui.px(110)); self.spec_table.column("expression", width=app.ui.px(210))
         specs_scroll = ttk.Scrollbar(table_box, orient="vertical", command=self.spec_table.yview)
         specs_scroll.pack(side="right", fill="y")
         self.spec_table.configure(yscrollcommand=specs_scroll.set)

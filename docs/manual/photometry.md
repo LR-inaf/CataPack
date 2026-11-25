@@ -1,9 +1,9 @@
 # Combining photometric measurements
 
-The Photometry tab combines measurements for **accepted Matching pairs**. First
+The Photometry step combines measurements for **accepted Matching pairs**. First
 assign a magnitude column and, when available, its uncertainty for each catalog in
 Catalogs → Column roles; apply the roles and run Matching. Alignment pairs alone
-are not a substitute for the accepted matching result used by this tab.
+are not a substitute for the accepted matching result used by this step.
 
 ## Decide whether averaging is meaningful
 

@@ -107,6 +107,15 @@ field overlap and role assignments before changing algorithms.
 
 ## A view of the desktop
 
+The window is organized as a numbered workflow. The sidebar lists the steps
+(Catalogs, Fields & pairs, Matching, Alignment, Residuals, Photometry,
+Combination); hover over a step for its purpose and prerequisites. The header
+shows the current step, **Documentation**, **Text** size (100–150%, applied to
+controls, tables and plots) and the light/dark **Theme**; both choices are saved
+locally. On Windows each monitor's scaling is applied automatically, so the
+window stays sharp and keeps its apparent size when moved between screens with
+different scaling.
+
 The following screenshots show the actual 0.12.0 GUI using only the 100 synthetic
 sources above. They illustrate role assignment and a registered TAN overlay;
 they do not represent accuracy measured on real observations.

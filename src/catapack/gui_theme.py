@@ -70,6 +70,26 @@ def apply_theme(root, name, ui=None):
     style.configure("Vertical.TScrollbar", arrowsize=px(14))
     style.configure("Horizontal.TScrollbar", arrowsize=px(14))
     style.configure("TProgressbar", background=colors["accent"], troughcolor=colors["surface"], thickness=px(14))
+    # Workflow sidebar: steps replace the visible notebook tab strip.
+    side = colors["panel"]
+    style.configure("Sidebar.TFrame", background=side)
+    style.configure("SidebarBrand.TLabel", background=side, foreground=colors["fg"],
+                    font="CataPackBrand" if ui is not None else ("Segoe UI", 18, "bold"))
+    style.configure("SidebarMuted.TLabel", background=side, foreground=colors["muted"])
+    style.configure("SidebarSection.TLabel", background=side, foreground=colors["muted"],
+                    font="CataPackSection" if ui is not None else ("Segoe UI", 9, "bold"))
+    step = {"anchor": "w", "padding": (px(12), px(9)), "borderwidth": 0, "relief": "flat"}
+    style.configure("Step.TButton", background=side, foreground=colors["muted"],
+                    font="CataPackStep" if ui is not None else ("Segoe UI", 11), **step)
+    style.map("Step.TButton", background=[("active", colors["surface"])], foreground=[("active", colors["fg"])])
+    style.configure("StepActive.TButton", background=colors["surface"], foreground=colors["fg"],
+                    font="CataPackStepActive" if ui is not None else ("Segoe UI", 11, "bold"), **step)
+    style.map("StepActive.TButton", background=[("active", colors["surface"])], foreground=[("active", colors["fg"])])
+    style.configure("StepMarker.TFrame", background=side)
+    style.configure("StepMarkerActive.TFrame", background=colors["accent"])
+    style.configure("PageTitle.TLabel", font="CataPackPageTitle" if ui is not None else ("Segoe UI", 17, "bold"))
+    style.configure("Steps.TNotebook", background=colors["bg"], borderwidth=0, tabmargins=0)
+    style.layout("Steps.TNotebook.Tab", [])
     root.option_add("*TCombobox*Listbox.background", colors["panel"])
     root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
     root.option_add("*TCombobox*Listbox.selectBackground", colors["accent"])

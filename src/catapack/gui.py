@@ -21,7 +21,7 @@ from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
-from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, enable_dpi_awareness, monitor_work_area
+from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
 
 
 class CataPackApp:
@@ -46,19 +46,40 @@ class CataPackApp:
         self.events, self.cancel_event = queue.Queue(), threading.Event()
         self.busy, self.last_error = False, None
         self.worker = None
-        shell = ttk.Frame(root, padding=22)
+        shell = ttk.Frame(root)
         shell.pack(fill="both", expand=True)
-        header = ttk.Frame(shell); header.pack(fill="x")
-        ttk.Label(header, text="CataPack", style="Title.TLabel").pack(side="left")
-        ttk.Label(header, text=f"{__version__}  ·  Appearance", style="Subtitle.TLabel").pack(side="right", padx=10)
-        theme = ttk.Combobox(header, textvariable=self.theme_name, values=["Dark", "Light"], state="readonly", width=10)
-        theme.pack(side="right"); theme.bind("<<ComboboxSelected>>", lambda _: self.change_theme())
-        hint(theme, "Switch between light and dark appearance. The choice is saved locally.", self)
-        documentation = ttk.Button(header, text="Documentation", command=lambda:self.show_documentation("index"))
-        documentation.pack(side="right", padx=8)
+        # Workflow sidebar: numbered steps (and, below them, room for catalog lists).
+        self.sidebar = ttk.Frame(shell, style="Sidebar.TFrame", padding=(14, 20, 12, 14))
+        self.sidebar.pack(side="left", fill="y")
+        ttk.Label(self.sidebar, text="CataPack", style="SidebarBrand.TLabel").pack(anchor="w", padx=(6, 0))
+        ttk.Label(self.sidebar, text=f"Version {__version__}", style="SidebarMuted.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 18))
+        ttk.Label(self.sidebar, text="WORKFLOW", style="SidebarSection.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 6))
+        self.steps_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        self.steps_frame.pack(fill="x")
+        self.sidebar_extra = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        self.sidebar_extra.pack(fill="both", expand=True, pady=(18, 0))
+        content = ttk.Frame(shell, padding=(24, 18, 24, 14))
+        content.pack(side="left", fill="both", expand=True)
+        header = ttk.Frame(content); header.pack(fill="x", pady=(0, 12))
+        self.step_title, self.step_caption = tk.StringVar(), tk.StringVar()
+        titles = ttk.Frame(header); titles.pack(side="left", fill="x", expand=True)
+        ttk.Label(titles, textvariable=self.step_title, style="PageTitle.TLabel").pack(anchor="w")
+        ttk.Label(titles, textvariable=self.step_caption, style="Subtitle.TLabel", wraplength=640).pack(anchor="w", pady=(2, 0))
+        controls = ttk.Frame(header); controls.pack(side="right", anchor="n")
+        documentation = ttk.Button(controls, text="Documentation", command=lambda:self.show_documentation("index"))
+        documentation.pack(side="left", padx=(0, 12))
         hint(documentation,"Open the English offline manual in your browser. F1 opens help for the current tab or dialog. No connection is required.",self)
-        ttk.Label(shell, text="CATALOGS  /  ASTROMETRY  /  PHOTOMETRY", style="Subtitle.TLabel").pack(anchor="w", pady=(3, 15))
-        self.tabs = ttk.Notebook(shell)
+        ttk.Label(controls, text="Text", style="Subtitle.TLabel").pack(side="left", padx=(0, 4))
+        self.text_size = tk.StringVar(value=self.ui.text_size)
+        text_size = ttk.Combobox(controls, textvariable=self.text_size, values=list(TEXT_SIZES), state="readonly", width=6)
+        text_size.pack(side="left", padx=(0, 12)); text_size.bind("<<ComboboxSelected>>", lambda _: self.change_text_size())
+        hint(text_size, "Text size for the whole interface, tables and plots. Monitor scaling is applied automatically on top of this choice, which is saved locally.", self)
+        ttk.Label(controls, text="Theme", style="Subtitle.TLabel").pack(side="left", padx=(0, 4))
+        theme = ttk.Combobox(controls, textvariable=self.theme_name, values=["Dark", "Light"], state="readonly", width=7)
+        theme.pack(side="left"); theme.bind("<<ComboboxSelected>>", lambda _: self.change_theme())
+        hint(theme, "Switch between light and dark appearance. The choice is saved locally.", self)
+        shell = content  # the footer below belongs to the content column
+        self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
         self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab = [ttk.Frame(self.tabs, padding=14) for _ in range(6)]
         for tab, label in zip((self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab),
@@ -110,13 +131,18 @@ class CataPackApp:
             "Photometry": "Combine the measurements of accepted matched pairs. Assign magnitude and uncertainty columns in Catalogs, run Matching, and confirm that the measurements refer to a comparable band and calibrated system. Different filters may define a color in Combination instead of an average.",
             "Combination": "Build a new catalog from positional associations and named input columns. Define output columns or CataComb expressions, preview, then Calculate all and Export result. Save recipe preserves the computation and source references; it does not bundle the source files.",
         }
-        def workflow_caption():
-            try:
-                index=self.tabs.index(f"@{self.tabs.winfo_pointerx()-self.tabs.winfo_rootx()},{self.tabs.winfo_pointery()-self.tabs.winfo_rooty()}")
-                return workflow_help[self.tabs.tab(index,"text")]
-            except (tk.TclError,KeyError):
-                return "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a tab for its purpose and prerequisites."
-        hint(self.tabs,workflow_caption,self)
+        self.step_buttons = {}
+        for number, tab in enumerate(self.tabs.tabs(), start=1):
+            label = self.tabs.tab(tab, "text")
+            row = ttk.Frame(self.steps_frame, style="Sidebar.TFrame"); row.pack(fill="x", pady=1)
+            marker = ttk.Frame(row, style="StepMarker.TFrame", width=4); marker.pack(side="left", fill="y")
+            button = ttk.Button(row, text=f"{number}   {label}", style="Step.TButton", takefocus=False,
+                                command=lambda tab=tab: self.tabs.select(tab))
+            button.pack(side="left", fill="x", expand=True)
+            hint(button, workflow_help[label], self)
+            self.step_buttons[str(tab)] = (button, marker)
+        hint(self.tabs, "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a step in the sidebar for its purpose and prerequisites.", self)
+        self._sync_steps()
         from .documentation import bind_documentation
         bind_documentation(root,None,self)
 
@@ -166,10 +192,7 @@ class CataPackApp:
         table.delete(*table.get_children())
         columns = [str(c) for c in data.columns]
         table["columns"] = columns
-        for col in columns:
-            table.heading(col, text=col)
-            table.column(col, width=220 if col.lower() == "id" or col.lower().endswith("_id") else 135, stretch=False)
-        items = []
+        rows = []
         for row in data.head(150).itertuples(index=False, name=None):
             values = []
             for col, value in zip(columns, row):
@@ -178,8 +201,22 @@ class CataPackApp:
                     shown_unit = "arcsec" if col == "separation_arcsec" else unit
                     values.append(display_number(value, shown_unit) if shown_unit else f"{value:.6g}")
                 else: values.append(str(value))
-            items.append(table.insert("", "end", values=values))
-        return items
+            rows.append(values)
+        # Size columns from the header and the first previewed values in the current font,
+        # so larger text sizes and high-DPI monitors do not truncate them.
+        ui = getattr(table.winfo_toplevel(), "_catapack_ui", None)
+        px = ui.px if ui is not None else (lambda value: value)
+        body = ui.fonts["CataPackBody"] if ui is not None else None
+        heading = ui.fonts["CataPackTableHeading"] if ui is not None else None
+        for index, col in enumerate(columns):
+            table.heading(col, text=col)
+            if body is None:
+                width = 220 if col.lower() == "id" or col.lower().endswith("_id") else 135
+            else:
+                sample = max((body.measure(values[index]) for values in rows[:40]), default=0)
+                width = min(px(320), max(px(70), heading.measure(col)+px(22), sample+px(18)))
+            table.column(col, width=width, stretch=False)
+        return [table.insert("", "end", values=values) for values in rows]
 
     def _catalog_ui(self, paths):
         self.catalog_info = tk.StringVar(value="CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
@@ -721,7 +758,34 @@ class CataPackApp:
         self.residuals.draw_selection()
         self.residuals.canvas.draw_idle()
 
+    STEP_CAPTIONS = {
+        "Catalogs": "Load the input catalogs and assign their column roles once for the whole workflow.",
+        "Fields & pairs": "Inspect the fields visually and confirm manual control pairs.",
+        "Matching": "Associate sources within a radius and review ambiguous neighbours.",
+        "Alignment": "Transform the comparison into the reference coordinate system.",
+        "Residuals": "Check positional differences after matching or fitting.",
+        "Photometry": "Combine comparable magnitudes of associated sources.",
+        "Combination": "Build a new catalog from associations, named columns and expressions.",
+    }
+
+    def _sync_steps(self):
+        """Highlight the active workflow step and show its title in the page header."""
+        current = self.tabs.select()
+        for tab, (button, marker) in getattr(self, "step_buttons", {}).items():
+            active = tab == current
+            button.configure(style="StepActive.TButton" if active else "Step.TButton")
+            marker.configure(style="StepMarkerActive.TFrame" if active else "StepMarker.TFrame")
+        if current:
+            label = self.tabs.tab(current, "text")
+            self.step_title.set(f"{self.tabs.index(current)+1}  ·  {label}")
+            self.step_caption.set(self.STEP_CAPTIONS.get(label, ""))
+
+    def change_text_size(self):
+        if self.ui.set_text_size(self.text_size.get()):
+            self._save_preferences()
+
     def _tab_changed(self, _=None):
+        self._sync_steps()
         if self.busy: return
         if hasattr(self, "workspace") and self.tabs.select() == str(self.visual_tab):
             # A failed render must not discard manual controls; reset only for new catalogs.

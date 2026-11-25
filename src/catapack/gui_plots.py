@@ -82,12 +82,14 @@ def make_view(catalog, mode, *, columns=("x", "y"), unit="pixel", plane=None):
     return CatalogView(projected.copy(), projected, "ξ [arcsec]", "η [arcsec]", "arcsec", mode, plane)
 
 
-def draw_theme(figure, canvas, colors):
+def draw_theme(figure, canvas, colors, scale=1.):
+    """Apply colors and the user text size (``scale``) to every axes of a figure."""
     figure.set_facecolor(colors["bg"])
     for ax in figure.axes:
         ax.set_facecolor(colors["panel"])
-        ax.tick_params(colors=colors["muted"], labelsize=8)
+        ax.tick_params(colors=colors["muted"], labelsize=8.5*scale)
         ax.xaxis.label.set_color(colors["fg"]); ax.yaxis.label.set_color(colors["fg"])
+        ax.xaxis.label.set_fontsize(10*scale); ax.yaxis.label.set_fontsize(10*scale)
         ax.title.set_color(colors["fg"])
         for spine in ax.spines.values(): spine.set_color(colors["line"])
         for text in ax.texts: text.set_color(colors["fg"])
@@ -182,7 +184,7 @@ class CatalogWorkspace:
         table_frame = ttk.Frame(pair_frame); table_frame.pack(fill="x")
         self.tree = ttk.Treeview(table_frame, columns=("n", "ref", "mov"), show="headings", height=5, selectmode="browse")
         for c, label, width in (("n", "#", 25), ("ref", "Reference", 90), ("mov", "Comparison", 90)):
-            self.tree.heading(c, text=label); self.tree.column(c, width=width, stretch=c != "n")
+            self.tree.heading(c, text=label); self.tree.column(c, width=app.ui.px(width), stretch=c != "n")
         scrollbar = ttk.Scrollbar(table_frame, command=self.tree.yview)
         scrollbar.pack(side="right", fill="y"); self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -327,7 +329,7 @@ class CatalogWorkspace:
                 self.ax.set_xlabel(reference.xlabel); self.ax.set_ylabel(reference.ylabel)
                 self.ax.set_aspect(self.aspect.get(), adjustable="box")
                 if reference.mode != "Columns" and self.invert_ra.get(): self.ax.invert_xaxis()
-                self.ax.set_title(f"Catalog overlay · {self.display_mode.get()}", fontsize=11)
+                self.ax.set_title(f"Catalog overlay · {self.display_mode.get()}", fontsize=self.app.ui.pt(11))
                 self.clouds["left"] = self.ax.scatter([], [], s=5, c=self.app.colors["left"], marker="o", alpha=.65, linewidths=0, rasterized=True)
                 self.clouds["right"] = self.ax.scatter([], [], s=9, facecolors="none", edgecolors=self.app.colors["right"], marker="^", alpha=.7, linewidths=.7, rasterized=True)
             else:
@@ -386,7 +388,7 @@ class CatalogWorkspace:
             legend = self.ax.get_legend()
             if legend: legend.remove()
             if handles:
-                self.ax.legend(handles=handles, loc="upper right", fontsize=8, facecolor=self.app.colors["panel"], edgecolor=self.app.colors["line"], labelcolor=self.app.colors["fg"])
+                self.ax.legend(handles=handles, loc="upper right", fontsize=self.app.ui.pt(8), facecolor=self.app.colors["panel"], edgecolor=self.app.colors["line"], labelcolor=self.app.colors["fg"])
         self.canvas.draw_idle()
 
     def draw_selection(self):
@@ -415,7 +417,7 @@ class CatalogWorkspace:
                 text += f"\nAlignment delta X/Y: {display_number(row.residual_x.iloc[0], unit)} / {display_number(row.residual_y.iloc[0], unit)} {unit}"
         if self.comparison_aligned:
             text += "\nField: aligned comparison"
-        self.selection_artists.append(selection_box(self.ax, text, self.app.colors))
+        self.selection_artists.append(selection_box(self.ax, text, self.app.colors, self.app.ui.text_factor))
 
     def reveal_selection(self):
         pair = self.app.selected_pair
@@ -461,7 +463,7 @@ class CatalogWorkspace:
                     if not np.isfinite(xy).all(): continue
                     inspected = tuple(pair) == self.inspected_pair
                     self.annotations.append(self.ax.scatter(*xy, s=110 if inspected else 70, facecolors="none", edgecolors=self.app.colors["selected"], linewidths=2 if inspected else 1.2, zorder=5))
-                    self.annotations.append(self.ax.annotate(f"{number}{'R' if side == 'left' else 'C'}", xy, xytext=(5, 5 if side == "left" else -10), textcoords="offset points", fontsize=8))
+                    self.annotations.append(self.ax.annotate(f"{number}{'R' if side == 'left' else 'C'}", xy, xytext=(5, 5 if side == "left" else -10), textcoords="offset points", fontsize=self.app.ui.pt(8)))
             index = self.pending[side]
             if index is not None and self.visible[side].get() and np.isfinite(points[index]).all():
                 self.annotations.append(self.ax.scatter(*points[index], s=130, marker="+", color=self.app.colors["selected"], zorder=6))
@@ -694,7 +696,7 @@ class CatalogWorkspace:
         self.pair_lines.set_color(self.app.colors["selected"])
         self.pair_dots.set_color(self.app.colors["selected"])
         self._refresh_visible()
-        draw_theme(self.figure, self.canvas, self.app.colors)
+        draw_theme(self.figure, self.canvas, self.app.colors, self.app.ui.text_factor)
 
     def close(self):
         self.navigation.close()
@@ -786,7 +788,7 @@ class ResidualWorkspace:
             self.data = None
             if not self.info.get().startswith("Unavailable:"):
                 self.info.set("No residuals available.")
-            ax.text(.5, .5, "Residuals are not available yet", transform=ax.transAxes, ha="center", fontsize=10)
+            ax.text(.5, .5, "Residuals are not available yet", transform=ax.transAxes, ha="center", fontsize=self.app.ui.pt(10))
             self.navigation.rebuild(); self.theme_changed(); return
         try:
             positions, delta, unit, description = self._data()
@@ -827,7 +829,7 @@ class ResidualWorkspace:
             divider = make_axes_locatable(ax)
             color_axes = divider.append_axes("right", size="4%", pad=.14)
             self.colorbar = self.figure.colorbar(arrows, cax=color_axes)
-            self.colorbar.set_label(f"|delta| [{unit}]", fontsize=9)
+            self.colorbar.set_label(f"|delta| [{unit}]", fontsize=self.app.ui.pt(9))
             ax.set_title(f"Residual vectors x{gain:g} (cap 2,000)")
             ax.set_xlabel(f"Reference X [{unit}]"); ax.set_ylabel(f"Reference Y [{unit}]")
         elif kind == self.PLOTS[1]:
@@ -875,10 +877,10 @@ class ResidualWorkspace:
             label="Matching" if self.app.result.distance_column=="distance" else "Sky match"
             caption += f"\nExcluded from {label} statistics"
         else:
-            self.selection_artists.append(selection_box(ax, caption+"\nPair absent from this alignment", colors))
+            self.selection_artists.append(selection_box(ax, caption+"\nPair absent from this alignment", colors, self.app.ui.text_factor))
             return
         if not np.isfinite([position, delta]).all():
-            self.selection_artists.append(selection_box(ax, caption+"\nResidual unavailable", colors))
+            self.selection_artists.append(selection_box(ax, caption+"\nResidual unavailable", colors, self.app.ui.text_factor))
             return
         caption += f"\n{self.source.get()} delta X/Y: {display_number(delta[0], unit)} / {display_number(delta[1], unit)} {unit}"
         color = colors["selected"]
@@ -899,13 +901,13 @@ class ResidualWorkspace:
         else:
             if not len(positions):
                 caption += "\nRadial centre unavailable: no accepted pairs"
-                self.selection_artists.append(selection_box(ax, caption, colors))
+                self.selection_artists.append(selection_box(ax, caption, colors, self.app.ui.text_factor))
                 return
             radius = np.linalg.norm(position-np.median(positions, axis=0))
             point = [radius, np.linalg.norm(delta)]
             self.selection_points = [point]
             self.selection_artists.append(ax.scatter(*point, s=180, facecolors="none", edgecolors=color, linewidths=2, zorder=13))
-        self.selection_artists.append(selection_box(ax, caption, colors))
+        self.selection_artists.append(selection_box(ax, caption, colors, self.app.ui.text_factor))
         ax.set_xlim(limits[0]); ax.set_ylim(limits[1])
 
     def reveal_selection(self):
@@ -926,7 +928,7 @@ class ResidualWorkspace:
 
     def theme_changed(self):
         self.draw_selection()
-        draw_theme(self.figure, self.canvas, self.app.colors)
+        draw_theme(self.figure, self.canvas, self.app.colors, self.app.ui.text_factor)
 
     def export(self):
         if self.data is None: self.app.status.set("Generate residual plots first."); return
