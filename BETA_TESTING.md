@@ -29,8 +29,10 @@ Install from the directory containing the downloaded wheel, or substitute its ac
 path. The wheel needs no CataPack compiler, but pip may download binary runtime
 dependencies. The GUI requires the Python distributor's Tkinter/Tcl/Tk; on
 Debian/Ubuntu install `python3-tk`. No Sphinx installation is needed for the manual.
-Python 3.10–3.14 is covered by the configured verification matrix; report the actual
-OS/Python combination you tested rather than assuming every job passed.
+Python 3.10–3.14 is configured in the verification workflow, but no remote run has
+completed yet: only Windows with Python 3.12 has been verified. Reports from other
+operating systems, Python versions and pandas 2.x are especially valuable; always
+state the actual combination you tested.
 
 ## First useful checks
 

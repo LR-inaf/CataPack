@@ -73,9 +73,10 @@ hard process-RAM limits. Validate your associations and WCS before scientific us
 
 Local verification before this beta included 210 tests, executable Python/Jupyter
 tutorials, offline browser search and clean wheel/source installs without Sphinx.
-See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions matrix targets
-Windows/Linux/macOS and Python 3.10–3.14; inspect actual run results before treating
-any combination as verified.
+See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions workflow is
+configured for Windows/Linux/macOS and Python 3.10–3.14, but **no remote run has
+completed yet**: only Windows with Python 3.12 has been verified. Treat every other
+OS/Python/pandas combination as untested until a successful workflow run is linked.
 
 ## Develop from source
 

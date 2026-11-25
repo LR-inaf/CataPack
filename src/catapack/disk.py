@@ -84,7 +84,8 @@ def _stage_sky(source, path, db, side, batch_size, invalid, cancel, planar=None)
                 vectors = np.column_stack((xy[valid], np.zeros(int(valid.sum()))))
             else:
                 ra, dec = batch.coordinates_deg()
-                valid = np.isfinite(ra) & np.isfinite(dec) & (ra >= 0) & (ra < 360) & (np.abs(dec) <= 90)
+                ra = np.mod(ra, 360.)  # periodic RA, as in the in-memory search
+                valid = np.isfinite(ra) & np.isfinite(dec) & (np.abs(dec) <= 90)
                 vectors = _vectors(ra[valid], dec[valid])
             if invalid == "error" and not valid.all():
                 raise MatchError("Invalid sky coordinates in disk source.")

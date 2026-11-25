@@ -233,10 +233,11 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
         not np.isfinite(threshold) or threshold <= 0 or max_trials < 1):
         raise AlignmentError("RANSAC needs enough paired points and positive threshold/trials.")
     rng = np.random.default_rng(random_state)
-    best, score, limit = None, (-1, -np.inf), max_trials
+    best, score, limit, used = None, (-1, -np.inf), max_trials, 0
     for trial in range(max_trials):
         if trial >= limit:
             break
+        used = trial+1
         if cancel and cancel():
             raise CancelledError("RANSAC cancelled.")
         sample = rng.choice(len(moving), 3, replace=False)
@@ -258,7 +259,7 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
     if best is None or best.sum() < min_matches:
         raise AlignmentError("RANSAC found insufficient affine consensus.")
     model = fit_transform(moving[best], reference[best], clip=False, unit=unit).model
-    return model, best, trial+1
+    return model, best, used
 
 
 @dataclass

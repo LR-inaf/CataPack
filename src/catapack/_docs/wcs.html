@@ -284,7 +284,11 @@ not a fully independent absolute astrometric assessment.</p>
 <p>Without an acceptance threshold, <code class="docutils literal notranslate"><span class="pre">accepted</span></code> remains <code class="docutils literal notranslate"><span class="pre">None</span></code>. A failed threshold
 still permits saving a diagnostic solution; callers must inspect the report.
 An optional refit on all retained pairs preserves the earlier held-out report as
-a separate result; it must not be described as validation of a different refit.</p>
+a separate result; it must not be described as validation of a different refit.
+Held-out pairs beyond the training rejection limit (median + 4 MAD of the training
+residuals, reported as <code class="docutils literal notranslate"><span class="pre">holdout_refit_limit_arcsec</span></code>) are never added to that refit;
+their count is <code class="docutils literal notranslate"><span class="pre">holdout_rejected_from_refit</span></code>, and <code class="docutils literal notranslate"><span class="pre">pairs.csv</span></code> marks the pairs used
+by the exported WCS in <code class="docutils literal notranslate"><span class="pre">final_calibration</span></code>.</p>
 <p>Each transformed source has <code class="docutils literal notranslate"><span class="pre">ra_wcs</span></code>, <code class="docutils literal notranslate"><span class="pre">dec_wcs</span></code>, <code class="docutils literal notranslate"><span class="pre">wcs_valid</span></code> and
 <code class="docutils literal notranslate"><span class="pre">wcs_extrapolated</span></code>. Invalid predictions are flagged/missing; finite extrapolated
 positions lie outside the calibration hull and have no certified accuracy there.

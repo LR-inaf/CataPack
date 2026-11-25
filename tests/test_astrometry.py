@@ -100,3 +100,44 @@ def test_real_sip_distortion_and_degenerate_geometry():
     m.table["y"]=m.table.x
     with pytest.raises(AlignmentError,match="Rank-deficient"):
         solve_wcs(m,r,pixel_origin=0,initial_pairs=pairs)
+
+
+def test_refit_all_never_admits_wrong_holdout_pairs():
+    """Regression: wrong identifications in the holdout must not enter the final WCS."""
+    rng = np.random.default_rng(1)
+    n = 300
+    xy = rng.uniform(0, 2000, (n, 2))
+    sky = TangentPlane(150, 2).unproject((xy-1000)*.05)
+    m = Catalog.from_dataframe(pd.DataFrame(dict(x=xy[:, 0], y=xy[:, 1])))
+    r = Catalog.from_dataframe(pd.DataFrame(dict(ra=sky[:, 0], dec=sky[:, 1])), sky=SkyColumns("ra", "dec", "icrs"))
+    pairs = np.column_stack((np.arange(n), np.arange(n)))
+    bad = rng.choice(n, 30, replace=False)
+    pairs[bad, 1] = np.roll(bad, 1)
+    good = np.ones(n, bool)
+    good[bad] = False
+    sol = solve_wcs(m, r, pixel_origin=0, initial_pairs=pairs, refit_all=True)
+    wrong_in_holdout = int((sol.pairs.validation_holdout & ~good).sum())
+    assert wrong_in_holdout > 0
+    assert sol.validation["holdout_rejected_from_refit"] >= wrong_in_holdout
+    assert not (sol.pairs.final_calibration & ~good).any()
+    predicted, _, _ = sol.coordinates(xy[good])
+    error = SkyCoord(*predicted.T, unit="deg").separation(SkyCoord(*sky[good].T, unit="deg")).arcsec
+    assert error.max() < 1e-3
+
+
+def test_sky_seeds_with_pixel_reference_columns_are_not_an_ra_wrap():
+    """Regression: the RA-wrap guard must read declared RA, not reference X pixels."""
+    rng = np.random.default_rng(3)
+    ra, dec = rng.uniform(150, 150.05, 200), rng.uniform(2, 2.05, 200)
+    reference = Catalog.from_dataframe(pd.DataFrame(dict(x=(ra-150)*36000, y=(dec-2)*36000, ra=ra, dec=dec)),
+                                       sky=SkyColumns("ra", "dec", "icrs"))
+    moving = Catalog.from_dataframe(pd.DataFrame(dict(ra=ra+1e-6, dec=dec)), sky=SkyColumns("ra", "dec", "icrs"))
+    result = register_catalogs(moving, reference, moving_columns=("ra", "dec"), reference_columns=("x", "y"),
+                               sky_seed_radius=1*u.arcsec, tolerance=2.0)
+    assert len(result.alignment.pairs) == 200
+
+
+def test_ransac_reports_trials_actually_run():
+    points = np.random.default_rng(5).uniform(0, 100, (50, 2))
+    _, mask, trials = ransac_affine(points, points+1, threshold=.1, max_trials=1500)
+    assert mask.all() and trials == 1

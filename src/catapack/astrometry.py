@@ -201,6 +201,10 @@ def solve_wcs(moving, reference, *, pixel_origin, moving_columns=("x", "y"),
             break
         training[np.flatnonzero(training)[~keep]] = False
     wcs = _fit(xy[training], sky[training], pixel_origin, sip_degree)
+    # The same robust limit decides which held-out pairs may join a final refit.
+    trained = _separation(wcs, xy[training], sky[training], pixel_origin)
+    trained_median = np.median(trained)
+    refit_limit = float(trained_median+4*max(1.4826*np.median(np.abs(trained-trained_median)), 1e-6))
     validation = {"available": bool(available), "holdout_fraction": .2, "random_state": random_state,
                   "training_pairs": int(training.sum()), "holdout_pairs": int(holdout.sum()),
                   "threshold_arcsec": validation_threshold, "accepted": None,
@@ -218,8 +222,15 @@ def solve_wcs(moving, reference, *, pixel_origin, moving_columns=("x", "y"),
     calibration = training.copy()
     if refit_all and available:
         # The validation report remains that of the model without holdout stars.
-        calibration |= holdout
+        # Held-out pairs beyond the training rejection limit (likely wrong
+        # identifications) are never added to the final calibration.
+        admitted = holdout.copy()
+        admitted[holdout] = d <= refit_limit
+        validation["holdout_refit_limit_arcsec"] = refit_limit
+        validation["holdout_rejected_from_refit"] = int(holdout.sum()-admitted.sum())
+        calibration |= admitted
         wcs = _fit(xy[calibration], sky[calibration], pixel_origin, sip_degree)
+    pairs["final_calibration"] = calibration
     pairs["final_residual_arcsec"] = _separation(wcs, xy, sky, pixel_origin)
     for side, cat, indices in (("moving", moving, mi), ("reference", reference, ri)):
         pairs[side+"_row"] = cat.source_rows[indices]

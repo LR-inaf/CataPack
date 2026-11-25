@@ -100,3 +100,14 @@ def test_angular_units_and_output_protection(tmp_path):
     result.write(tmp_path)
     with pytest.raises(FileExistsError):
         result.write(tmp_path)
+
+
+def test_periodic_ra_conventions_match_in_memory_and_on_disk(tmp_path):
+    """Regression: RA in [-180, 180) or exactly 360 deg is a valid sky position."""
+    from catapack import crossmatch_to_disk
+    a = catalog([-1e-4, 10.0, 360.0])
+    b = catalog([359.9999, 10.0, 0.0])
+    memory = crossmatch(a, b, radius=.1 * u.arcsec)
+    assert len(memory.matches) == 3
+    disk = crossmatch_to_disk(a, b, tmp_path / "disk", radius=.1 * u.arcsec)
+    assert disk.summary()["accepted_pairs"] == 3
