@@ -156,3 +156,54 @@ def test_tooltips_stay_on_the_monitor_under_the_pointer(tk_root, monkeypatch):
         left, top, right, bottom = area
         assert left <= x and x+width <= right and top <= y and y+height <= bottom
     popup.destroy()
+
+
+def test_import_window_applies_roles_to_every_file_and_reports_exceptions(tk_root, tmp_path):
+    import tkinter as tk
+    from catapack.gui import CataPackApp
+    rng = np.random.default_rng(8)
+    files = []
+    for name, columns in (("ref.csv", ("x", "y", "mag")), ("c1.csv", ("x", "y", "mag")), ("odd.csv", ("u", "v", "mag"))):
+        data = {c: rng.uniform(1, 10, 40) for c in columns}
+        data["mag"][:10] = 0.  # repeated missing-value marker
+        pd.DataFrame(data).to_csv(tmp_path/name, index=False); files.append(tmp_path/name)
+    root = tk.Toplevel(tk_root); root.withdraw()
+    app = CataPackApp(root, settings_path=tmp_path/"ui.json")
+    try:
+        dialog = app.open_import(files[:1]); app.root.update()
+        dialog.run(); assert "at least two" in dialog.status.get()
+        dialog.add_paths(files[1:]); app.root.update()
+        assert dialog.values["spatial"].get() == "XY" and dialog.values["magnitude"].get() == "mag"
+        dialog.values["band"].set("V")
+        dialog.run(); wait(app)
+        assert app.last_error is None and app.reference_name == "ref.csv"
+        assert [e.name for e in app.comparisons] == ["c1.csv", "odd.csv"]
+        roles = {e.name: ColumnRoles.from_catalog(e.catalog) for e in app.comparisons}
+        assert roles["c1.csv"].band == "V" and roles["c1.csv"].priority_exclude == "0"
+        assert roles["odd.csv"].band == "" and "odd.csv" in app.status.get()
+        assert ColumnRoles.from_catalog(app.left).x == "x"
+        # A second import adds comparisons and can start from a loaded catalog's roles.
+        more = tmp_path/"c2.csv"; pd.read_csv(files[1]).to_csv(more, index=False)
+        dialog = app.open_import([more]); app.root.update()
+        dialog.source.set("c1.csv"); dialog._fill_roles()
+        assert dialog.values["band"].get() == "V"
+        dialog.run(); wait(app)
+        assert [e.name for e in app.comparisons][-1] == "c2.csv"
+        assert ColumnRoles.from_catalog(app.comparisons[-1].catalog).band == "V"
+    finally:
+        app._close()
+
+
+def test_make_reference_swaps_and_clears_relative_results(session, monkeypatch):
+    app, catalogs = session
+    app.align_catalogs(); wait(app)
+    assert app.alignment is not None
+    from tkinter import messagebox
+    monkeypatch.setattr(messagebox, "askokcancel", lambda *a, **k: True)
+    app.make_reference(1)
+    assert app.reference_name == "f2" and app.left is catalogs[2]
+    assert [e.name for e in app.comparisons] == ["f1", "ref", "f3", "noise"]
+    assert app.right is catalogs[0] and app.active == 1
+    assert all(e.alignment is None and e.result is None for e in app.comparisons) and app.alignment is None
+    menu_rows = app.catalog_list.tree.get_children()
+    assert menu_rows[0] == "ref" and app.catalog_list.tree.item("c1", "text").endswith("ref")

@@ -119,10 +119,12 @@ class CatalogList:
         self.tree.configure(yscrollcommand=bar.set)
         self.tree.pack(side="left", fill="both", expand=True); bar.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self._selected)
+        for sequence in ("<Button-3>", "<Button-2>" if app.root.tk.call("tk", "windowingsystem") == "aqua" else "<Shift-F10>"):
+            self.tree.bind(sequence, self._context_menu)
         hint(self.tree, self._describe_row, app)
-        add = app._button(buttons, "Add…", app.add_catalogs, width=1)
+        add = app._button(buttons, "Add…", app.open_import, width=1)
         add.pack(side="left", fill="x", expand=True, padx=(0, 3))
-        hint(add, "Add comparison catalogs to the session (several files at once). Column roles of the selected comparison are copied when the columns match; review exceptions in Catalogs → Column roles.", app)
+        hint(add, "Open the import window to add catalogs (several files at once, with their column roles; Start from can copy the roles of a loaded catalog).", app)
         remove = app._button(buttons, "Remove", app.remove_comparison, width=1)
         remove.pack(side="left", fill="x", expand=True, padx=(3, 0))
         hint(remove, "Remove the selected comparison and its results from the session. The reference and at least one comparison remain.", app)
@@ -152,6 +154,34 @@ class CatalogList:
                 self.tree.selection_set(f"c{app.active}"); self.tree.see(f"c{app.active}")
         finally:
             self._updating = False
+
+    def _context_menu(self, event):
+        """Right-click: make reference, column roles, export, remove."""
+        app = self.app
+        row = self.tree.identify_row(event.y) if event.y else (self.tree.selection() or ("",))[0]
+        if not row or app.busy:
+            return
+        menu = tk.Menu(self.tree, tearoff=False)
+        if row == "ref":
+            menu.add_command(label="Column roles…", command=lambda: app.edit_roles("left"))
+            menu.add_command(label="Export catalog…", command=lambda: app.export_catalog("left"))
+        else:
+            index = int(row[1:])
+            if index != app.active:
+                app.select_comparison(index)
+            menu.add_command(label="Make this the reference", command=lambda: app.make_reference(index))
+            menu.add_separator()
+            menu.add_command(label="Column roles…", command=lambda: app.edit_roles("right"))
+            menu.add_command(label="Export catalog…", command=lambda: app.export_catalog("right"))
+            menu.add_separator()
+            menu.add_command(label="Remove from session", command=app.remove_comparison,
+                             state="normal" if len(app.comparisons) > 1 else "disabled")
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        self.menu = menu
+        return "break"
 
     def _describe_row(self):
         """Hover text: full name, state and last error of the row under the pointer."""

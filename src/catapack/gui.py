@@ -239,49 +239,27 @@ class CataPackApp:
         self.import_page, self.roles_page = ttk.Frame(self.catalog_setup), ttk.Frame(self.catalog_setup)
         self.catalog_setup.add(self.import_page, text="Import")
         self.catalog_setup.add(self.roles_page, text="Column roles", state="disabled")
-        title=ttk.Label(self.import_page, text="IMPORT SETTINGS", style="Subtitle.TLabel")
-        title.pack(anchor="w", pady=(0, 8));hint(title,"Choose the file, format profile and table/dataset here. Import preserves original columns and does not require IDs, coordinates or photometry; assign those roles after loading.",self)
+        self.catalog_setup.tab(self.import_page, text="Catalogs")
+        # Programmatic import fields (no widgets): used by load_catalogs(), the paths
+        # argument and scripts; the GUI imports through the single Import window.
         defaults = paths or ("", "")
-        for side, title, default in zip(("left", "right"), ("Reference catalog", "Comparison catalog"), defaults):
-            frame = ttk.LabelFrame(self.import_page, text=title, padding=8)
-            frame.pack(fill="x", pady=(0, 10))
-            hint(frame, ("Reference: the catalog whose spatial coordinate system the other catalog will be transformed into. Choose the astrometrized catalog here for pixel-to-sky registration. " if side == "left" else "Comparison: the catalog to transform into the reference system. It may contain only detector X/Y; RA/Dec are not required for import or pixel registration. ")+"Select the file, inspect its import settings if needed, then load both catalogs. Hover over labels or controls for help.", self)
-            line = ttk.Frame(frame); line.pack(fill="x")
-            caption=ttk.Label(line,text="File");caption.pack(side="left");hint(caption,field_help("path"),self)
-            self._button(line, "Browse…", lambda s=side: self._browse(s)).pack(side="right")
-            path = tk.StringVar(value=str(default))
-            self.fields[side+"_path"] = path
-            entry = ttk.Entry(frame, textvariable=path, width=1)
-            entry.pack(fill="x", pady=(3, 7)); hint(entry, field_help("path"), self)
-            entry.xview_moveto(1)
-            options = [("Profile", "profile", "auto", ["auto", "hugs"]),
-                       ("HDU / dataset", "selector", "", None)]
-            for label, key, val, choices in options:
-                row = ttk.Frame(frame); row.pack(fill="x", pady=3)
-                row.columnconfigure(1, weight=1)
-                caption=ttk.Label(row,text=label,width=15)
-                caption.grid(row=0,column=0,sticky="w",padx=(0,5));hint(caption,field_help(side+"_"+key),self)
-                variable = tk.StringVar(value=val); self.fields[side+"_"+key] = variable
-                widget = ttk.Entry(row, textvariable=variable, width=1) if choices is None else ttk.Combobox(row, textvariable=variable, values=choices, width=1)
-                widget.grid(row=0, column=1, sticky="ew")
-                hint(widget, field_help(side+"_"+key), self)
-            self._button(frame, f"Export {'reference' if side == 'left' else 'comparison'}…", lambda s=side: self.export_catalog(s)).pack(fill="x", pady=(6, 0))
-            preview = self._button(frame, "Import setup / preview...", lambda s=side: self.configure_import(s))
-            preview.pack(fill="x", pady=(6, 0))
-            hint(preview, "Inspect a small sample before loading. Override the text separator or header and review renamed columns without modifying the input file.", self)
-            if Path(str(default)).name == "hugs_cat.txt":
-                self.fields[side+"_profile"].set("hugs")
-        more = ttk.LabelFrame(self.import_page, text="More comparison catalogs (optional)", padding=8)
-        more.pack(fill="x", pady=(0, 10))
-        hint(more, "Load several comparison catalogs at once. Each is aligned and matched directly to the reference (star topology); select one in the sidebar to work on it, or use Align all / Match all. Profiles are detected per file; assign roles after loading and copy them to compatible catalogs.", self)
-        self.pending_info = tk.StringVar(value="None selected.")
-        ttk.Label(more, textvariable=self.pending_info, wraplength=250, style="Subtitle.TLabel").pack(anchor="w")
-        row = ttk.Frame(more); row.pack(fill="x", pady=(6, 0))
-        self._button(row, "Add files…", self.choose_more_comparisons, width=1).pack(side="left", fill="x", expand=True, padx=(0, 3))
-        self._button(row, "Clear", self.clear_more_comparisons, width=1).pack(side="left", fill="x", expand=True, padx=(3, 0))
-        self._button(sidebar.footer, "Load catalogs", self.load_catalogs, style="Accent.TButton").pack(fill="x")
+        for side, default in zip(("left", "right"), defaults):
+            self.fields[side+"_path"] = tk.StringVar(value=str(default))
+            self.fields[side+"_profile"] = tk.StringVar(value="hugs" if Path(str(default)).name == "hugs_cat.txt" else "auto")
+            self.fields[side+"_selector"] = tk.StringVar(value="")
+        self.pending_info = tk.StringVar(value="")
+        intro = ttk.Label(self.import_page, wraplength=270, text=(
+            "Add catalogs opens the import window: choose one or more files, check how they are read and assign "
+            "their column roles once for all of them. The first catalog of a session becomes the reference."))
+        intro.pack(anchor="w", pady=(4, 10))
+        add = self._button(self.import_page, "Add catalogs…", self.open_import, style="Accent.TButton")
+        add.pack(fill="x")
+        hint(add, "Open the import window (also Add… in the sidebar).", self)
+        ttk.Label(self.import_page, wraplength=270, style="Subtitle.TLabel", text=(
+            "Right-click a catalog in the sidebar to make it the reference, edit its column roles, export it or "
+            "remove it. Column roles of loaded catalogs can be changed on the next page.")).pack(anchor="w", pady=(10, 0))
+        self._button(sidebar.footer, "Add catalogs…", self.open_import, style="Accent.TButton").pack(fill="x")
         self._button(sidebar.footer, "Large catalogs / disk workflow…", self.open_large_catalogs).pack(fill="x", pady=(5,0))
-        ttk.Label(self.import_page, text="Load first. Column roles then becomes available here for spatial coordinates, photometry and optional IDs.", wraplength=270, style="Subtitle.TLabel").pack(anchor="w", pady=5)
         from .gui_columns import ColumnRoleEditor
         self.column_editor = ColumnRoleEditor(self, self.roles_page)
         def setup_help():
@@ -326,6 +304,62 @@ class CataPackApp:
         names = [catalog_name(p) for p in self.pending_comparisons]
         self.pending_info.set("None selected." if not names else
                               f"{len(names)} file{'s' if len(names) != 1 else ''}: " + ", ".join(names[:6]) + (" …" if len(names) > 6 else ""))
+
+    def open_import(self, paths=()):
+        """Open the single import window (several files, one set of column roles)."""
+        if self.busy:
+            self.status.set("Wait for the current operation to finish."); return None
+        from .gui_importer import ImportDialog
+        return ImportDialog(self, paths)
+
+    def import_loaded(self, loaded, notes=(), *, new_session=None):
+        """Add imported (path, options, catalog) triples: a new session or more comparisons."""
+        names = [catalog_name(path) for path, _, _ in loaded]
+        sources = [{"path": path, "options": options} for path, options, _ in loaded]
+        catalogs = [catalog for _, _, catalog in loaded]
+        if self.left is None:
+            self._accept_catalogs(catalogs, names=names, sources=sources)
+            message = f"Imported {len(catalogs)} catalogs: reference {self.reference_name}, {len(catalogs)-1} comparison(s)."
+        else:
+            self._stash_active()
+            taken = {self.reference_name, *(e.name for e in self.comparisons)}
+            for name, source, catalog in zip(names, sources, catalogs):
+                unique = unique_name(name, taken); taken.add(unique)
+                self.comparisons.append(CatalogEntry(unique, catalog, source))
+            self.catalog_list.refresh(); self._update_catalog_info()
+            self.combinations.update_references(); self.column_editor.set_busy(self.busy)
+            message = f"Added {len(catalogs)} comparison catalog{'s' if len(catalogs) != 1 else ''}."
+        if notes:
+            message += " " + "; ".join(list(notes)[:4]) + (" …" if len(notes) > 4 else "") + "."
+        self.status.set(message)
+
+    def make_reference(self, index):
+        """Swap a comparison with the reference; every result relative to the old one is cleared."""
+        if self.busy or not 0 <= index < len(self.comparisons):
+            return
+        self._stash_active()
+        entry = self.comparisons[index]
+        if any(e.alignment is not None or e.result is not None or e.astrometry is not None for e in self.comparisons):
+            if not messagebox.askokcancel("Make reference",
+                    f"Make {entry.name} the reference?\n\nAlignments, matches and WCS solutions are relative to the "
+                    "reference and will be cleared for every comparison.", parent=self.root):
+                return
+        previous = CatalogEntry(self.reference_name, self.left, self.reference_source)
+        self.reference_name, self.reference_source, self.left = entry.name, entry.source, entry.catalog
+        self.comparisons[index] = previous
+        self.active, self.right = index, previous.catalog
+        self.same_band.set(False)
+        self._install_session(clear=True)
+        self.status.set(f"{entry.name} is now the reference and {previous.name} a comparison. Align and match again.")
+
+    def edit_roles(self, side):
+        """Show Catalogs → Column roles on the reference or the selected comparison page."""
+        frame = self.choose_columns()
+        try:
+            self.column_editor.notebook.select(0 if side == "left" else 1)
+        except tk.TclError:
+            pass
+        return frame
 
     def open_large_catalogs(self):
         from .gui_large import LargeCatalogDialog

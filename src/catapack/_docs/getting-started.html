@@ -310,12 +310,14 @@ from the <code class="docutils literal notranslate"><span class="pre">left</span
 <section id="your-first-gui-workflow-pixels-to-sky">
 <h2>Your first GUI workflow: pixels to sky<a class="headerlink" href="#your-first-gui-workflow-pixels-to-sky" title="Link to this heading">¶</a></h2>
 <ol class="arabic simple">
-<li><p>Open <strong>Catalogs → Import</strong>. Select <code class="docutils literal notranslate"><span class="pre">reference.csv</span></code> as Reference and <code class="docutils literal notranslate"><span class="pre">detector.csv</span></code>
-as Comparison. Keep Profile <code class="docutils literal notranslate"><span class="pre">auto</span></code> and HDU / dataset blank. Use <strong>Load catalogs</strong>.</p></li>
+<li><p>Choose <strong>Add catalogs…</strong> and add <code class="docutils literal notranslate"><span class="pre">reference.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">detector.csv</span></code>, with the
+reference first. Keep Profile <code class="docutils literal notranslate"><span class="pre">auto</span></code> and HDU / dataset blank, and <strong>Import</strong>.</p></li>
 <li><p>Open <strong>Column roles</strong>. For the reference, select Sky, assign <code class="docutils literal notranslate"><span class="pre">ra</span></code> and <code class="docutils literal notranslate"><span class="pre">dec</span></code> in
 degrees; optionally assign <code class="docutils literal notranslate"><span class="pre">star</span></code> as ID. For the comparison select XY, assign
 <code class="docutils literal notranslate"><span class="pre">x</span></code>, <code class="docutils literal notranslate"><span class="pre">y</span></code>, and native unit <code class="docutils literal notranslate"><span class="pre">pixel</span></code>; leave RA/Dec and external ID blank. Assign
-<code class="docutils literal notranslate"><span class="pre">mag</span></code> and <code class="docutils literal notranslate"><span class="pre">err</span></code> as magnitude and uncertainty for both. <strong>Apply column roles</strong>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">mag</span></code> and <code class="docutils literal notranslate"><span class="pre">err</span></code> as magnitude and uncertainty for both. <strong>Apply column roles</strong>.
+(When all files share the same columns, assign the roles once in the import
+window instead.)</p></li>
 <li><p>Open <strong>Alignment</strong>. Use degree 1, tolerance 0.05 arcsec, sample 40 and
 initialization <code class="docutils literal notranslate"><span class="pre">auto</span></code>. Run <strong>Align catalogs</strong>. On these data the result should
 overlay the 100 sources correctly and have residuals close to numerical precision.

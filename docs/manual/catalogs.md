@@ -1,19 +1,28 @@
 # Importing catalogs and assigning roles
 
-## Import settings
+## The import window
 
-The **Reference** defines the system into which Comparison is registered. For
-pixel-to-sky work place the astrometrized catalog in Reference. Import does not
-require IDs, RA/Dec, X/Y or magnitudes. The two previews show at most 150 rows;
+**Add catalogs…** (Catalogs step, or *Add…* in the sidebar) opens one import window for any number of files. In a new session the
+**first file becomes the reference**, the system into which every comparison is
+registered: for pixel-to-sky work put the astrometrized catalog first (use *Move
+up / Move down*). Later imports add comparisons to the current reference. Import
+does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
 scientific operations and exports are not restricted to the preview.
 
 | Control | Meaning | Starting choice |
 |---|---|---|
-| File / Browse | Input catalog, preserved on disk | Choose each input |
-| Profile | Preset describing how bytes become a table | `auto` for ordinary files |
-| HDU / dataset | Which table inside FITS/HDF5 to read | Blank for CSV/TSV/text/Parquet |
-| Import setup / preview | Bounded sample, separator and header review | Use for unfamiliar text |
-| Load catalogs | Read the inputs and enable Column roles | After checking the layout |
+| Files: Add files… / Remove / Move | Inputs and their order, preserved on disk | Reference first |
+| Profile | Preset describing how bytes become a table (selected file) | `auto` for ordinary files |
+| HDU / dataset | Which table inside FITS/HDF5 to read (selected file) | Blank for CSV/TSV/text/Parquet |
+| Setup / preview… | Bounded sample, separator and header review | Use for unfamiliar text |
+| Start from | Prefill roles from the first file, or copy a loaded catalog's roles | Detected, or a similar catalog |
+| Column roles | Applied to every imported file whose columns allow them | Review before Import |
+
+Files whose columns do not fit the roles keep their detected roles and are listed
+after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+the sidebar to **make it the reference** (all alignments, matches and WCS solutions
+are cleared, since they are relative to the reference), edit its roles, export it or
+remove it.
 
 Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
 Parquet and supported HDF5 datasets/column groups. File extension alone is not a
@@ -82,8 +91,8 @@ A session holds one reference and any number of comparison catalogs. Every
 comparison is aligned and matched **directly to the reference** (a star topology);
 CataPack does not chain comparisons or merge them into a cumulative master list.
 
-- Load several at once with **More comparison catalogs → Add files…** before
-  **Load catalogs**, or add them later with **Add…** under *Catalogs* in the sidebar.
+- Import several at once in the import window, or add more later the same way;
+  *Start from* copies the roles of a catalog already loaded.
 - The sidebar list marks the reference with ★ and shows, for each comparison,
   `A` (aligned) and `M` (matched), or `failed` after a Run all error. Hover over a
   row for its full name, state and last error. Selecting a comparison makes it the
@@ -113,7 +122,7 @@ Use `hdu="CATALOG"` for a FITS table or `dataset="/stars"` for HDF5. Use
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the [API reference](api.rst).
 
-**Export reference / comparison** writes all original loaded rows and applied role
+**Export catalog…** (right-click in the sidebar) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use `read_export` for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving

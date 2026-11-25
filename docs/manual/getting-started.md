@@ -64,12 +64,14 @@ catapack align tutorial-run/detector.csv tutorial-run/reference.csv --reference-
 
 ## Your first GUI workflow: pixels to sky
 
-1. Open **Catalogs → Import**. Select `reference.csv` as Reference and `detector.csv`
-   as Comparison. Keep Profile `auto` and HDU / dataset blank. Use **Load catalogs**.
+1. Choose **Add catalogs…** and add `reference.csv` and `detector.csv`, with the
+   reference first. Keep Profile `auto` and HDU / dataset blank, and **Import**.
 2. Open **Column roles**. For the reference, select Sky, assign `ra` and `dec` in
    degrees; optionally assign `star` as ID. For the comparison select XY, assign
    `x`, `y`, and native unit `pixel`; leave RA/Dec and external ID blank. Assign
    `mag` and `err` as magnitude and uncertainty for both. **Apply column roles**.
+   (When all files share the same columns, assign the roles once in the import
+   window instead.)
 3. Open **Alignment**. Use degree 1, tolerance 0.05 arcsec, sample 40 and
    initialization `auto`. Run **Align catalogs**. On these data the result should
    overlay the 100 sources correctly and have residuals close to numerical precision.

@@ -255,11 +255,13 @@
         <article role="main" id="furo-main-content">
           <section id="importing-catalogs-and-assigning-roles">
 <h1>Importing catalogs and assigning roles<a class="headerlink" href="#importing-catalogs-and-assigning-roles" title="Link to this heading">¶</a></h1>
-<section id="import-settings">
-<h2>Import settings<a class="headerlink" href="#import-settings" title="Link to this heading">¶</a></h2>
-<p>The <strong>Reference</strong> defines the system into which Comparison is registered. For
-pixel-to-sky work place the astrometrized catalog in Reference. Import does not
-require IDs, RA/Dec, X/Y or magnitudes. The two previews show at most 150 rows;
+<section id="the-import-window">
+<h2>The import window<a class="headerlink" href="#the-import-window" title="Link to this heading">¶</a></h2>
+<p><strong>Add catalogs…</strong> (Catalogs step, or <em>Add…</em> in the sidebar) opens one import window for any number of files. In a new session the
+<strong>first file becomes the reference</strong>, the system into which every comparison is
+registered: for pixel-to-sky work put the astrometrized catalog first (use <em>Move
+up / Move down</em>). Later imports add comparisons to the current reference. Import
+does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
 scientific operations and exports are not restricted to the preview.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
@@ -270,29 +272,38 @@ scientific operations and exports are not restricted to the preview.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>File / Browse</p></td>
-<td><p>Input catalog, preserved on disk</p></td>
-<td><p>Choose each input</p></td>
+<tr class="row-even"><td><p>Files: Add files… / Remove / Move</p></td>
+<td><p>Inputs and their order, preserved on disk</p></td>
+<td><p>Reference first</p></td>
 </tr>
 <tr class="row-odd"><td><p>Profile</p></td>
-<td><p>Preset describing how bytes become a table</p></td>
+<td><p>Preset describing how bytes become a table (selected file)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code> for ordinary files</p></td>
 </tr>
 <tr class="row-even"><td><p>HDU / dataset</p></td>
-<td><p>Which table inside FITS/HDF5 to read</p></td>
+<td><p>Which table inside FITS/HDF5 to read (selected file)</p></td>
 <td><p>Blank for CSV/TSV/text/Parquet</p></td>
 </tr>
-<tr class="row-odd"><td><p>Import setup / preview</p></td>
+<tr class="row-odd"><td><p>Setup / preview…</p></td>
 <td><p>Bounded sample, separator and header review</p></td>
 <td><p>Use for unfamiliar text</p></td>
 </tr>
-<tr class="row-even"><td><p>Load catalogs</p></td>
-<td><p>Read the inputs and enable Column roles</p></td>
-<td><p>After checking the layout</p></td>
+<tr class="row-even"><td><p>Start from</p></td>
+<td><p>Prefill roles from the first file, or copy a loaded catalog's roles</p></td>
+<td><p>Detected, or a similar catalog</p></td>
+</tr>
+<tr class="row-odd"><td><p>Column roles</p></td>
+<td><p>Applied to every imported file whose columns allow them</p></td>
+<td><p>Review before Import</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>Files whose columns do not fit the roles keep their detected roles and are listed
+after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+the sidebar to <strong>make it the reference</strong> (all alignments, matches and WCS solutions
+are cleared, since they are relative to the reference), edit its roles, export it or
+remove it.</p>
 <p>Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
 Parquet and supported HDF5 datasets/column groups. File extension alone is not a
 complete schema. Text detection inspects content; unusual layouts may need explicit
@@ -394,8 +405,8 @@ Additional Combination catalogs can also receive roles here after loading.</p>
 comparison is aligned and matched <strong>directly to the reference</strong> (a star topology);
 CataPack does not chain comparisons or merge them into a cumulative master list.</p>
 <ul class="simple">
-<li><p>Load several at once with <strong>More comparison catalogs → Add files…</strong> before
-<strong>Load catalogs</strong>, or add them later with <strong>Add…</strong> under <em>Catalogs</em> in the sidebar.</p></li>
+<li><p>Import several at once in the import window, or add more later the same way;
+<em>Start from</em> copies the roles of a catalog already loaded.</p></li>
 <li><p>The sidebar list marks the reference with ★ and shows, for each comparison,
 <code class="docutils literal notranslate"><span class="pre">A</span></code> (aligned) and <code class="docutils literal notranslate"><span class="pre">M</span></code> (matched), or <code class="docutils literal notranslate"><span class="pre">failed</span></code> after a Run all error. Hover over a
 row for its full name, state and last error. Selecting a comparison makes it the
@@ -423,7 +434,7 @@ columns allow it.</p></li>
 <code class="docutils literal notranslate"><span class="pre">inspect_catalog</span></code> / <code class="docutils literal notranslate"><span class="pre">preview_catalog</span></code> to examine the schema before a full read.
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the <a class="reference internal" href="api.html"><span class="std std-doc">API reference</span></a>.</p>
-<p><strong>Export reference / comparison</strong> writes all original loaded rows and applied role
+<p><strong>Export catalog…</strong> (right-click in the sidebar) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use <code class="docutils literal notranslate"><span class="pre">read_export</span></code> for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving
@@ -487,7 +498,7 @@ only part of a multi-file product can lose that context.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Importing catalogs and assigning roles</a><ul>
-<li><a class="reference internal" href="#import-settings">Import settings</a></li>
+<li><a class="reference internal" href="#the-import-window">The import window</a></li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
 <li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
 <li><a class="reference internal" href="#python-import-and-export">Python import and export</a></li>
