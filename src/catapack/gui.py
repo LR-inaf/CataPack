@@ -742,7 +742,7 @@ class CataPackApp:
             roles=ColumnRoles.from_catalog(cat)
             columns=(cat.sky.ra,cat.sky.dec) if roles.spatial=="Sky" and cat.sky else (roles.x,roles.y)
             self.fields[prefix+"_x"].set(columns[0]); self.fields[prefix+"_y"].set(columns[1])
-            self.fields[prefix+"_priority"].set(roles.priority)
+            self.fields[prefix+"_priority"].set(roles.sampling)
             self.fields[side+"_mag"].set(roles.magnitude); self.fields[side+"_error"].set(roles.error)
             descriptions.append(("Reference: " if side=="left" else "Comparison: ")+roles.description(cat))
             if side=="left": self.tan.set(roles.spatial=="Sky")

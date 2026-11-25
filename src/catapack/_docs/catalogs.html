@@ -355,11 +355,11 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 </tr>
 <tr class="row-odd"><td><p>Sampling priority</p></td>
 <td><p>Geometric initialization</p></td>
-<td><p>Smaller values rank first; not a full-data filtering rule</p></td>
+<td><p>Smaller values rank first; blank uses the magnitude; not a full-data filtering rule</p></td>
 </tr>
 <tr class="row-even"><td><p>Ignore priority values</p></td>
 <td><p>Known missing-value sentinels</p></td>
-<td><p>Comma-separated exact values; blank excludes no finite sentinel</p></td>
+<td><p>Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as <code class="docutils literal notranslate"><span class="pre">0</span></code>; <code class="docutils literal notranslate"><span class="pre">none</span></code> keeps every value</p></td>
 </tr>
 <tr class="row-odd"><td><p>Band / system label</p></td>
 <td><p>Combine all by band</p></td>
@@ -372,8 +372,13 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 remain separate rows; source-row identity distinguishes them. Generated row indices
 are local to an input, so equal row numbers in different catalogs are not evidence
 of a correspondence. Non-finite priorities are unavailable to initialization.
-Exclude a finite sentinel such as <code class="docutils literal notranslate"><span class="pre">0</span></code> only when the catalog documents it as missing;
-zero may be a valid magnitude. Priority exclusion does not erase photometric values
+When the sampling priority is blank, the magnitude ranks the initialization sample,
+so the brightest stars of both catalogs are compared: without a ranking the spatial
+sample favours field edges, which rarely overlap when the catalogs differ in size or
+depth (for example a Gaia reference covering part of an HST field). On <strong>Apply column
+roles</strong>, exact values such as <code class="docutils literal notranslate"><span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">99.999</span></code> repeated in many rows of the ranking column
+are pre-filled in <em>Ignore priority values</em> and reported; edit them, or type <code class="docutils literal notranslate"><span class="pre">none</span></code> when
+such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.</p>
 <p>The display plane in Fields &amp; pairs changes the visualization, <strong>not these roles</strong>.
 Additional Combination catalogs can also receive roles here after loading.</p>

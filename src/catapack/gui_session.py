@@ -80,7 +80,7 @@ def spatial_columns(catalog):
         columns = (catalog.sky.ra, catalog.sky.dec)
     else:
         columns = (roles.x, roles.y)
-    return columns, roles.priority, roles
+    return columns, roles.sampling, roles
 
 
 def copy_roles(template, target):

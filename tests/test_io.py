@@ -99,7 +99,8 @@ def test_interrupted_csv_export_keeps_previous_files(tmp_path, monkeypatch):
     before = target.read_bytes(), (tmp_path / "out.csv.catapack.json").read_bytes()
 
     def broken(self, path, *args, **kwargs):
-        open(path, "w").write("partial")
+        with open(path, "w") as stream:
+            stream.write("partial")
         raise OSError("disk full")
     monkeypatch.setattr(pd.DataFrame, "to_csv", broken)
     with pytest.raises(OSError):

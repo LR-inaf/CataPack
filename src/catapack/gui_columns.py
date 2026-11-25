@@ -3,12 +3,13 @@ from dataclasses import asdict
 import tkinter as tk
 from tkinter import ttk
 from .catalog import SkyColumns
-from .gui_roles import ColumnRoles
+import numpy as np
+from .gui_roles import ColumnRoles, suggest_sentinels, format_values
 from .gui_help import hint, field_help
 from .gui_session import copy_roles
 
 
-def apply_roles(app,mappings,*,copy_to_all=False):
+def apply_roles(app,mappings,*,copy_to_all=False,notes=()):
     """Validate every catalog atomically before clearing stale analysis.
 
     copy_to_all also applies the selected comparison's roles to every other
@@ -43,6 +44,7 @@ def apply_roles(app,mappings,*,copy_to_all=False):
             if skipped:
                 names=[f"{app.comparisons[i].name} ({error})" for i,error in skipped]
                 message+=" Not compatible, assign individually: "+"; ".join(names[:4])+(" …" if len(names)>4 else "")
+        if notes:message+=" "+"; ".join(notes)+"."
         app.status.set(message)
     app._start("Applying column roles…",operation,accept)
 
@@ -128,17 +130,28 @@ class ColumnRoleEditor:
 
     def apply(self,copy_to_all=False):
         if self.app.busy:return
-        mappings={}
+        mappings,notes={},[]
+        catalogs={"left":self.app.left,"right":self.app.right,
+                  **{"extra:"+a:c for a,c in getattr(self.app,"combinations",None).extra_catalogs.items()}} if hasattr(self.app,"combinations") else {"left":self.app.left,"right":self.app.right}
         try:
             for key,fields in self.fields.items():
                 values={k:v.get().strip() for k,v in fields.items()}
+                ranking=values["priority"] or values["magnitude"]
+                cat=catalogs.get(key)
+                if ranking and not values["priority_exclude"] and cat is not None and ranking in cat.table:
+                    found=suggest_sentinels(cat.table[ranking].to_numpy(float,na_value=np.nan))
+                    if found:
+                        # Visible, editable pre-fill; type "none" to keep every value.
+                        values["priority_exclude"]=format_values(found)
+                        fields["priority_exclude"].set(values["priority_exclude"])
+                        notes.append(f"{ranking}: ignoring {values['priority_exclude']} for initialization sampling (repeated missing-value marker; type none to keep it)")
                 if bool(values["ra"])!=bool(values["dec"]):raise ValueError("Select both RA and Dec, or leave both blank.")
                 if values["ra"] and values["ra"]==values["dec"]:raise ValueError("RA and Dec must be distinct columns.")
                 sky=SkyColumns(values["ra"],values["dec"],"icrs",ra_unit=values["ra_unit"],dec_unit=values["dec_unit"],epoch=values["epoch"] or None) if values["ra"] else None
                 mappings[key]={"id_column":values["id_column"] or None,"sky":sky,
                                "roles":{k:values[k] for k in ColumnRoles.__dataclass_fields__}}
         except ValueError as exc:self.error.set(str(exc));return
-        apply_roles(self.app,mappings,copy_to_all=copy_to_all)
+        apply_roles(self.app,mappings,copy_to_all=copy_to_all,notes=notes)
 
 
 def choose_columns(app):

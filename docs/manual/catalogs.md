@@ -56,16 +56,21 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | X and Y / unit | Native registration or native matching | Both axes must use compatible units and conventions |
 | Spatial reference | Automatic and manual fitting | Sky uses TAN arcsec; XY uses native columns; None leaves fitting unconfigured |
 | Magnitude / uncertainty | Photometric combination | Primary measurement and its error in magnitude units |
-| Sampling priority | Geometric initialization | Smaller values rank first; not a full-data filtering rule |
-| Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank excludes no finite sentinel |
+| Sampling priority | Geometric initialization | Smaller values rank first; blank uses the magnitude; not a full-data filtering rule |
+| Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as `0`; `none` keeps every value |
 | Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
 remain separate rows; source-row identity distinguishes them. Generated row indices
 are local to an input, so equal row numbers in different catalogs are not evidence
 of a correspondence. Non-finite priorities are unavailable to initialization.
-Exclude a finite sentinel such as `0` only when the catalog documents it as missing;
-zero may be a valid magnitude. Priority exclusion does not erase photometric values
+When the sampling priority is blank, the magnitude ranks the initialization sample,
+so the brightest stars of both catalogs are compared: without a ranking the spatial
+sample favours field edges, which rarely overlap when the catalogs differ in size or
+depth (for example a Gaia reference covering part of an HST field). On **Apply column
+roles**, exact values such as `0` or `99.999` repeated in many rows of the ranking column
+are pre-filled in *Ignore priority values* and reported; edit them, or type `none` when
+such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.
 
 The display plane in Fields & pairs changes the visualization, **not these roles**.

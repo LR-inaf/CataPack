@@ -434,11 +434,20 @@ def _initialize_triangles(moving, reference, *, tolerance, max_stars, max_trials
             break
     if best is None or best_score[0] < min_matches:
         details=[]
+        if moving_priority is None and reference_priority is None:
+            details.append("No sampling priority was given: the spatial sample favours field edges, which rarely overlap "
+                           "when the catalogs differ in size or depth. Rank both catalogs by magnitude.")
         for label,priority,selected in (("comparison",moving_priority,ms),("reference",reference_priority,rs)):
             if priority is not None:
                 values=np.asarray(priority,float)[selected]
-                if len(np.unique(values))==1:
+                common,counts=np.unique(values,return_counts=True)
+                if len(common)==1:
                     details.append(f"All {len(values)} sampled {label} priorities equal {values[0]:g}; check whether this is a missing-value sentinel.")
+                elif counts.max()>=max(3,.3*len(values)):
+                    details.append(f"{counts.max()} of {len(values)} sampled {label} priorities equal {common[counts.argmax()]:g}; "
+                                   "exclude this missing-value marker from the sampling priority.")
+            elif reference_priority is not None or moving_priority is not None:
+                details.append(f"The {label} catalog has no sampling priority; rank it by magnitude as well.")
         raise AlignmentError("No reliable triangle alignment. Review overlap and the sampling priorities on both catalogs; spatial or brightness samples may contain too few common stars. "+" ".join(details))
     return best, trials
 
