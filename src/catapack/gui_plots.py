@@ -57,7 +57,8 @@ def make_view(catalog, mode, *, columns=("x", "y"), unit="pixel", plane=None):
         xy = catalog.table[list(columns)].to_numpy(dtype=float, na_value=np.nan)
         return CatalogView(xy, xy.copy(), f"{columns[0]} [{unit}]", f"{columns[1]} [{unit}]", unit, mode, columns=columns)
     ra, dec = catalog.coordinates_deg()
-    valid = np.isfinite(ra) & np.isfinite(dec) & (ra >= 0) & (ra < 360) & (dec >= -90) & (dec <= 90)
+    ra = np.mod(ra, 360.)  # periodic RA, consistent with matching
+    valid = np.isfinite(ra) & np.isfinite(dec) & (dec >= -90) & (dec <= 90)
     if not valid.any():
         raise AlignmentError("No valid celestial coordinates to display.")
     if plane is None:
@@ -98,6 +99,7 @@ def draw_theme(figure, canvas, colors):
 class CatalogWorkspace:
     def __init__(self, app, parent):
         self.app, self.parent = app, parent
+        self.catalog_key = None
         self.controls = ControlPairs()
         self.pending = {"left": None, "right": None}
         self.views, self.clouds, self.rendered, self.plot_points = {}, {}, {}, {}
@@ -226,6 +228,7 @@ class CatalogWorkspace:
 
 
     def reset_catalogs(self):
+        self.catalog_key = self.current_key()
         self.controls = ControlPairs(); self.pending = {"left": None, "right": None}
         self.inspected_pair = self.last_fit_specs = self.alignment_reference_spec = None
         self.pair_source.set("Manual"); self.pick_catalog.set("Reference")
@@ -289,7 +292,18 @@ class CatalogWorkspace:
         self.comparison_aligned, self.display_note = aligned, note
         return reference
 
+    def current_key(self):
+        """Identity of the loaded catalog objects; a new load produces a new key."""
+        return (id(self.app.left), id(self.app.right))
+
     def render(self, *, empty=False):
+        try:
+            return self._render(empty=empty)
+        finally:
+            # An unexpected error must not leave navigation/resampling disabled.
+            self.drawing = False
+
+    def _render(self, *, empty=False):
         if getattr(self.app, "busy", False): return
         for combo, side in self.column_boxes:
             combo.state(["!disabled"] if normalize_mode(self.mode[side].get()) == "Columns" else ["disabled"])

@@ -254,3 +254,48 @@ def test_navigation_helpers_preserve_small_data_limits():
         np.testing.assert_allclose([ax.get_xlim(), ax.get_ylim()], before)
     finally:
         navigation.close()
+
+
+def test_failed_render_and_tab_switch_keep_manual_controls(app):
+    """Regression: an invalid display choice must not silently discard control pairs."""
+    rng = np.random.default_rng(4)
+    xy = rng.uniform(0, 30, (12, 2))
+    app.left, app.right = xy_catalog(xy), xy_catalog(xy+5)
+    w = app.workspace; w.reset_catalogs()
+    for index in (0, 4, 8):
+        w.select_star("left", index); w.select_star("right", index)
+    assert len(w.controls.pairs) == 3
+    w.display_mode.set("RA/Dec"); w.render()  # pixel-only catalogs: render fails visibly
+    assert not w.views and not w.drawing
+    app.tabs.select(app.match_tab); app._tab_changed()
+    app.tabs.select(app.visual_tab); app._tab_changed()
+    assert len(w.controls.pairs) == 3
+    w.display_mode.set("Columns"); w.render()
+    assert w.views and len(w.controls.pairs) == 3
+
+
+def test_completed_work_is_not_reported_as_cancelled(app):
+    app._start("Exporting…", lambda: (app.cancel_event.set(), "written")[1], lambda value: setattr(app, "accepted", value))
+    deadline = time.monotonic()+5
+    while app.busy and time.monotonic() < deadline:
+        app.root.update(); time.sleep(.01)
+    assert app.accepted == "written"
+    assert app.status.get() == "Completed before the cancellation took effect."
+
+
+def test_unexpected_callback_errors_are_logged_and_shown(app, tmp_path):
+    import logging
+    from catapack import gui_log
+    report = gui_log.install_error_reporting(app.root, app, directory=tmp_path/"logs", dialog=False)
+    try:
+        raise KeyError("x")
+    except KeyError as exc:
+        report(type(exc), exc, exc.__traceback__)
+    for handler in gui_log.log.handlers:
+        handler.flush()
+    assert "Unexpected error: KeyError" in app.status.get()
+    assert "Traceback" in gui_log.Path(gui_log.log_location()).read_text(encoding="utf-8")
+    for handler in list(gui_log.log.handlers):
+        if isinstance(handler, logging.FileHandler):
+            gui_log.log.removeHandler(handler); handler.close()
+    gui_log._log_file = None

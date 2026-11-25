@@ -20,6 +20,7 @@ from .gui_plots import CatalogWorkspace, ResidualWorkspace
 from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
+from .gui_log import log, log_location, install_error_reporting
 
 
 class CataPackApp:
@@ -351,10 +352,12 @@ class CataPackApp:
         def worker():
             try:
                 result = operation()
-                if self.cancel_event.is_set():
-                    raise CancelledError("Operation cancelled.")
-                self.events.put(("success", accept, result))
+                # Completed work (e.g. a written file) is reported truthfully even
+                # if Cancel was pressed after the last cancellation checkpoint.
+                self.events.put(("success", accept, (result, self.cancel_event.is_set())))
             except Exception as exc:
+                if not isinstance(exc, CancelledError):
+                    log.error("%s failed", name, exc_info=exc)
                 self.events.put(("error", None, exc))
         self.worker = threading.Thread(target=worker, daemon=True)
         self.worker.start()
@@ -370,14 +373,18 @@ class CataPackApp:
             for button in self.actions:
                 button.state(["!disabled"])
             if kind == "success":
+                value, late_cancel = value
                 try:
-                    self.status.set("Completed · table previews: up to 150 rows.")
+                    self.status.set("Completed before the cancellation took effect." if late_cancel else
+                                    "Completed · table previews: up to 150 rows.")
                     accept(value)
                 except Exception as exc:
-                    self.last_error = str(exc); self.status.set(str(exc))
+                    log.error("Applying the result of %s failed", self.active_operation, exc_info=exc)
+                    self.last_error = str(exc); self.status.set(f"{exc} · details: {log_location()}")
             else:
                 self.last_error = str(value)
-                self.status.set("Cancelled." if isinstance(value, CancelledError) else f"Operation failed: {value}")
+                self.status.set("Cancelled." if isinstance(value, CancelledError) else
+                                f"Operation failed: {value or type(value).__name__} · details: {log_location()}")
                 if getattr(self,"active_operation","") in ("Aligning catalogs…","Calibrating catalog WCS…"):
                     self.align_info.set(("Cancelled: " if isinstance(value,CancelledError) else "Failed: ")+str(value)+
                                         (" Previous alignment remains available." if self.alignment is not None else ""))
@@ -628,8 +635,11 @@ class CataPackApp:
             strategy = self.fields["strategy"].get()
             moving_priority = self.fields["moving_priority"].get()
             reference_priority = self.fields["reference_priority"].get()
-            mp = roles.priority_values(self.right,moving_priority)
-            rp = ColumnRoles.from_catalog(self.left).priority_values(self.left,reference_priority)
+            try:
+                mp = roles.priority_values(self.right,moving_priority)
+                rp = ColumnRoles.from_catalog(self.left).priority_values(self.left,reference_priority)
+            except ValueError as exc:
+                messagebox.showerror("WCS settings", f"Sampling priority: {exc}", parent=dialog); return
             dialog.destroy()
             def work():
                 from .astrometry import solve_wcs
@@ -710,7 +720,8 @@ class CataPackApp:
     def _tab_changed(self, _=None):
         if self.busy: return
         if hasattr(self, "workspace") and self.tabs.select() == str(self.visual_tab):
-            if not self.workspace.views and self.left is not None: self.workspace.reset_catalogs()
+            # A failed render must not discard manual controls; reset only for new catalogs.
+            if self.left is not None and self.workspace.catalog_key != self.workspace.current_key(): self.workspace.reset_catalogs()
             else: self.workspace.render()
         if hasattr(self, "combinations") and self.tabs.select() == str(self.combination_tab):
             self.combinations.update_references()
@@ -786,6 +797,9 @@ class CataPackApp:
             self._start("Exporting photometry…", lambda: write_catalog(catalog, path, overwrite=True), lambda _: None)
 
     def _close(self):
+        if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "
+                "Cancel it and close? Completed exports are kept; an interrupted step is not saved.", parent=self.root):
+            return
         self.cancel_event.set()
         if getattr(self, "poll_job", None):
             self.root.after_cancel(self.poll_job)
@@ -808,7 +822,8 @@ def main(*, demo=False):
     paths = None
     if demo:
         paths = (Path.cwd()/"47Tuc_200.csv", Path.cwd()/"hugs_cat.txt")
-    CataPackApp(root, paths=paths, settings_path=Path.cwd()/".catapack-ui.json")
+    app = CataPackApp(root, paths=paths, settings_path=Path.cwd()/".catapack-ui.json")
+    install_error_reporting(root, app)
     root.mainloop()
 
 
