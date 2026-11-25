@@ -21,19 +21,23 @@ from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
+from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, enable_dpi_awareness, monitor_work_area
 
 
 class CataPackApp:
     def __init__(self, root, *, paths=None, settings_path=None):
         self.root = root
         root.title(f"CataPack {__version__} · Astronomical catalogs")
-        root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(760, root.winfo_screenheight()-110)}")
-        root.minsize(1050, 700)
         self.settings_path = settings_path
         self.preferences = read_preferences(settings_path)
+        self.ui = UiScale(root, text_size=self.preferences.get("text_size", DEFAULT_TEXT_SIZE))
+        px = self.ui.px
+        root.geometry(f"{min(px(1280), root.winfo_screenwidth()-px(60))}x{min(px(760), root.winfo_screenheight()-px(110))}")
+        root.minsize(min(px(1050), root.winfo_screenwidth()-px(40)), min(px(700), root.winfo_screenheight()-px(80)))
         saved_theme = normalize_theme(self.preferences.get("theme", "Dark"))
         self.theme_name = tk.StringVar(value=saved_theme if saved_theme in ("Dark", "Light") else "Dark")
-        self.colors = apply_theme(root, self.theme_name.get())
+        self.colors = apply_theme(root, self.theme_name.get(), self.ui)
+        self.ui.on_change(self._scale_changed)
         self.left = self.right = self.result = self.alignment = self.photometry = None
         self.transformed = None
         self.alignment_reference_xy = None
@@ -231,7 +235,7 @@ class CataPackApp:
             return ("Import: choose files and parsing options, inspect a bounded preview, then load both catalogs. No ID or coordinate mapping is required at this stage." if tab==0 else
                     "Column roles: available after importing. Assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results.")
         hint(self.catalog_setup,setup_help,self)
-        ttk.Label(main, text="Inspect loaded catalogs", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Inspect loaded catalogs", style="Heading.TLabel").pack(anchor="w")
         info = ttk.Label(main, textvariable=self.catalog_info, wraplength=600)
         info.pack(anchor="w", pady=(3, 7))
         main.bind("<Configure>", lambda event: info.configure(wraplength=max(240, event.width-15)), add="+")
@@ -728,8 +732,29 @@ class CataPackApp:
         if hasattr(self, "residuals") and self.tabs.select() == str(self.residual_tab):
             if self.alignment is not None or self.result is not None: self.residuals.render()
 
+    def _scale_changed(self, ui):
+        """Monitor DPI or text size changed: restyle, resize limits and plots."""
+        self.colors = apply_theme(self.root, self.theme_name.get(), ui)
+        area = monitor_work_area(self.root)
+        screen_w, screen_h = ((area[2]-area[0], area[3]-area[1]) if area else
+                              (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+        self.root.minsize(min(ui.px(1050), screen_w-ui.px(40)), min(ui.px(700), screen_h-ui.px(80)))
+        for owner in (getattr(self, "workspace", None), getattr(self, "residuals", None)):
+            canvas = getattr(owner, "canvas", None)
+            if canvas is not None:
+                try:
+                    if canvas.get_tk_widget().winfo_ismapped():
+                        canvas._update_device_pixel_ratio()
+                    else:  # hidden plots resize when shown; only record the new ratio
+                        canvas._set_device_pixel_ratio(round(ui.dpi/96, 2))
+                except (AttributeError, tk.TclError): pass
+        if hasattr(self, "workspace") and not self.busy:
+            self.workspace.theme_changed()
+            if self.residuals.data is not None: self.residuals.render()
+            else: self.residuals.theme_changed()
+
     def change_theme(self):
-        self.colors = apply_theme(self.root, self.theme_name.get())
+        self.colors = apply_theme(self.root, self.theme_name.get(), self.ui)
         self.catalog_layout.inspector.theme_changed(self.colors)
         self.workspace.layout.inspector.theme_changed(self.colors)
         if hasattr(self, "combinations"):
@@ -744,7 +769,8 @@ class CataPackApp:
         preferences = {"theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
                        "field_aspect": self.workspace.aspect.get(),
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
-                       "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get()}
+                       "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),
+                       "text_size": self.ui.text_size}
         try: write_preferences(self.settings_path, preferences)
         except OSError as exc:
             if hasattr(self, "status"): self.status.set(f"Preferences apply to this session; saving failed: {exc}")
@@ -818,6 +844,8 @@ class CataPackApp:
 
 
 def main(*, demo=False):
+    # Must precede the first window so every monitor renders at its own DPI.
+    enable_dpi_awareness()
     root = tk.Tk()
     paths = None
     if demo:

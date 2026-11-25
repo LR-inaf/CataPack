@@ -30,38 +30,46 @@ def normalize_theme(name):
     return {"Scuro": "Dark", "Chiaro": "Light"}.get(name, name)
 
 
-def apply_theme(root, name):
+def apply_theme(root, name, ui=None):
+    """Configure ttk styles; ``ui`` (UiScale) converts 96-DPI pixel metrics."""
     name = normalize_theme(name)
     colors = PALETTES.get(name, PALETTES["Dark"])
+    px = ui.px if ui is not None else (lambda value: value)
     style = ttk.Style(root)
     style.theme_use("clam")
     root.configure(background=colors["bg"])
-    style.configure(".", font=("Segoe UI", 10), background=colors["bg"], foreground=colors["fg"])
+    style.configure(".", font="CataPackBody" if ui is not None else ("Segoe UI", 10),
+                    background=colors["bg"], foreground=colors["fg"])
     for item in ("TFrame", "TLabel", "TCheckbutton", "TLabelframe", "TLabelframe.Label"):
         style.configure(item, background=colors["bg"], foreground=colors["fg"])
-    style.configure("Title.TLabel", font=("Segoe UI", 23, "bold"))
+    style.configure("Title.TLabel", font="CataPackTitle" if ui is not None else ("Segoe UI", 23, "bold"))
+    style.configure("Heading.TLabel", font="CataPackHeading" if ui is not None else ("Segoe UI", 12, "bold"))
     style.configure("Subtitle.TLabel", foreground=colors["muted"])
     style.configure("TLabelframe", bordercolor=colors["line"], relief="solid")
-    style.configure("TButton", padding=(11, 7), background=colors["surface"], foreground=colors["fg"], borderwidth=0)
+    style.configure("TButton", padding=(px(11), px(7)), background=colors["surface"], foreground=colors["fg"], borderwidth=0)
     style.map("TButton", background=[("active", colors["line"])], foreground=[("disabled", colors["muted"])])
     style.configure("Accent.TButton", background=colors["accent"], foreground="white")
     style.map("Accent.TButton", background=[("active", colors["accent"]), ("disabled", colors["surface"])])
-    style.configure("Toolbutton", background=colors["surface"], foreground=colors["fg"], padding=(9, 5), borderwidth=0)
+    style.configure("Toolbutton", background=colors["surface"], foreground=colors["fg"], padding=(px(9), px(5)), borderwidth=0)
     style.map("Toolbutton", background=[("selected", colors["accent"]), ("active", colors["line"])],
               foreground=[("selected", "white")])
     for item in ("TEntry", "TCombobox", "TSpinbox"):
-        style.configure(item, fieldbackground=colors["panel"], background=colors["surface"],
+        style.configure(item, fieldbackground=colors["panel"], background=colors["surface"], arrowsize=px(12),
                         foreground=colors["fg"], insertcolor=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["line"])
         style.map(item, fieldbackground=[("readonly", colors["panel"])], foreground=[("readonly", colors["fg"])])
-    style.configure("Treeview", rowheight=27, background=colors["panel"], fieldbackground=colors["panel"],
+    row = ui.fonts["CataPackBody"].metrics("linespace")+px(9) if ui is not None else 27
+    style.configure("Treeview", rowheight=row, background=colors["panel"], fieldbackground=colors["panel"],
                     foreground=colors["fg"], bordercolor=colors["line"])
     style.map("Treeview", background=[("selected", colors["accent"])], foreground=[("selected", "white")])
-    style.configure("Treeview.Heading", background=colors["surface"], foreground=colors["fg"], font=("Segoe UI", 9, "bold"))
+    style.configure("Treeview.Heading", background=colors["surface"], foreground=colors["fg"], font="CataPackTableHeading" if ui is not None else ("Segoe UI", 9, "bold"))
     style.configure("TNotebook", background=colors["bg"], borderwidth=0)
-    style.configure("TNotebook.Tab", padding=(15, 10), background=colors["surface"], foreground=colors["muted"])
+    style.configure("TNotebook.Tab", padding=(px(15), px(10)), background=colors["surface"], foreground=colors["muted"])
     style.map("TNotebook.Tab", background=[("selected", colors["panel"])], foreground=[("selected", colors["fg"])])
     style.map("TCheckbutton", background=[("active", colors["bg"])])
-    style.configure("TProgressbar", background=colors["accent"], troughcolor=colors["surface"])
+    style.configure("TCheckbutton", indicatorsize=px(12))
+    style.configure("Vertical.TScrollbar", arrowsize=px(14))
+    style.configure("Horizontal.TScrollbar", arrowsize=px(14))
+    style.configure("TProgressbar", background=colors["accent"], troughcolor=colors["surface"], thickness=px(14))
     root.option_add("*TCombobox*Listbox.background", colors["panel"])
     root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
     root.option_add("*TCombobox*Listbox.selectBackground", colors["accent"])

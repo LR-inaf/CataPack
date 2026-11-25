@@ -31,7 +31,7 @@ def configure_import(app, side):
     window = tk.Toplevel(app.root); window.title("Import setup / preview")
     window.transient(app.root); window.geometry("920x620"); window.minsize(650, 440)
     box = ttk.Frame(window, padding=16); box.pack(fill="both", expand=True)
-    ttk.Label(box, text=Path(path).name, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+    ttk.Label(box, text=Path(path).name, style="Heading.TLabel").pack(anchor="w")
     controls = ttk.Frame(box); controls.pack(fill="x", pady=10)
     for label, variable, choices, text in (
         ("Separator", separator, list(SEPARATORS), "Auto detects comma, tab, semicolon, pipe or whitespace from a small sample, regardless of the extension."),

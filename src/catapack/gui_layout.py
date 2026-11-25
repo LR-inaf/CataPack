@@ -9,6 +9,9 @@ class ScrollableInspector(ttk.Frame):
         self.columnconfigure(0, weight=1); self.rowconfigure(0, weight=1)
         self.grid_propagate(False)
         self.canvas = tk.Canvas(self, width=280, height=1, highlightthickness=0, background=colors["bg"])
+        ui = getattr(parent.winfo_toplevel(), "_catapack_ui", None)
+        if ui is not None:
+            ui.scaled_width(self, 300); ui.scaled_width(self.canvas, 280)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         bar.grid(row=0, column=1, sticky="ns")
@@ -32,6 +35,7 @@ class ScrollableInspector(ttk.Frame):
 
     def label(self, parent, **kwargs):
         label = ttk.Label(parent, wraplength=240, **kwargs)
+        label._catapack_dynamic_wrap = True  # width follows the panel, not the UI scale
         self.wrapped.append(label)
         return label
 
@@ -85,9 +89,22 @@ class InspectorWorkspace(ttk.Panedwindow):
         self.add(self.inspector, weight=0)
         self.add(self.main, weight=1)
         self.initialized = False
+        self.ui = getattr(parent.winfo_toplevel(), "_catapack_ui", None)
+        self.scale = self.ui.factor if self.ui is not None else 1.
+        if self.ui is not None:
+            self.ui.on_change(self._rescale)
         self.bind("<Configure>", self._initial_split)
 
     def _initial_split(self, event):
-        if not self.initialized and event.width >= 500:
-            self.sashpos(0, min(320, max(260, int(event.width*.28))))
+        f = self.scale
+        if not self.initialized and event.width >= 500*f:
+            self.sashpos(0, int(min(320*f, max(260*f, event.width*.28))))
             self.initialized = True
+
+    def _rescale(self, ui):
+        """Keep the side panel proportional when DPI or text size changes."""
+        if not self.winfo_exists():
+            return
+        if self.initialized:
+            self.sashpos(0, int(self.sashpos(0)*ui.factor/self.scale))
+        self.scale = ui.factor

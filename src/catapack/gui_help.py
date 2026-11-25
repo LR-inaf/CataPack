@@ -54,7 +54,7 @@ class ToolTip:
             content += f"\n\nCurrent selection: {self.widget.get() or '(none)'}."
         label = tk.Label(self.window, text=content, justify="left", wraplength=470,
                          background=colors["panel"], foreground=colors["fg"], relief="solid", borderwidth=1,
-                         padx=10, pady=7, font=("Segoe UI", 10))
+                         padx=10, pady=7, font="TkTooltipFont")
         label.pack()
         self.window.update_idletasks()
         x = min(self.widget.winfo_pointerx()+14, self.widget.winfo_screenwidth()-self.window.winfo_reqwidth()-8)

@@ -96,6 +96,7 @@ class CombinationWorkspace:
         self.form_actions = ttk.Frame(form_page); self.form_actions.pack(side="bottom", fill="x")
         scrollbox = ttk.Frame(form_page); scrollbox.pack(fill="both", expand=True)
         self.form_canvas = tk.Canvas(scrollbox, background=app.colors["bg"], highlightthickness=0, width=360)
+        app.ui.scaled_width(self.form_canvas, 360)
         bar = ttk.Scrollbar(scrollbox, orient="vertical", command=self.form_canvas.yview)
         bar.pack(side="right", fill="y"); self.form_canvas.pack(side="left", fill="both", expand=True)
         self.form_canvas.configure(yscrollcommand=bar.set)
