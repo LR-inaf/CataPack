@@ -361,6 +361,10 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 <td><p>Known missing-value sentinels</p></td>
 <td><p>Comma-separated exact values; blank excludes no finite sentinel</p></td>
 </tr>
+<tr class="row-odd"><td><p>Band / system label</p></td>
+<td><p>Combine all by band</p></td>
+<td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span> <span class="pre">(Vega)</span></code>; equal labels declare comparable magnitudes</p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -373,6 +377,27 @@ zero may be a valid magnitude. Priority exclusion does not erase photometric val
 or input rows and is not used for spherical sky-seed matching.</p>
 <p>The display plane in Fields &amp; pairs changes the visualization, <strong>not these roles</strong>.
 Additional Combination catalogs can also receive roles here after loading.</p>
+</section>
+<section id="several-comparison-catalogs">
+<h2>Several comparison catalogs<a class="headerlink" href="#several-comparison-catalogs" title="Link to this heading">¶</a></h2>
+<p>A session holds one reference and any number of comparison catalogs. Every
+comparison is aligned and matched <strong>directly to the reference</strong> (a star topology);
+CataPack does not chain comparisons or merge them into a cumulative master list.</p>
+<ul class="simple">
+<li><p>Load several at once with <strong>More comparison catalogs → Add files…</strong> before
+<strong>Load catalogs</strong>, or add them later with <strong>Add…</strong> under <em>Catalogs</em> in the sidebar.</p></li>
+<li><p>The sidebar list marks the reference with ★ and shows, for each comparison,
+<code class="docutils literal notranslate"><span class="pre">A</span></code> (aligned) and <code class="docutils literal notranslate"><span class="pre">M</span></code> (matched), or <code class="docutils literal notranslate"><span class="pre">failed</span></code> after a Run all error. Hover over a
+row for its full name, state and last error. Selecting a comparison makes it the
+target of Fields, Matching, Alignment, Residuals and pair photometry; its results
+and manual control pairs are kept when you switch.</p></li>
+<li><p>Catalogs of the same format rarely need separate role work: assign the roles of
+one comparison, then <strong>Apply to all compatible comparisons</strong> copies its ID, sky,
+X/Y, photometry and band roles to every other comparison with those columns.
+Incompatible catalogs are listed; select them to assign roles individually.
+Added catalogs receive the selected comparison's roles automatically when their
+columns allow it.</p></li>
+</ul>
 <p><img alt="Catalog roles with synthetic inputs in the dark theme" src="_images/gui-catalogs-dark.png" /></p>
 </section>
 <section id="python-import-and-export">
@@ -454,6 +479,7 @@ only part of a multi-file product can lose that context.</p>
 <li><a class="reference internal" href="#">Importing catalogs and assigning roles</a><ul>
 <li><a class="reference internal" href="#import-settings">Import settings</a></li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
+<li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
 <li><a class="reference internal" href="#python-import-and-export">Python import and export</a></li>
 </ul>
 </li>

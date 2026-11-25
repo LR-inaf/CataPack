@@ -41,7 +41,9 @@ affine-consensus assumption. Confirmed manual controls use their separate workfl
 
 ## Run and assess
 
-Run **Align catalogs**, then inspect the pair count, RMS, distribution across the
+**Align all** applies the same settings to every comparison, each with its own column
+roles, and continues when one fails: failures are summarised in the status bar and
+marked in the sidebar. Run **Align catalogs**, then inspect the pair count, RMS, distribution across the
 field, residual vectors and correspondence identities. Converged means that the
 iterative assignment stabilized, not that the astrophysical interpretation is
 correct. Sparse central controls cannot validate the outer field. A degree-5 model

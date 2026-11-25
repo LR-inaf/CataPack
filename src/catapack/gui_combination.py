@@ -239,16 +239,34 @@ class CombinationWorkspace:
         except (ValueError, TypeError) as exc:
             self.error(exc)
 
+    @staticmethod
+    def alias(position):
+        """a = reference; b … z = first 25 comparisons; then cat27, cat28, …"""
+        return "a" if position == 0 else chr(ord("b")+position-1) if position <= 25 else f"cat{position+1}"
+
+    def session_aliases(self):
+        """{alias: (name, session entry or None, catalog)} for the reference and every comparison."""
+        rows = self.app.session_catalogs() if self.app.left is not None else [("Reference", None, None), ("Comparison", None, self.app.right)]
+        return {self.alias(i): row for i, row in enumerate(rows)}
+
+    def describe_aliases(self):
+        names = [f"{a} = {name}" for a, (name, _, _) in self.session_aliases().items()]
+        return ", ".join(names[:8]) + (f", … ({len(names)} catalogs)" if len(names) > 8 else "")
+
     def use_current(self):
         self.bound = self.loaded_recipe = self.result = None
         self.extra_catalogs = {}
         for widget in self.binding_boxes:
             widget.configure(state="readonly")
-        self.info.set("Current catalogs: a = reference, b = comparison. Choose associations and objects to retain.")
+        self.info.set(f"Current catalogs: {self.describe_aliases()}. Choose associations and objects to retain.")
         self.update_references()
 
     def update_references(self):
-        cats = self.bound.catalogs if self.bound else {"a": self.app.left, "b": self.app.right, **self.extra_catalogs}
+        if self.bound:
+            cats = self.bound.catalogs
+        else:
+            cats = {a: cat for a, (_, _, cat) in self.session_aliases().items()}
+            cats.update(self.extra_catalogs)
         self.reference_box["values"] = [f"{a}.{c}" for a,cat in cats.items() if cat is not None for c in cat.table]
 
     def recipe(self):
@@ -264,26 +282,34 @@ class CombinationWorkspace:
             # Join selection belongs to the saved binding; UI changes do not silently
             # rebuild a loaded association table against unrelated current catalogs.
             return recipe, lambda: bound, options
-        cats = {"a": self.app.left, "b": self.app.right, **self.extra_catalogs}
-        if cats["a"] is None or cats["b"] is None:
+        if self.app.left is None or self.app.right is None:
             raise CombinationError("Load catalogs first, or open a complete recipe.")
         mode, join = self.link_mode.get(), self.join.get()
-        match, alignment = self.app.result, self.app.alignment
+        session = self.session_aliases()
+        cats, links, skipped = {"a": self.app.left}, {}, []
+        for alias, (name, entry, cat) in session.items():
+            if alias == "a":
+                continue
+            # Star topology: every comparison links to the reference through its own result.
+            alignment = entry.alignment if entry is not None else self.app.alignment
+            match = entry.result if entry is not None else self.app.result
+            link = None if mode == "Explicit IDs" else alignment if mode == "Alignment" else match
+            if mode != "Explicit IDs" and link is None:
+                skipped.append(name); continue
+            cats[alias] = cat
+            if link is not None:
+                links[alias] = link
+        if len(cats) < 2:
+            raise CombinationError("Align the current catalogs first." if mode == "Alignment" else "Match the current catalogs first.")
+        self.skipped = skipped
+        cats.update(self.extra_catalogs)
         radius, policy = float(self.app.fields["radius"].get()), self.app.fields["policy"].get()
         angular_radius=self.app.angular_match_radius() if self.extra_catalogs and cats["a"].sky is not None else None
         def build():
             if mode == "Explicit IDs":
                 return AssociationSet.from_ids(cats, reference="a", join=join)
-            if mode == "Alignment":
-                if alignment is None:
-                    raise CombinationError("Align the current catalogs first.")
-                links = {"b": alignment}
-            else:
-                if match is None:
-                    raise CombinationError("Match the current catalogs first.")
-                links = {"b": match}
             for alias, cat in cats.items():
-                if alias in ("a", "b"):
+                if alias == "a" or alias in links:
                     continue
                 if cats["a"].sky is None or cat.sky is None:
                     raise CombinationError(f"Additional catalog {alias} needs a common sky frame or explicit positional links through the Python API; pixel coordinates cannot be treated as RA/Dec.")
@@ -300,6 +326,7 @@ class CombinationWorkspace:
         if preview:
             options["limit"] = 500
         signature = (recipe.to_dict(), self.join.get(), self.link_mode.get(), self.bound)
+        skipped = list(getattr(self, "skipped", [])) if self.bound is None else []
         def operation():
             associations = build()
             return recipe.execute(associations, **options), associations
@@ -319,7 +346,8 @@ class CombinationWorkspace:
             self.app._show(self.preview_table, result.table[scientific+[c for c in result.table if c not in scientific]])
             self.info.set(f"{'Preview' if preview else 'Complete result'}: {len(result.table):,} objects · "
                           f"{len(associations.catalogs)} catalogs · join {associations.join}. "
-                          f"{'Preview cannot be exported as a complete result.' if preview else 'Recipe and provenance are included in the export.'}")
+                          f"{'Preview cannot be exported as a complete result.' if preview else 'Recipe and provenance are included in the export.'}"
+                          + (f" Skipped (no {self.link_mode.get().lower()} result): {', '.join(skipped[:5])}{' …' if len(skipped) > 5 else ''}." if skipped else ""))
         self.app._start("Combining catalogs…", operation, accept)
 
     def save_recipe(self):
@@ -412,7 +440,7 @@ class CombinationWorkspace:
         def load():
             import re
             alias = fields["alias"].get().strip()
-            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", alias) or alias in ("a", "b") or alias in self.extra_catalogs:
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", alias) or alias in self.session_aliases() or alias in self.extra_catalogs:
                 self.error("Choose a new alias using letters, digits and underscores."); return
             try:
                 path = fields["path"].get().strip()

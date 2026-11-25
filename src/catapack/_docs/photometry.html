@@ -311,6 +311,17 @@ used-measurement mask and configuration. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.</p>
 </section>
+<section id="combine-all-catalogs-by-band">
+<h2>Combine all catalogs by band<a class="headerlink" href="#combine-all-catalogs-by-band" title="Link to this heading">¶</a></h2>
+<p><strong>Combine all by band</strong> averages, for each <em>Band / system label</em> declared in
+Column roles, the magnitudes of the reference and of every matched comparison
+carrying exactly that label. Each band yields <code class="docutils literal notranslate"><span class="pre">&lt;band&gt;.mag</span></code>, <code class="docutils literal notranslate"><span class="pre">.error</span></code>, <code class="docutils literal notranslate"><span class="pre">.scatter</span></code>
+and <code class="docutils literal notranslate"><span class="pre">.n_used</span></code> columns, one row per reference object. Weights are used only when
+every catalog of the band declares an uncertainty column. The sigma, minimum-count
+and magnitude/flux settings above apply to each band. Comparisons without a match
+result, a magnitude role or a band label are listed and skipped; matches with
+many-to-many candidates (policy <code class="docutils literal notranslate"><span class="pre">all</span></code>) cannot define one object per row.</p>
+</section>
 </section>
 
         </article>
@@ -370,6 +381,7 @@ not valid photometry.</p>
             <ul>
 <li><a class="reference internal" href="#">Combining photometric measurements</a><ul>
 <li><a class="reference internal" href="#decide-whether-averaging-is-meaningful">Decide whether averaging is meaningful</a></li>
+<li><a class="reference internal" href="#combine-all-catalogs-by-band">Combine all catalogs by band</a></li>
 </ul>
 </li>
 </ul>

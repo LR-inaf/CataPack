@@ -332,6 +332,14 @@ result's <code class="docutils literal notranslate"><span class="pre">distance_c
 does not contain all parameters/provenance of this bundle. Exact behavior for
 invalid positions and candidate limits is documented in the <a class="reference internal" href="api.html"><span class="std std-doc">API</span></a>.</p>
 </section>
+<section id="every-comparison-at-once">
+<h2>Every comparison at once<a class="headerlink" href="#every-comparison-at-once" title="Link to this heading">¶</a></h2>
+<p><strong>Match all</strong> matches each comparison to the reference with the selected frame,
+radius and policy. In <em>Auto</em> each catalog uses its own alignment when it has one,
+otherwise its original sky positions. A catalog that cannot be matched in the chosen
+frame is reported and the others continue. Radii are remembered separately per
+distance unit, so a session mixing pixel and arcsecond frames uses each stored value.</p>
+</section>
 </section>
 
         </article>
@@ -393,6 +401,7 @@ invalid positions and candidate limits is documented in the <a class="reference 
 <li><a class="reference internal" href="#coordinate-frame-and-radius">Coordinate frame and radius</a></li>
 <li><a class="reference internal" href="#assignment-policy">Assignment policy</a></li>
 <li><a class="reference internal" href="#python-examples">Python examples</a></li>
+<li><a class="reference internal" href="#every-comparison-at-once">Every comparison at once</a></li>
 </ul>
 </li>
 </ul>

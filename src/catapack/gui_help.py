@@ -187,6 +187,7 @@ COMMON_HELP.update({
     "Add confirmed pair": "Add the two exact source identities as a manual control pair. Use row:N to disambiguate duplicate IDs; each source can appear in only one control. This confirms a correspondence, rather than running an automatic match or saving a model.",
     "Load catalog": "Load this additional catalog for Combination without requiring IDs or sky columns at import. After loading, assign its roles in Catalogs → Column roles. The alias identifies this input in expressions; the file is not modified.",
 })
+FIELD_HELP["band"]="Photometric band and system label of this catalog's magnitude column, for example F606W (Vega) or G (Gaia). Photometry → Combine all by band averages, per label, the magnitudes of every matched catalog carrying exactly that label. It is a declaration of comparability; no calibration is inferred."
 COMMON_HELP["Average in"]=FIELD_HELP["space"]
 FIELD_HELP["ra"]="Choose the ICRS right-ascension column and declare its angular unit below (normally degrees). This is a celestial angle, not detector X. Leave both RA and Dec blank for a catalog without sky positions; native X/Y can still be assigned independently. No automatic epoch correction is applied."
 FIELD_HELP["dec"]="Choose the ICRS declination column and declare its angular unit below (normally degrees). Valid values after conversion lie between -90 and +90 degrees. This is not detector Y. RA and Dec must either both be assigned or both left blank."
@@ -194,7 +195,7 @@ COMMON_HELP["Operation"]="Expression evaluates the supported CataComb syntax. Fi
 
 
 def field_help(name):
-    for suffix in ("priority_exclude", "ra_unit", "dec_unit", "spatial", "unit", "strategy", "rejection", "min_count", "priority", "tolerance", "selector", "profile", "epoch", "radius", "policy", "sample", "degree",
+    for suffix in ("band", "priority_exclude", "ra_unit", "dec_unit", "spatial", "unit", "strategy", "rejection", "min_count", "priority", "tolerance", "selector", "profile", "epoch", "radius", "policy", "sample", "degree",
                    "error", "space", "sigma", "path", "mag", "ra", "dec", "id", "x", "y"):
         if name == suffix or name.endswith("_"+suffix):
             return FIELD_HELP[suffix]

@@ -14,6 +14,7 @@ class ColumnRoles:
     error: str = ""
     priority: str = ""
     priority_exclude: str = ""
+    band: str = ""
 
     @classmethod
     def from_catalog(cls, catalog):
@@ -75,4 +76,5 @@ class ColumnRoles:
         else:spatial="spatial reference not assigned"
         sampling=self.priority or "spatial sample"
         if self.priority_exclude.strip():sampling+=f" (ignore {self.priority_exclude})"
-        return f"{spatial} · photometry: {self.magnitude or 'not assigned'} · sampling: {sampling}"
+        band=f" [{self.band}]" if self.band.strip() else ""
+        return f"{spatial} · photometry: {self.magnitude or 'not assigned'}{band} · sampling: {sampling}"

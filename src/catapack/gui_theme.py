@@ -90,6 +90,9 @@ def apply_theme(root, name, ui=None):
     style.configure("PageTitle.TLabel", font="CataPackPageTitle" if ui is not None else ("Segoe UI", 17, "bold"))
     style.configure("Steps.TNotebook", background=colors["bg"], borderwidth=0, tabmargins=0)
     style.layout("Steps.TNotebook.Tab", [])
+    style.configure("Catalogs.Treeview", background=side, fieldbackground=side, foreground=colors["fg"],
+                    borderwidth=0, rowheight=row)
+    style.map("Catalogs.Treeview", background=[("selected", colors["accent"])], foreground=[("selected", "white")])
     root.option_add("*TCombobox*Listbox.background", colors["panel"])
     root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
     root.option_add("*TCombobox*Listbox.selectBackground", colors["accent"])

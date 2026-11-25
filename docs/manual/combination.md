@@ -7,6 +7,11 @@ system across arbitrary input lists.
 
 ## Associate the inputs
 
+In the desktop session the reference is `a` and the comparisons are `b`, `c`, … in
+sidebar order (after `z`: `cat27`, `cat28`, …). Every comparison with the chosen
+link (Matching or Alignment result) is included automatically; catalogs without it
+are named in the result summary. *Explicit IDs* joins every session catalog.
+
 Use the current reference/comparison and optional additional catalogs with aliases
 such as `a`, `b`, `c`. Aliases identify inputs in expressions; names are not inferred
 from apparent similarity of filenames. For positional association select the

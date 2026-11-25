@@ -45,6 +45,19 @@ class ScrollableInspector(ttk.Frame):
             yield widget
             for child in widget.winfo_children():
                 yield from walk(child)
+        for widget in walk(self.body):
+            # Full-width wrapped labels follow the panel width (fixed wrap lengths overflow narrow
+            # panels); narrow field captions keep their own scaled wrap length.
+            ui = getattr(self.winfo_toplevel(), "_catapack_ui", None)
+            base = ui._base.get(str(widget)) if ui is not None else None
+            if base is None and isinstance(widget, ttk.Label):
+                base = int(float(str(widget.cget("wraplength")) or 0))
+            if (isinstance(widget, ttk.Label) and widget not in self.wrapped and base is not None and base >= 200):
+                widget._catapack_dynamic_wrap = True
+                self.wrapped.append(widget)
+                width = self.canvas.winfo_width()
+                if width > 1:
+                    widget.configure(wraplength=max(100, width-32))
         for widget in (self.canvas, *walk(self.body)):
             if not isinstance(widget, (ttk.Treeview, ttk.Scrollbar)):
                 widget.bind("<MouseWheel>", self._wheel, add="+")

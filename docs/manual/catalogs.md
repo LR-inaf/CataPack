@@ -58,6 +58,7 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | Magnitude / uncertainty | Photometric combination | Primary measurement and its error in magnitude units |
 | Sampling priority | Geometric initialization | Smaller values rank first; not a full-data filtering rule |
 | Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank excludes no finite sentinel |
+| Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
 remain separate rows; source-row identity distinguishes them. Generated row indices
@@ -69,6 +70,26 @@ or input rows and is not used for spherical sky-seed matching.
 
 The display plane in Fields & pairs changes the visualization, **not these roles**.
 Additional Combination catalogs can also receive roles here after loading.
+
+## Several comparison catalogs
+
+A session holds one reference and any number of comparison catalogs. Every
+comparison is aligned and matched **directly to the reference** (a star topology);
+CataPack does not chain comparisons or merge them into a cumulative master list.
+
+- Load several at once with **More comparison catalogs → Add files…** before
+  **Load catalogs**, or add them later with **Add…** under *Catalogs* in the sidebar.
+- The sidebar list marks the reference with ★ and shows, for each comparison,
+  `A` (aligned) and `M` (matched), or `failed` after a Run all error. Hover over a
+  row for its full name, state and last error. Selecting a comparison makes it the
+  target of Fields, Matching, Alignment, Residuals and pair photometry; its results
+  and manual control pairs are kept when you switch.
+- Catalogs of the same format rarely need separate role work: assign the roles of
+  one comparison, then **Apply to all compatible comparisons** copies its ID, sky,
+  X/Y, photometry and band roles to every other comparison with those columns.
+  Incompatible catalogs are listed; select them to assign roles individually.
+  Added catalogs receive the selected comparison's roles automatically when their
+  columns allow it.
 
 ![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
 

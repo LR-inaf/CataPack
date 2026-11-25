@@ -50,3 +50,14 @@ use `combine_photometry(values, errors=..., ...)`. The result also records the
 used-measurement mask and configuration. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.
+
+## Combine all catalogs by band
+
+**Combine all by band** averages, for each *Band / system label* declared in
+Column roles, the magnitudes of the reference and of every matched comparison
+carrying exactly that label. Each band yields `<band>.mag`, `.error`, `.scatter`
+and `.n_used` columns, one row per reference object. Weights are used only when
+every catalog of the band declares an uncertainty column. The sigma, minimum-count
+and magnitude/flux settings above apply to each band. Comparisons without a match
+result, a magnitude role or a band label are listed and skipped; matches with
+many-to-many candidates (policy `all`) cannot define one object per row.

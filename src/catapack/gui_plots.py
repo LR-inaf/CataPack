@@ -143,6 +143,10 @@ class CatalogWorkspace:
             widget = ttk.Checkbutton(display_box, text=label, variable=self.visible[side], command=self._refresh_visible)
             widget.pack(anchor="w", pady=2)
             hint(widget, "Show or hide this layer without changing associations, analysis data or the current zoom.", app)
+        self.show_all = tk.BooleanVar(value=False)
+        others = ttk.Checkbutton(display_box, text="All comparisons", variable=self.show_all, command=self.render)
+        others.pack(anchor="w", pady=2)
+        hint(others, "Also overlay every other comparison of the session in its own colour (aligned when it has a usable alignment). Picking, pairs and residuals still refer to the selected comparison.", app)
         aligned = ttk.Checkbutton(display_box, text="Apply alignment", variable=self.overlay, command=self.render)
         aligned.pack(anchor="w", pady=2)
         hint(aligned, "Display the transformed comparison when an alignment exists in the displayed reference plane.", app)
@@ -216,6 +220,7 @@ class CatalogWorkspace:
         info.pack(side="bottom", anchor="w", pady=(4, 0))
         gestures = ttk.Label(plot_frame, text=GESTURES, style="Subtitle.TLabel", wraplength=600)
         gestures.pack(side="bottom", anchor="w")
+        info._catapack_dynamic_wrap = gestures._catapack_dynamic_wrap = True  # follow the plot width
         def wrap(event):
             width = max(240, event.width-15)
             info.configure(wraplength=width); gestures.configure(wraplength=width)
@@ -229,9 +234,10 @@ class CatalogWorkspace:
         self.render(empty=True)
 
 
-    def reset_catalogs(self):
+    def reset_catalogs(self, *, controls=None):
+        """Prepare the field view for the current pair; ``controls`` restores saved manual pairs."""
         self.catalog_key = self.current_key()
-        self.controls = ControlPairs(); self.pending = {"left": None, "right": None}
+        self.controls = controls if controls is not None else ControlPairs(); self.pending = {"left": None, "right": None}
         self.inspected_pair = self.last_fit_specs = self.alignment_reference_spec = None
         self.pair_source.set("Manual"); self.pick_catalog.set("Reference")
         from .gui_roles import ColumnRoles
@@ -259,40 +265,81 @@ class CatalogWorkspace:
 
     def _display_points(self):
         mode = self.display_mode.get()
-        transformed = self.app.transformed if self.overlay.get() and self.app.alignment is not None else None
-        note = ""
         if mode in ("RA/Dec", "TAN"):
             reference = make_view(self.app.left, mode)
-            candidate = transformed if transformed is not None and transformed.sky is not None and (transformed.metadata.get("aligned_sky") or self.app.alignment.model.reference_plane is not None) else self.app.right
-            if candidate.sky is None:
-                points = np.full((len(self.app.right), 2), np.nan)
-                note = "Comparison has no sky positions in this frame; align it first or use compatible native columns."
-            else:
-                points = make_view(candidate, mode, plane=reference.plane).display
-            aligned = candidate is transformed
         else:
             from .gui_roles import ColumnRoles
-            roles = {side: ColumnRoles.from_catalog(getattr(self.app,side)) for side in ("left","right")}
-            reference = make_view(self.app.left,"Columns",columns=(roles["left"].x,roles["left"].y),unit=roles["left"].unit)
-            if roles["right"].x and roles["right"].y:
-                points = make_view(self.app.right,"Columns",columns=(roles["right"].x,roles["right"].y),unit=roles["right"].unit).display
-            else:
-                points = np.full((len(self.app.right),2),np.nan)
-            spec = self.alignment_reference_spec or (self.last_fit_specs or {}).get("left", {})
-            aligned = (transformed is not None and self.app.alignment.model.reference_plane is None and
-                       tuple(spec.get("columns") or ()) == reference.columns and self.app.alignment.model.unit == reference.unit)
-            if aligned:
-                points = transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan)
-            elif not (roles["right"].x and roles["right"].y):
-                points = np.full((len(self.app.right), 2), np.nan)
-                note = "Comparison inputs are celestial; align into this native reference plane before overlaying them."
-            elif transformed is not None:
-                note = "Alignment uses another reference plane; showing native comparison coordinates."
-            else:
-                note = "Native positions are unregistered; shared axes do not imply calibrated astrometry."
+            roles = ColumnRoles.from_catalog(self.app.left)
+            reference = make_view(self.app.left, "Columns", columns=(roles.x, roles.y), unit=roles.unit)
+        spec = self.alignment_reference_spec or (self.last_fit_specs or {}).get("left", {})
+        points, aligned, note = self._comparison_points(mode, reference, self.app.right,
+                                                        self.app.transformed, self.app.alignment, spec)
         self.plot_points = {"left": reference.display, "right": points}
         self.comparison_aligned, self.display_note = aligned, note
+        # Other session comparisons, overlaid on request with the same rules.
+        self.other_points = []
+        if self.show_all.get():
+            for index, entry in enumerate(getattr(self.app, "comparisons", [])):
+                if index == self.app.active:
+                    continue
+                other_spec = entry.alignment_reference_spec or (entry.last_fit_specs or {}).get("left", {})
+                try:
+                    other, other_aligned, _ = self._comparison_points(mode, reference, entry.catalog, entry.transformed,
+                                                                      entry.alignment, other_spec)
+                except (ValueError, KeyError):
+                    continue
+                if np.isfinite(other).all(axis=1).any():
+                    self.other_points.append((entry.name + ("" if other_aligned else " (native)"), other))
         return reference
+
+    def _comparison_points(self, mode, reference, catalog, transformed, alignment, spec):
+        """Display positions of one comparison in the reference display frame: (points, aligned, note)."""
+        transformed = transformed if self.overlay.get() and alignment is not None else None
+        if mode in ("RA/Dec", "TAN"):
+            usable = transformed is not None and transformed.sky is not None and (
+                transformed.metadata.get("aligned_sky") or alignment.model.reference_plane is not None)
+            candidate = transformed if usable else catalog
+            if candidate.sky is None:
+                return (np.full((len(catalog), 2), np.nan), False,
+                        "Comparison has no sky positions in this frame; align it first or use compatible native columns.")
+            return make_view(candidate, mode, plane=reference.plane).display, candidate is transformed, ""
+        from .gui_roles import ColumnRoles
+        roles = ColumnRoles.from_catalog(catalog)
+        if roles.x and roles.y:
+            points = make_view(catalog, "Columns", columns=(roles.x, roles.y), unit=roles.unit).display
+        else:
+            points = np.full((len(catalog), 2), np.nan)
+        aligned = (transformed is not None and alignment.model.reference_plane is None and
+                   tuple((spec or {}).get("columns") or ()) == reference.columns and alignment.model.unit == reference.unit)
+        note = ""
+        if aligned:
+            points = transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan)
+        elif not (roles.x and roles.y):
+            points = np.full((len(catalog), 2), np.nan)
+            note = "Comparison inputs are celestial; align into this native reference plane before overlaying them."
+        elif transformed is not None:
+            note = "Alignment uses another reference plane; showing native comparison coordinates."
+        else:
+            note = "Native positions are unregistered; shared axes do not imply calibrated astrometry."
+        return points, aligned, note
+
+    OTHER_COLORS = ("#9b7bd8", "#4cb37a", "#d4a017", "#e06c75", "#56b6c2", "#c678dd", "#98c379", "#d19a66")
+
+    def _draw_other_comparisons(self):
+        """Static, capped overlay of the other session comparisons (not used for picking)."""
+        self.other_handles = []
+        if not self.other_points:
+            return
+        cap = max(500, int(self.point_limit.get()) // max(1, len(self.other_points)))
+        size = float(self.marker_size.get())
+        for number, (name, points) in enumerate(self.other_points):
+            finite = np.flatnonzero(np.isfinite(points).all(axis=1))
+            shown = finite[np.linspace(0, len(finite) - 1, cap, dtype=int)] if len(finite) > cap else finite
+            color = self.OTHER_COLORS[number % len(self.OTHER_COLORS)]
+            self.ax.scatter(*points[shown].T, s=size, marker="s", facecolors="none", edgecolors=color,
+                            alpha=.55, linewidths=.6, rasterized=True, zorder=1)
+            self.other_handles.append(Line2D([], [], linestyle="none", marker="s", color=color,
+                                             markerfacecolor="none", label=name))
 
     def current_key(self):
         """Identity of the loaded catalog objects; a new load produces a new key."""
@@ -312,6 +359,7 @@ class CatalogWorkspace:
         self.unit_entry.state(["!disabled"] if normalize_mode(self.mode["left"].get()) == "Columns" else ["disabled"])
         self.drawing = True
         self.views, self.plot_points, self.clouds, self.rendered = {}, {}, {}, {}
+        self.other_points, self.other_handles = [], []
         self.annotations = []
         self.ax.clear()
         try:
@@ -320,7 +368,7 @@ class CatalogWorkspace:
                 reference = self._display_points()
                 if int(self.point_limit.get()) < 1 or float(self.marker_size.get()) <= 0:
                     raise ValueError("Point cap and marker size must be positive.")
-                finite = [p[np.isfinite(p).all(axis=1)] for p in self.plot_points.values()]
+                finite = [p[np.isfinite(p).all(axis=1)] for p in [*self.plot_points.values(), *(o for _, o in self.other_points)]]
                 points = np.concatenate(finite)
                 if not len(points): raise AlignmentError("No finite points in the selected display frame.")
                 low, high = points.min(axis=0), points.max(axis=0)
@@ -332,6 +380,7 @@ class CatalogWorkspace:
                 self.ax.set_title(f"Catalog overlay · {self.display_mode.get()}", fontsize=self.app.ui.pt(11))
                 self.clouds["left"] = self.ax.scatter([], [], s=5, c=self.app.colors["left"], marker="o", alpha=.65, linewidths=0, rasterized=True)
                 self.clouds["right"] = self.ax.scatter([], [], s=9, facecolors="none", edgecolors=self.app.colors["right"], marker="^", alpha=.7, linewidths=.7, rasterized=True)
+                self._draw_other_comparisons()
             else:
                 self.ax.text(.5, .5, "Load catalogs to inspect their common field", transform=self.ax.transAxes, ha="center")
         except (ValueError, KeyError) as exc:
@@ -385,6 +434,10 @@ class CatalogWorkspace:
                 if self.visible[side].get():
                     handles.append(Line2D([], [], linestyle="none", marker=marker, color=self.app.colors[side], markerfacecolor=self.app.colors[side] if side == "left" else "none", label=label))
             if self.visible["pairs"].get(): handles.append(Line2D([], [], color=self.app.colors["selected"], marker="x", label=f"Pairs: {self.pair_source.get()}"))
+            others = getattr(self, "other_handles", [])
+            handles += others[:6]
+            if len(others) > 6:
+                handles.append(Line2D([], [], linestyle="none", label=f"+{len(others)-6} more comparisons"))
             legend = self.ax.get_legend()
             if legend: legend.remove()
             if handles:

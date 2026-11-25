@@ -39,8 +39,12 @@ suggested checks and reporting problems.
   rejection or manually confirmed controls. Scripts also support ICP refinement.
 - Search original celestial positions or a common native/registered plane, with
   explicit units and unique/greedy/all ambiguity policies.
+- Work on one reference and many comparison catalogs in the GUI: align and match
+  them all to the reference in one step, copy column roles to compatible catalogs
+  and average magnitudes per declared band.
 - Inspect overlaid fields, linked pair highlights and residual diagnostics with
-  direct mouse navigation and light/dark appearance.
+  direct mouse navigation, light/dark appearance, adjustable text size and
+  per-monitor DPI scaling.
 - Fit/export standard TAN or explicit TAN-SIP WCS, with pixel convention, held-out
   validation and extrapolation flags.
 - Combine comparable photometry and build source-bound CataComb-compatible recipes.

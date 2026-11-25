@@ -116,10 +116,12 @@ locally. On Windows each monitor's scaling is applied automatically, so the
 window stays sharp and keeps its apparent size when moved between screens with
 different scaling.
 
-The following screenshots show the actual 0.12.0 GUI using only the 100 synthetic
-sources above. They illustrate role assignment and a registered TAN overlay;
-they do not represent accuracy measured on real observations.
+The following screenshots show the actual 0.12.0 GUI with a synthetic session: 100
+sources in a sky reference and three pixel comparison catalogs, aligned and matched
+with Align all / Match all. They illustrate role assignment and a registered TAN
+overlay of every comparison; they do not represent accuracy measured on real
+observations.
 
 ![Post-import roles and catalog previews, light theme](_static/gui-catalogs-light.png)
 
-![Registered TAN overlay, dark theme](_static/gui-fields-dark.png)
+![Registered TAN overlay of all comparisons, dark theme](_static/gui-fields-dark.png)
