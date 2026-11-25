@@ -99,6 +99,55 @@ def monitor_work_area(widget):
         return None
 
 
+def screen_area_at(widget, x, y):
+    """Return (left, top, right, bottom) of the work area of the monitor containing (x, y).
+
+    Tk's screen width/height describe only the primary monitor; popups placed
+    with them are pushed back onto it from secondary monitors. Falls back to
+    the virtual root (all monitors) where the per-monitor query is unavailable.
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+            user32 = ctypes.windll.user32
+            user32.MonitorFromPoint.restype = ctypes.c_void_p
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            monitor = user32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)
+            info = MONITORINFO(); info.cbSize = ctypes.sizeof(MONITORINFO)
+            if monitor and user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info)):
+                work = info.rcWork
+                return work.left, work.top, work.right, work.bottom
+        except (AttributeError, OSError):
+            pass
+    try:
+        left, top = widget.winfo_vrootx(), widget.winfo_vrooty()
+        width, height = widget.winfo_vrootwidth(), widget.winfo_vrootheight()
+        return -left, -top, -left+width, -top+height
+    except tk.TclError:
+        return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
+
+
+def place_popup(widget, popup, x, y, *, dx=14, dy=18):
+    """Place popup near (x, y) entirely inside the monitor that contains the pointer."""
+    left, top, right, bottom = screen_area_at(widget, x, y)
+    width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+    px = x+dx
+    if px+width > right-8:
+        px = max(left+8, right-width-8)
+    py = y+dy
+    if py+height > bottom-8:
+        py = y-height-10
+    # The pointer may lie outside the work area (e.g. over the taskbar).
+    py = max(top+8, min(py, bottom-height-8))
+    px = max(left+8, min(px, right-width-8))
+    return int(px), int(py)
+
+
 def _family(root):
     if sys.platform == "win32":
         return "Segoe UI"

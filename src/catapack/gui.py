@@ -492,7 +492,14 @@ class CataPackApp:
                 else:
                     options["hdu"] = int(selector) if selector.isdigit() else selector
             configs.append((path, options))
+        # The single Comparison field is optional when More comparison catalogs are chosen.
+        if not configs[1][0]:
+            configs.pop(1)
         configs += [(path, self._catalog_options(path)) for path in self.pending_comparisons]
+        if not self._guard(bool(configs[0][0]), "Choose the reference catalog file (Reference catalog → Browse…)."): return
+        if not self._guard(len(configs) >= 2, "Choose at least one comparison catalog: Comparison catalog → Browse…, or More comparison catalogs → Add files…."): return
+        missing = [p for p, _ in configs if not Path(p).is_file()]
+        if not self._guard(not missing, "File not found: " + "; ".join(missing[:3]) + (" …" if len(missing) > 3 else "")): return
         def operation():
             catalogs = []
             for path, options in configs:

@@ -57,11 +57,11 @@ class ToolTip:
                          padx=10, pady=7, font="TkTooltipFont")
         label.pack()
         self.window.update_idletasks()
-        x = min(self.widget.winfo_pointerx()+14, self.widget.winfo_screenwidth()-self.window.winfo_reqwidth()-8)
-        y = self.widget.winfo_pointery()+18
-        if y+self.window.winfo_reqheight() > self.widget.winfo_screenheight()-8:
-            y = self.widget.winfo_pointery()-self.window.winfo_reqheight()-10
-        self.window.geometry(f"+{max(0, x)}+{max(0, y)}")
+        # Clamp to the monitor under the pointer, not to the primary screen:
+        # secondary monitors may have negative or offset virtual coordinates.
+        from .gui_scaling import place_popup
+        x, y = place_popup(self.widget, self.window, self.widget.winfo_pointerx(), self.widget.winfo_pointery())
+        self.window.geometry(f"+{x}+{y}")
         self.window.deiconify()
 
     def hide(self, _=None):

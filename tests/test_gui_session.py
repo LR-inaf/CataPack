@@ -115,3 +115,44 @@ def test_fields_can_overlay_every_comparison(session):
     assert len(workspace.other_handles) == len(names)
     workspace.show_all.set(False); workspace.render()
     assert workspace.other_points == []
+
+
+def test_load_uses_more_comparisons_when_comparison_field_is_empty(tk_root, tmp_path):
+    """Regression: an empty Comparison field became the working directory ("does not exist")."""
+    import tkinter as tk
+    from catapack.gui import CataPackApp
+    rng = np.random.default_rng(3)
+    paths = []
+    for name in ("ref.csv", "one.csv", "two.csv"):
+        pd.DataFrame({"x": rng.uniform(0, 10, 5), "y": rng.uniform(0, 10, 5)}).to_csv(tmp_path/name, index=False)
+        paths.append(str(tmp_path/name))
+    root = tk.Toplevel(tk_root); root.withdraw()
+    app = CataPackApp(root, settings_path=tmp_path/"ui.json")
+    try:
+        app.load_catalogs()
+        assert not app.busy and "reference catalog" in app.status.get()
+        app.fields["left_path"].set(paths[0]); app.load_catalogs()
+        assert not app.busy and "at least one comparison" in app.status.get()
+        app.pending_comparisons = [paths[1], str(tmp_path/"missing.csv")]; app.load_catalogs()
+        assert not app.busy and "missing.csv" in app.status.get()
+        app.pending_comparisons = paths[1:]; app.load_catalogs(); wait(app)
+        assert app.last_error is None
+        assert [e.name for e in app.comparisons] == ["one.csv", "two.csv"] and app.reference_name == "ref.csv"
+    finally:
+        app._close()
+
+
+def test_tooltips_stay_on_the_monitor_under_the_pointer(tk_root, monkeypatch):
+    """Regression: popups were clamped to the primary screen from secondary monitors."""
+    import tkinter as tk
+    from catapack import gui_scaling
+    popup = tk.Toplevel(tk_root); popup.withdraw()
+    tk.Label(popup, text="x"*80).pack(); popup.update_idletasks()
+    width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+    # Portrait monitor left of the primary, 4K monitor above-right of it.
+    for area, pointer in (((-1200, -833, 0, 1047), (-300, 1000)), ((1920, -1080, 5760, 1040), (5700, -1000))):
+        monkeypatch.setattr(gui_scaling, "screen_area_at", lambda widget, x, y, area=area: area)
+        x, y = gui_scaling.place_popup(popup, popup, *pointer)
+        left, top, right, bottom = area
+        assert left <= x and x+width <= right and top <= y and y+height <= bottom
+    popup.destroy()
