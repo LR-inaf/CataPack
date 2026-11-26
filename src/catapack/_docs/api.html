@@ -600,6 +600,139 @@ opt-in via an angular radius; no hidden use of moving sky coordinates occurs.</p
 </dd></dl>
 
 </section>
+<section id="alignmentadvice">
+<h2>AlignmentAdvice<a class="headerlink" href="#alignmentadvice" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">AlignmentAdvice</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">outlier_fraction</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">attempts</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree_study</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">warnings</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AlignmentAdvice" title="Link to this definition">¶</a></dt>
+<dd><p>Settings chosen by Auto-align and the evidence behind them.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>settings</strong> (<em>dict</em>)</p></li>
+<li><p><strong>sigma</strong> (<em>tuple</em>)</p></li>
+<li><p><strong>outlier_fraction</strong> (<em>float</em>)</p></li>
+<li><p><strong>attempts</strong> (<em>list</em>)</p></li>
+<li><p><strong>degree_study</strong> (<a class="reference internal" href="#catapack.DegreeStudy" title="catapack.tuning.DegreeStudy"><em>DegreeStudy</em></a>)</p></li>
+<li><p><strong>warnings</strong> (<em>list</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.settings">
+<span class="sig-name descname"><span class="pre">settings</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.AlignmentAdvice.settings" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.sigma">
+<span class="sig-name descname"><span class="pre">sigma</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><a class="headerlink" href="#catapack.AlignmentAdvice.sigma" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.outlier_fraction">
+<span class="sig-name descname"><span class="pre">outlier_fraction</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.AlignmentAdvice.outlier_fraction" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.attempts">
+<span class="sig-name descname"><span class="pre">attempts</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.AlignmentAdvice.attempts" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.degree_study">
+<span class="sig-name descname"><span class="pre">degree_study</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#catapack.DegreeStudy" title="catapack.tuning.DegreeStudy"><span class="pre">DegreeStudy</span></a></em><a class="headerlink" href="#catapack.AlignmentAdvice.degree_study" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.warnings">
+<span class="sig-name descname"><span class="pre">warnings</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.AlignmentAdvice.warnings" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.AlignmentAdvice.summary">
+<span class="sig-name descname"><span class="pre">summary</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AlignmentAdvice.summary" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="degreestudy">
+<h2>DegreeStudy<a class="headerlink" href="#degreestudy" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.DegreeStudy">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">DegreeStudy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">chosen</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reason</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">heldout_residuals</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DegreeStudy" title="Link to this definition">¶</a></dt>
+<dd><p>Held-out accuracy of each polynomial degree on the same pairs.</p>
+<p>rows: one dict per examined degree with terms, pairs per term, training RMS,
+held-out RMS and its standard error across folds (reference-plane units),
+and how far the model departs from the affine one over the catalog extent
+(p99 and max), plus whether the degree had enough pairs to be eligible.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>rows</strong> (<em>list</em>)</p></li>
+<li><p><strong>chosen</strong> (<em>int</em>)</p></li>
+<li><p><strong>reason</strong> (<em>str</em>)</p></li>
+<li><p><strong>unit</strong> (<em>str</em>)</p></li>
+<li><p><strong>heldout_residuals</strong> (<em>ndarray</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.rows">
+<span class="sig-name descname"><span class="pre">rows</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.DegreeStudy.rows" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.chosen">
+<span class="sig-name descname"><span class="pre">chosen</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#catapack.DegreeStudy.chosen" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.reason">
+<span class="sig-name descname"><span class="pre">reason</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.DegreeStudy.reason" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.unit">
+<span class="sig-name descname"><span class="pre">unit</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.DegreeStudy.unit" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.heldout_residuals">
+<span class="sig-name descname"><span class="pre">heldout_residuals</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.DegreeStudy.heldout_residuals" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.DegreeStudy.table">
+<span class="sig-name descname"><span class="pre">table</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DegreeStudy.table" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="auto-align">
+<h2>auto_align<a class="headerlink" href="#auto-align" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.auto_align">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">auto_align</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">7</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_pairs_per_term</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_matches</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">random_state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.auto_align" title="Link to this definition">¶</a></dt>
+<dd><p>Two-pass alignment with data-driven settings; returns (AlignmentResult, AlignmentAdvice).</p>
+<p>tolerance is the initial search radius in reference-plane units (generous is
+fine: it only needs to contain the true pairs of the affine registration).</p>
+</dd></dl>
+
+</section>
+<section id="select-degree">
+<h2>select_degree<a class="headerlink" href="#select-degree" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.select_degree">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">select_degree</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">7</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_pairs_per_term</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cells</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">folds</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.select_degree" title="Link to this definition">¶</a></dt>
+<dd><p>Choose the lowest degree whose held-out RMS is within one standard error of the best.</p>
+<p>moving/reference are paired N×2 arrays. extent (default: moving) are the
+positions where the model will be applied; departures from the affine model
+there are reported because high-order terms can diverge outside the pairs.</p>
+</dd></dl>
+
+</section>
 <section id="catalog">
 <h2>Catalog<a class="headerlink" href="#catalog" title="Link to this heading">¶</a></h2>
 <dl class="py class">
@@ -1408,7 +1541,7 @@ degrees. The RA origin is normalized modulo 360.</p>
 <h2>align<a class="headerlink" href="#align" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.align">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">align</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_stars</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_trials</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1500</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">descriptor_tolerance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.015</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_matches</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_pairs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">strategy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'triangles'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rejection</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'clip'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">random_state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.align" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">align</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_stars</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_trials</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1500</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">descriptor_tolerance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.015</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_matches</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_pairs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">strategy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'triangles'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rejection</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'clip'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">random_state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_tolerance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ransac_threshold</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.align" title="Link to this definition">¶</a></dt>
 <dd><p>Find moving→reference transformation using bounded triangle hypotheses.</p>
 <p>tolerance is in reference-plane units; both inputs are numeric planar arrays.
 Supports scale, rotation and reflection. Severe shear, limited overlap, or
@@ -1418,7 +1551,13 @@ similarity is assumed. Full-catalog refinement uses nearest one-to-one pairs.
 initial_pairs optionally supplies unique (moving_index, reference_index)
 seeds for a robust affine initialization instead of triangle hypotheses.
 Seeds initialize the fit; they are not fixed manual controls. A converged
-correspondence iteration does not independently validate the astrometry.</p>
+correspondence iteration does not independently validate the astrometry.
+initial_tolerance (default: tolerance) is the consensus radius used while
+searching for the initial geometry; tolerance is used for the refinement, so
+a tight data-driven refinement tolerance does not starve the initialization.
+ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
+during refinement; keep it wider than tolerance for distorted (degree &gt; 1)
+fields, whose true pairs deviate from any affine model.</p>
 </dd></dl>
 
 </section>
@@ -1966,6 +2105,39 @@ dataset writer when collecting the complete output would exceed available RAM.</
 </li>
 <li><a class="reference internal" href="#register-catalogs">register_catalogs</a><ul>
 <li><a class="reference internal" href="#catapack.register_catalogs"><code class="docutils literal notranslate"><span class="pre">register_catalogs()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#alignmentadvice">AlignmentAdvice</a><ul>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.settings"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.settings</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.sigma"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.sigma</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.outlier_fraction"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.outlier_fraction</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.attempts"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.attempts</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.degree_study"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.degree_study</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.warnings"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.warnings</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentAdvice.summary"><code class="docutils literal notranslate"><span class="pre">AlignmentAdvice.summary()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#degreestudy">DegreeStudy</a><ul>
+<li><a class="reference internal" href="#catapack.DegreeStudy"><code class="docutils literal notranslate"><span class="pre">DegreeStudy</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.DegreeStudy.rows"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.rows</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DegreeStudy.chosen"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.chosen</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DegreeStudy.reason"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.reason</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DegreeStudy.unit"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.unit</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DegreeStudy.heldout_residuals"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.heldout_residuals</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DegreeStudy.table"><code class="docutils literal notranslate"><span class="pre">DegreeStudy.table()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#auto-align">auto_align</a><ul>
+<li><a class="reference internal" href="#catapack.auto_align"><code class="docutils literal notranslate"><span class="pre">auto_align()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#select-degree">select_degree</a><ul>
+<li><a class="reference internal" href="#catapack.select_degree"><code class="docutils literal notranslate"><span class="pre">select_degree()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#catalog">Catalog</a><ul>

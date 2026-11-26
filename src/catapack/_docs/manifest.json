@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "edc0f638a2d8fb0646612e92fda464949f2734002b0c24d45e3132cce90b7602",
+  "source_hash": "04147ec7eb3475609de6283f2edd37b48197e764265f84b291336450c8d2e2f9",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -14,6 +14,10 @@
     "solve_wcs",
     "RegistrationResult",
     "register_catalogs",
+    "AlignmentAdvice",
+    "DegreeStudy",
+    "auto_align",
+    "select_degree",
     "Catalog",
     "SkyColumns",
     "CatalogSource",

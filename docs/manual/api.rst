@@ -77,6 +77,30 @@ register_catalogs
 
 .. autofunction:: catapack.register_catalogs
 
+AlignmentAdvice
+---------------
+
+.. autoclass:: catapack.AlignmentAdvice
+   :members:
+   :undoc-members:
+
+DegreeStudy
+-----------
+
+.. autoclass:: catapack.DegreeStudy
+   :members:
+   :undoc-members:
+
+auto_align
+----------
+
+.. autofunction:: catapack.auto_align
+
+select_degree
+-------------
+
+.. autofunction:: catapack.select_degree
+
 Catalog
 -------
 

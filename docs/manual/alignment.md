@@ -82,3 +82,28 @@ A generic polynomial registration model is not automatically a valid SIP header.
 The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.
+
+## Data-driven settings (Python API)
+
+`catapack.auto_align(moving_xy, reference_xy, tolerance=..., unit=...)` runs the
+two-pass Auto-align and returns the final `AlignmentResult` plus an
+`AlignmentAdvice` with the chosen settings and the evidence behind them:
+
+- **Pass 1** registers an affine model with an escalating initialization (60, 80,
+  120 and 160 sampled stars, more trials, then local triangles) and accepts it only
+  if the pairs found clearly exceed the number expected from chance coincidences.
+  `tolerance` is the initial search radius: generous values are fine.
+- **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
+  pass-1 pairs with four Latin-square spatial folds and keeps the lowest degree whose
+  held-out RMS is within one standard error of the best; degrees with fewer than ten
+  pairs per term are skipped. The study table also reports how far each degree
+  departs from the affine model over the whole catalog, including outside the
+  fitted pairs.
+- **Tolerance**: five times the robust held-out residual scale (never above the
+  initial tolerance); **rejection**: RANSAC only for affine fits with more than 20%
+  rejected candidates, otherwise clipping.
+- **Pass 2** refines from the pass-1 model with these settings and re-assesses once
+  on the refined pairs.
+
+Only positions, optional sampling priorities and the plane unit are used. Review the
+warnings: higher degrees can absorb real signals such as differential proper motions.

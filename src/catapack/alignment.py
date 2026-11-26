@@ -357,7 +357,8 @@ class AlignmentResult:
 def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=1500,
           descriptor_tolerance=.015, moving_priority=None, reference_priority=None,
           min_matches=6, max_iter=10, unit="pixel", progress=None, cancel=None, initial_pairs=None,
-          strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1):
+          strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1,
+          initial_tolerance=None, ransac_threshold=None):
     """Find moving→reference transformation using bounded triangle hypotheses.
 
     tolerance is in reference-plane units; both inputs are numeric planar arrays.
@@ -369,14 +370,24 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
     seeds for a robust affine initialization instead of triangle hypotheses.
     Seeds initialize the fit; they are not fixed manual controls. A converged
     correspondence iteration does not independently validate the astrometry.
+    initial_tolerance (default: tolerance) is the consensus radius used while
+    searching for the initial geometry; tolerance is used for the refinement, so
+    a tight data-driven refinement tolerance does not starve the initialization.
+    ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
+    during refinement; keep it wider than tolerance for distorted (degree > 1)
+    fields, whose true pairs deviate from any affine model.
     """
     moving, reference = _points(moving), _points(reference)
+    initial_tolerance = tolerance if initial_tolerance is None else initial_tolerance
+    ransac_threshold = tolerance if ransac_threshold is None else ransac_threshold
+    if not all(np.isfinite(v) and v > 0 for v in (initial_tolerance, ransac_threshold)):
+        raise AlignmentError("Initial tolerance and RANSAC threshold must be positive.")
     if strategy not in ("triangles", "local", "auto", "icp") or rejection not in ("clip", "ransac"):
         raise AlignmentError("Unknown initialization strategy or rejection method.")
     if isinstance(workers, bool) or not isinstance(workers, int) or workers == 0 or workers < -1:
         raise AlignmentError("workers must be -1 or a positive integer.")
     if (any(isinstance(v, bool) or not isinstance(v, int) for v in (max_stars, max_trials, min_matches, max_iter)) or
-        not np.isfinite(tolerance) or tolerance <= 0 or not 3 <= max_stars <= 100 or
+        not np.isfinite(tolerance) or tolerance <= 0 or not 3 <= max_stars <= 200 or
         max_trials < 1 or not 3 <= min_matches <= max_stars or max_iter < 1 or
         not np.isfinite(descriptor_tolerance) or descriptor_tolerance <= 0):
         raise AlignmentError("Invalid tolerance, sample/trial limits or minimum matches.")
@@ -402,7 +413,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
             raise AlignmentError("initial_pairs must contain unique, in-range moving/reference row pairs (at least min_matches).")
         if rejection == "ransac":
             best, mask, trials = ransac_affine(moving[seeds[:, 0]], reference[seeds[:, 1]],
-                    threshold=tolerance, max_trials=max_trials, random_state=random_state,
+                    threshold=initial_tolerance, max_trials=max_trials, random_state=random_state,
                     min_matches=min_matches, unit=unit, cancel=cancel)
             diagnostics["seed_inliers"] = int(mask.sum())
         else:
@@ -412,14 +423,14 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
     else:
         for method in (["local", "triangles"] if strategy == "auto" else [strategy]):
             try:
-                best, trials = _initialize_triangles(moving, reference, tolerance=tolerance, max_stars=max_stars,
+                best, trials = _initialize_triangles(moving, reference, tolerance=initial_tolerance, max_stars=max_stars,
                         max_trials=max_trials, descriptor_tolerance=descriptor_tolerance,
                         moving_priority=moving_priority, reference_priority=reference_priority,
                         min_matches=min_matches, unit=unit, progress=progress, checkpoint=checkpoint,
                         local=method == "local")
                 if method == "local":
-                    lm, lr = _pairs(best.apply(moving), reference, tolerance, tree=reference_tree, workers=workers)
-                    best, mask, used = ransac_affine(moving[lm], reference[lr], threshold=tolerance,
+                    lm, lr = _pairs(best.apply(moving), reference, initial_tolerance, tree=reference_tree, workers=workers)
+                    best, mask, used = ransac_affine(moving[lm], reference[lr], threshold=initial_tolerance,
                         max_trials=max_trials, random_state=random_state, min_matches=min_matches, unit=unit, cancel=cancel)
                     diagnostics["local_consensus"] = int(mask.sum())
                 diagnostics["attempts"].append({"method": method, "success": True, "trials": trials})
@@ -437,7 +448,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
         if len(li) < max(min_matches, len(_powers(degree))):
             raise AlignmentError("Too few correspondences to refine the requested model.")
         if rejection == "ransac":
-            _, keep, _ = ransac_affine(moving[li], reference[ri], threshold=tolerance,
+            _, keep, _ = ransac_affine(moving[li], reference[ri], threshold=ransac_threshold,
                   max_trials=max_trials, random_state=random_state, min_matches=min_matches, unit=unit, cancel=cancel)
             li, ri = li[keep], ri[keep]
         fitted = fit_transform(moving[li], reference[ri], degree=degree, unit=unit)

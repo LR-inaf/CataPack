@@ -396,6 +396,31 @@ The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.</p>
 </section>
+<section id="data-driven-settings-python-api">
+<h2>Data-driven settings (Python API)<a class="headerlink" href="#data-driven-settings-python-api" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">catapack.auto_align(moving_xy,</span> <span class="pre">reference_xy,</span> <span class="pre">tolerance=...,</span> <span class="pre">unit=...)</span></code> runs the
+two-pass Auto-align and returns the final <code class="docutils literal notranslate"><span class="pre">AlignmentResult</span></code> plus an
+<code class="docutils literal notranslate"><span class="pre">AlignmentAdvice</span></code> with the chosen settings and the evidence behind them:</p>
+<ul class="simple">
+<li><p><strong>Pass 1</strong> registers an affine model with an escalating initialization (60, 80,
+120 and 160 sampled stars, more trials, then local triangles) and accepts it only
+if the pairs found clearly exceed the number expected from chance coincidences.
+<code class="docutils literal notranslate"><span class="pre">tolerance</span></code> is the initial search radius: generous values are fine.</p></li>
+<li><p><strong>Degree</strong>: <code class="docutils literal notranslate"><span class="pre">select_degree</span></code> fits degrees 1 to 7 (<code class="docutils literal notranslate"><span class="pre">max_degree</span></code>, up to 9) on the
+pass-1 pairs with four Latin-square spatial folds and keeps the lowest degree whose
+held-out RMS is within one standard error of the best; degrees with fewer than ten
+pairs per term are skipped. The study table also reports how far each degree
+departs from the affine model over the whole catalog, including outside the
+fitted pairs.</p></li>
+<li><p><strong>Tolerance</strong>: five times the robust held-out residual scale (never above the
+initial tolerance); <strong>rejection</strong>: RANSAC only for affine fits with more than 20%
+rejected candidates, otherwise clipping.</p></li>
+<li><p><strong>Pass 2</strong> refines from the pass-1 model with these settings and re-assesses once
+on the refined pairs.</p></li>
+</ul>
+<p>Only positions, optional sampling priorities and the plane unit are used. Review the
+warnings: higher degrees can absorb real signals such as differential proper motions.</p>
+</section>
 </section>
 
         </article>
@@ -458,6 +483,7 @@ protects existing columns against accidental replacement.</p>
 <li><a class="reference internal" href="#choose-settings-deliberately">Choose settings deliberately</a></li>
 <li><a class="reference internal" href="#run-and-assess">Run and assess</a></li>
 <li><a class="reference internal" href="#saving-results">Saving results</a></li>
+<li><a class="reference internal" href="#data-driven-settings-python-api">Data-driven settings (Python API)</a></li>
 </ul>
 </li>
 </ul>
