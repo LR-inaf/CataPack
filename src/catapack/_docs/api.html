@@ -817,8 +817,9 @@ expected number of false matches Σ(1 − P) among the accepted pairs.</p>
 <dt class="sig sig-object py" id="catapack.ProbabilisticMatch.null_test">
 <span class="sig-name descname"><span class="pre">null_test</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">shifts</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">8</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.null_test" title="Link to this definition">¶</a></dt>
 <dd><p>Accept pairs after shifting the comparison catalog by several search radii.</p>
-<p>No true counterpart survives the shift, so every pair accepted there is a
-chance acceptance under the fitted model. The mean count, rescaled to the
+<p>No true counterpart survives the shift, so every assigned pair at or above the
+real acceptance's probability threshold is a chance acceptance under the
+fitted model. The mean count, rescaled to the
 reference sources that are free to be matched by chance, is reported next
 to the model's own expectation Σ(1 − P).</p>
 </dd></dl>

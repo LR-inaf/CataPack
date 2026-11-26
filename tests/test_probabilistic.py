@@ -326,3 +326,62 @@ def test_gui_declared_comparison_errors_are_propagated_and_recalibrated(tk_root,
         assert abs(int(app.result.candidates.accepted.sum())-has.sum()) < .05*has.sum()
     finally:
         app._close()
+
+
+def test_review_regressions_null_rule_quantized_positions_and_bins():
+    rng = np.random.default_rng(15)
+    reference, comparison, truth = field(rng, n=4000, fraction=.5, sigma=.3, extra=6000, size=1000.)
+    result = counterparts_planar(reference, comparison, radius=1.5)
+    mask, threshold, _ = result.accept(.05)
+    wrong = realised_false(result, mask, truth)
+    null = result.null_test(.05)
+    assert wrong/1.6 < null["null_accepted"] < 1.6*wrong  # same acceptance rule as the real match
+    # Quantized coordinates: many identical positions must not collapse σ.
+    grid = rng.uniform(0, 1000, (3000, 2))
+    quantized = counterparts_planar(np.round(grid), np.round(grid+rng.normal(0, .2, grid.shape)), radius=3.)
+    assert quantized.sigma > .3 and quantized.accept(.01)[0].sum() > 2900 and quantized.warnings
+    # Explicit magnitude bins when every candidate has declared (reference) errors.
+    covariance = position_covariance("circular", np.full(len(reference), .3))
+    binned = counterparts_planar(reference, comparison, radius=1.5, reference_cov=covariance,
+                                 comparison_mag=rng.uniform(15, 20, len(comparison)), magnitude_bins=3)
+    assert len(binned.model.tau) == 1
+
+
+def test_review_regressions_error_units_and_comparison_propagation(tk_root, tmp_path):
+    import tkinter as tk
+    import pandas as pd
+    from dataclasses import asdict
+    from catapack import Catalog, SkyColumns
+    from catapack.alignment import TangentPlane, fit_transform
+    from catapack.gui import CataPackApp
+    from catapack.gui_roles import ColumnRoles
+    # The RA convention applies even when the declared unit equals the plane unit.
+    frame = pd.DataFrame({"x": [0.], "y": [0.], "a": [.01], "b": [.1]})
+    roles = ColumnRoles("XY", "x", "y", pos_err_form="axis", pos_err_a="a", pos_err_b="b", pos_err_unit="arcsec",
+                        pos_err_ra="time_seconds")
+    np.testing.assert_allclose(np.sqrt(roles.position_errors(Catalog.from_dataframe(frame), "arcsec", dec_deg=[60.])[0, :2]),
+                               [.075, .1])
+    # Sky comparison errors reach the reference plane unchanged through an identity-like registration.
+    rng = np.random.default_rng(16)
+    ra, dec = 10+rng.uniform(-.01, .01, 50), 20+rng.uniform(-.01, .01, 50)
+    plane = TangentPlane(10., 20.); target = plane.project(ra, dec)
+    comparison = Catalog.from_dataframe(pd.DataFrame({"ra": ra/15, "dec": dec, "e": .1}),
+                                        sky=SkyColumns("ra", "dec", "icrs", ra_unit="hourangle"))
+    comparison.metadata["gui_column_roles"] = asdict(ColumnRoles("Sky", pos_err_form="circular", pos_err_a="e",
+                                                                 pos_err_unit="arcsec"))
+    reference = Catalog.from_dataframe(pd.DataFrame({"x": ra, "y": dec}))
+    class Alignment: pass
+    raw = np.column_stack([ra/15, dec])
+    alignment = Alignment(); alignment.model = fit_transform(raw, target, degree=1).model; alignment.moving_xy = raw
+    alignment.model.reference_plane = plane
+    cov = CataPackApp._declared_position_errors(reference, comparison, alignment, "Aligned plane")["comparison_cov"]
+    np.testing.assert_allclose(np.sqrt(cov[:, :2]), .1, rtol=1e-3)
+    # Explicit Aligned plane without an alignment: a message, not an exception.
+    app = CataPackApp(tk.Toplevel(tk_root), settings_path=tmp_path/"ui.json"); app.root.withdraw()
+    try:
+        app._accept_catalogs([reference.with_columns(sky=None), comparison], names=["ref", "cmp"])
+        app.match_mode.set("Aligned plane"); app.fields["policy"].set("probabilistic")
+        app.match()
+        assert "alignment first" in app.status.get() and not app.busy
+    finally:
+        app._close()

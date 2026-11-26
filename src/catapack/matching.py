@@ -386,9 +386,12 @@ def _probabilistic_result(left, right, model, alpha, config, *, planar, coordina
     def unmatched(catalog, found, counts, side):
         matched = np.zeros(len(catalog), bool); matched[found] = True
         positions = np.flatnonzero(~matched)
-        valid = model._geometry.ref_ok if side == "left" else model._geometry.cmp_ok
-        reason = np.where(~valid[positions], "invalid_coordinates",
-                          np.where(counts[positions] == 0, "no_candidate", "below_probability"))
+        geometry = model._geometry
+        valid = geometry.ref_ok if side == "left" else geometry.cmp_ok
+        finite = valid if side == "left" else getattr(geometry, "cmp_finite", valid)
+        reason = np.where(~finite[positions], "invalid_coordinates",
+                          np.where(~valid[positions], "outside_field",
+                                   np.where(counts[positions] == 0, "no_candidate", "below_probability")))
         return pd.DataFrame({"index": positions, "source_row": catalog.source_rows[positions],
                              "id": catalog.table[catalog.id_column].iloc[positions].to_numpy(dtype=str),
                              "candidate_count": counts[positions], "reason": reason})

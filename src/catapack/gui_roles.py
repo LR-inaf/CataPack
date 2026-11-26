@@ -194,14 +194,17 @@ class ColumnRoles:
         from astropy import units as u
         from .probabilistic import position_covariance
         declared = self.pos_err_unit.strip()
+        try:
+            angular = u.Unit(declared).physical_type == "angle"
+        except ValueError:
+            angular = False  # e.g. a native plane unit such as "pixel" spelled freely
         if declared == unit:
-            factor, angular = 1., False
+            factor = 1.
         else:
             try:
                 factor = float((1*u.Unit(declared)).to_value(u.Unit(unit)))
             except (ValueError, u.UnitConversionError) as exc:
                 raise CatalogError(f"Positional uncertainties in {declared} cannot be used in a {unit} plane.") from exc
-            angular = True
         values = [np.array(pd.to_numeric(catalog.table[c], errors="coerce"), dtype=float) for c in self._position_columns()]
         convention = self.pos_err_ra if angular and self.pos_err_form == "axis" else "cos_dec"
         if convention != "cos_dec" and dec_deg is None:

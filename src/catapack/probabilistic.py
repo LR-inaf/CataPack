@@ -223,6 +223,7 @@ class SkyGeometry(PlanarGeometry):
         self.ref_ok, self.cmp_ok = ok, np.isfinite(cmp).all(axis=1)
         front = np.zeros(len(cmp), bool)
         front[self.cmp_ok] = self._vectors(cmp[self.cmp_ok])@(center/np.linalg.norm(center)) > np.cos(np.deg2rad(80))
+        self.cmp_finite = self.cmp_ok.copy()
         self.cmp_ok &= front
         self.ref_plane = np.full_like(ref, np.nan); self.cmp_plane = np.full_like(cmp, np.nan)
         self.ref_plane[ok] = plane.project(*ref[ok].T)
@@ -338,10 +339,11 @@ class CounterpartModel:
     systematic: float = 0.     # τ added to declared errors
     radius: float = np.nan
     nu: float = np.inf         # Student-t degrees of freedom (∞: Gaussian)
+    tau_floor: float = 0.      # lower bound of τ (coordinate resolution; avoids a collapse on copies)
 
     def copy(self, **changes):
         values = dict(prior=self.prior, tau=self.tau.copy(), bin_edges=self.bin_edges, scale=self.scale,
-                      systematic=self.systematic, radius=self.radius, nu=self.nu)
+                      systematic=self.systematic, radius=self.radius, nu=self.nu, tau_floor=self.tau_floor)
         values.update(changes)
         return CounterpartModel(**values)
 
@@ -423,7 +425,7 @@ def _fit(c, n_reference, in_footprint, radius, model, *, calibrate=True, max_ite
                     raw = float((probability*latent*d2)[sel].sum()/(2*w))
                     if np.isinf(model.nu):
                         raw /= _truncation_factor(radius**2/(2*model.tau[b]**2))
-                    model.tau[b] = np.sqrt(raw)
+                    model.tau[b] = max(np.sqrt(raw), model.tau_floor)
             if c.has_declared.any():
                 sel = c.has_declared
                 sub = _Candidates(c.li[sel], c.ki[sel], c.d[sel], c.declared[sel], sel[sel], c.bin[sel], c.log_density[sel])
@@ -519,24 +521,25 @@ class ProbabilisticMatch:
     def null_test(self, alpha=.01, *, shifts=8):
         """Accept pairs after shifting the comparison catalog by several search radii.
 
-        No true counterpart survives the shift, so every pair accepted there is a
-        chance acceptance under the fitted model. The mean count, rescaled to the
+        No true counterpart survives the shift, so every assigned pair at or above the
+        real acceptance's probability threshold is a chance acceptance under the
+        fitted model. The mean count, rescaled to the
         reference sources that are free to be matched by chance, is reported next
         to the model's own expectation Σ(1 − P).
         """
         geometry = self._geometry
         if geometry is None:
             raise MatchError("This result has no geometry for a null test.")
-        _, _, expected = self.accept(alpha)
-        mask, threshold, _ = self.accept(alpha)
+        mask, threshold, expected = self.accept(alpha)
         counts = []
         distance = 3*self.radius
         for j in range(shifts):
             angle = 2*np.pi*(j+.5)/shifts
             shift = distance*np.array([np.cos(angle), np.sin(angle)])
             frame, _ = _evaluate(geometry, self.model, self.radius, self.density, self._context, shift=shift)
-            accepted = _accept(frame, alpha)[0]
-            counts.append(int(accepted.sum()))
+            # The same rule as the real acceptance: assigned pairs at or above its probability threshold.
+            accepted = (frame.assigned & (frame.probability_two_sided >= threshold)).to_numpy() if mask.any() else []
+            counts.append(int(np.sum(accepted)))
         n_free = max(float(self.in_footprint.sum())-float(mask.sum()), 0.)
         rescale = n_free/max(float(self.in_footprint.sum()), 1.)
         return {"alpha": alpha, "shift": distance, "shifts": shifts, "accepted_per_shift": counts,
@@ -573,8 +576,9 @@ def _two_sided(li, ki, probability, none, n_comparison, *, max_iter=100):
     """Scale posteriors so no comparison source is claimed more than once in expectation.
 
     Rows (reference sources, with their no-counterpart term) sum to one; columns
-    (comparison sources) sum to at most one; mass removed from a crowded
-    column goes to the rows' no-counterpart terms.
+    (comparison sources) sum to at most one. Mass removed from a crowded column
+    is redistributed over the rest of each row (its no-counterpart term and its
+    other candidates), as in Sinkhorn scaling.
     """
     p, none = probability.copy(), none.copy()
     for _ in range(max_iter):
@@ -681,13 +685,25 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
         nearest = pd.Series(np.hypot(*d.T)).groupby(li).min().to_numpy() if len(li) else np.array([radius/4])
         sigma = float(np.clip(np.median(nearest)/1.1774, radius/50, radius/3))
     edges = np.array([-np.inf, np.inf])
-    model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius)
+    # τ cannot fall below the coordinate resolution (quantized positions differ by multiples of it;
+    # two independent roundings add 2/12 of its square per axis) nor collapse on identical copies.
+    nonzero = np.abs(d[d != 0])
+    resolution = float(nonzero.min()) if len(nonzero) else 0.
+    quantized = (resolution > 1e-3*radius and len(nonzero) >= 20 and
+                 np.allclose(nonzero/resolution, np.round(nonzero/resolution), atol=1e-6))
+    floor = max(1e-4*radius, resolution/np.sqrt(6) if quantized else 0.)
+    if len(d) and np.mean(np.all(d == 0, axis=1)) > .1:
+        warnings.append(f"{np.mean(np.all(d == 0, axis=1)):.0%} of the candidates have identical positions "
+                        "(copies or quantized coordinates); σ is not allowed below "
+                        f"{floor:.3g} {geometry.unit}.")
+    sigma = max(float(sigma), floor)
+    model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor)
     c = _make_candidates(li, ki, d, density, context, edges)
     iterations, loglik = _fit(c, len(density), in_footprint, radius, model, calibrate=True, cancel=cancel)
     expected = float(_posterior(model, c, radius, len(density))[0][in_footprint[c.li]].sum())
     calibrated = expected >= min_counterparts
     if not calibrated:
-        model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius)
+        model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor)
         iterations, loglik = _fit(c, len(density), in_footprint, radius, model, calibrate=False, cancel=cancel)
         warnings.append(f"Only about {expected:.0f} likely counterparts: σ was not calibrated from the data "
                         f"(σ = {sigma:.4g} {geometry.unit} used as given).")
@@ -702,7 +718,7 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
                         f"({final_radius:.4g}); the search was repeated with the larger radius.")
     model.radius = final_radius
     c_bins = edges
-    if calibrated and mag is not None and not (context["comparison_cov"] is not None and c.has_declared.all()):
+    if calibrated and mag is not None and not c.has_declared.all():
         # Magnitude-dependent σ: quantile bins of the likely counterparts' magnitudes.
         li, ki, d = geometry.candidates(final_radius, max_candidates=max_candidates, workers=workers)
         c = _make_candidates(li, ki, d, density, context, edges)
@@ -710,12 +726,16 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
         m = mag[ki]
         likely = (p > .5) & np.isfinite(m) & ~c.has_declared
         n_bins = int(np.clip(likely.sum()//300, 1, 6)) if magnitude_bins == "auto" else int(magnitude_bins)
+        if n_bins > 1 and likely.sum() < 30*n_bins:
+            warnings.append(f"Too few likely counterparts without declared errors for {n_bins} magnitude bins; "
+                            "one σ is used.")
+            n_bins = 1
         if n_bins > 1:
             inner = np.unique(np.quantile(m[likely], np.linspace(0, 1, n_bins+1)[1:-1]))
             c_bins = np.r_[-np.inf, inner, np.inf]
             context["default_bin"] = int(np.searchsorted(c_bins, np.median(m[likely]), side="right")-1)
             model = CounterpartModel(model.prior, np.full(len(c_bins)-1, float(np.max(model.tau))), c_bins,
-                                     model.scale, model.systematic, final_radius)
+                                     model.scale, model.systematic, final_radius, tau_floor=floor)
     li, ki, d = geometry.candidates(final_radius, max_candidates=max_candidates, workers=workers)
     c = _make_candidates(li, ki, d, density, context, c_bins)
     iterations, loglik = _fit(c, len(density), in_footprint, final_radius, model, calibrate=calibrated, cancel=cancel)

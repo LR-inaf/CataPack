@@ -1021,12 +1021,12 @@ class CataPackApp:
         return alpha
 
     @staticmethod
-    def _probabilistic_options(comparison, alignment=None, *, reference=None, mode="Original sky"):
+    def _probabilistic_options(comparison, alignment=None, *, reference=None, mode="Original sky", transformed=None):
         """Model inputs from the roles: magnitudes, declared positional errors and, after alignment, a starting σ."""
         from .gui_roles import ColumnRoles
         options = {}
         if reference is not None:
-            options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode))
+            options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode, transformed))
         roles = ColumnRoles.from_catalog(comparison)
         if roles.magnitude and roles.magnitude in comparison.table:
             magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
@@ -1040,7 +1040,7 @@ class CataPackApp:
         return options
 
     @staticmethod
-    def _declared_position_errors(reference, comparison, alignment, mode):
+    def _declared_position_errors(reference, comparison, alignment, mode, transformed=None):
         """reference_cov / comparison_cov in the matching plane from the positional-uncertainty roles."""
         from .gui_roles import ColumnRoles
         from .probabilistic import propagate_covariance
@@ -1054,21 +1054,39 @@ class CataPackApp:
         if mode == "Native plane":
             return {"reference_cov": ref_roles.position_errors(reference, ref_roles.unit),
                     "comparison_cov": cmp_roles.position_errors(comparison, ref_roles.unit)}
+        if alignment is None:
+            raise ValueError("Run automatic or manual alignment first.")
         model = alignment.model
         if model.reference_plane is None and model.unit != ref_roles.unit:
             raise ValueError("Positional uncertainties need a TAN or native X/Y reference plane, not raw RA/Dec degrees.")
         result = {"reference_cov": ref_roles.position_errors(reference, model.unit, dec_deg=dec(reference))}
         if cmp_roles.pos_err_form:
-            columns, _, _ = spatial_columns(comparison)
-            xy = comparison.table[list(columns)].to_numpy(float, na_value=np.nan)
+            view = ((transformed.metadata.get("manual_alignment") or {}).get("views", {}).get("right")
+                    if transformed is not None else None)
             if cmp_roles.spatial == "Sky" and comparison.sky is not None:
-                # Model input is RA/Dec in degrees: east/north arcsec → (Δα, Δδ) degrees.
-                cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=xy[:, 1])
-                scale = np.column_stack([1/(3600*np.cos(np.deg2rad(xy[:, 1]))), np.full(len(xy), 1/3600)])
+                # Errors are east/north on the sky: go through sky → model input → reference plane,
+                # where the model input is a TAN view (manual) or the raw RA/Dec columns in their units.
+                ra, dec = comparison.coordinates_deg()
+                cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec)
+                scale = np.column_stack([1/(3600*np.cos(np.deg2rad(dec))), np.full(len(dec), 1/3600)])
                 cov = np.column_stack([cov[:, 0]*scale[:, 0]**2, cov[:, 1]*scale[:, 1]**2, cov[:, 2]*scale[:, 0]*scale[:, 1]])
+                if view and view.get("mode") == "TAN" and view.get("plane"):
+                    from .alignment import TangentPlane
+                    plane = TangentPlane(view["plane"]["ra_deg"], view["plane"]["dec_deg"])
+                    to_input = lambda p: plane.project(p[:, 0], p[:, 1])
+                else:
+                    to_ra = (1*u.deg).to_value(u.Unit(comparison.sky.ra_unit))
+                    to_dec = (1*u.deg).to_value(u.Unit(comparison.sky.dec_unit))
+                    to_input = lambda p: np.column_stack([p[:, 0]*to_ra, p[:, 1]*to_dec])
+                result["comparison_cov"] = propagate_covariance(cov, lambda p: model.apply(to_input(p)),
+                                                                np.column_stack([ra, dec]))
             else:
+                xy = alignment.moving_xy
+                if xy is None:
+                    columns, _, _ = spatial_columns(comparison)
+                    xy = comparison.table[list(columns)].to_numpy(float, na_value=np.nan)
                 cov = cmp_roles.position_errors(comparison, cmp_roles.unit)
-            result["comparison_cov"] = propagate_covariance(cov, model.apply, xy)
+                result["comparison_cov"] = propagate_covariance(cov, model.apply, xy)
         return result
 
     def optimal_matching(self):
@@ -1116,7 +1134,8 @@ class CataPackApp:
             extra={}
             if policy=="probabilistic":
                 extra=dict(alpha=self._false_rate(),probabilistic=self._probabilistic_options(
-                    self.right,self.alignment if mode=="Aligned plane" else None,reference=self.left,mode=mode))
+                    self.right,self.alignment if mode=="Aligned plane" else None,reference=self.left,mode=mode,
+                    transformed=self.transformed))
             if mode=="Original sky":
                 if not self._guard(self.left.sky is not None and self.right.sky is not None,
                     "Original sky requires RA/Dec on both inputs. Align first and use Auto / Aligned plane, or explicitly select an already common Native plane."):return
@@ -1397,7 +1416,8 @@ class CataPackApp:
             if mode == "Auto":
                 mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
             extra = {} if alpha is None else dict(alpha=alpha, probabilistic=self._probabilistic_options(
-                moving, entry.alignment if mode == "Aligned plane" else None, reference=reference, mode=mode))
+                moving, entry.alignment if mode == "Aligned plane" else None, reference=reference, mode=mode,
+                transformed=entry.transformed))
             if mode == "Original sky":
                 if reference.sky is None or moving.sky is None:
                     raise ValueError("needs RA/Dec on both catalogs, or an alignment")
