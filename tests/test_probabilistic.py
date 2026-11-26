@@ -386,3 +386,43 @@ def test_review_regressions_error_units_and_comparison_propagation(tk_root, tmp_
         assert "alignment first" in app.status.get() and not app.busy
     finally:
         app._close()
+
+
+def test_coordinate_grids_are_detected_and_modelled():
+    """Legacy comparison (JWST, float32 RA): true pairs straddling a 55 mas RA step must stay possible."""
+    import pandas as pd
+    import astropy.units as u
+    from catapack import Catalog, SkyColumns, crossmatch
+    from catapack.probabilistic import coordinate_step, sky_rounding
+    rng = np.random.default_rng(17)
+    plane = TangentPlane(186., 12.2)
+    xy = rng.uniform(-60, 60, (6000, 2)); has = rng.random(6000) < .8
+    sky_ref = plane.unproject(xy)
+    sky_cmp = plane.unproject(np.vstack([xy[has]+rng.normal(0, [.008, .004], (has.sum(), 2)),
+                                         rng.uniform(-60, 60, (2000, 2))]))
+    to32 = lambda radec: radec.astype(np.float32).astype(float)  # single-precision storage
+    assert coordinate_step(to32(sky_ref)[:, 0]) == pytest.approx(2**-16)
+    assert coordinate_step(sky_ref[:, 0]) == 0
+    assert np.sqrt(sky_rounding(to32(sky_ref))[0]) == pytest.approx(2**-16*3600*np.cos(np.deg2rad(12.2))/np.sqrt(12), rel=.02)
+    make = lambda radec: Catalog.from_dataframe(pd.DataFrame({"ra": radec[:, 0], "dec": radec[:, 1]}),
+                                                sky=SkyColumns("ra", "dec", "icrs"))
+    left, right = make(to32(sky_ref)), make(to32(sky_cmp))
+    truth = np.full(6000, -1); truth[np.flatnonzero(has)] = np.arange(has.sum())
+    aware = crossmatch(left, right, radius=1*u.arcsec, policy="probabilistic", alpha=.03)
+    naive = crossmatch(left, right, radius=1*u.arcsec, policy="probabilistic", alpha=.03,
+                       probabilistic={"rounding": np.zeros(3)})
+    assert aware.config["probabilistic"]["rounding_sigma"][0] > .015 and aware.model.warnings
+    found = lambda result: int((truth[result.matches.left_index] == result.matches.right_index).sum())
+    assert found(aware) > .9*has.sum() and found(aware) > found(naive)+300
+    false = len(aware.matches)-found(aware)
+    assert false < .05*len(aware.matches)
+
+
+def test_elliptical_scatter_is_fitted_when_the_data_need_it():
+    rng = np.random.default_rng(18)
+    reference = rng.uniform(0, 100, (5000, 2)); has = rng.random(5000) < .7
+    comparison = np.vstack([reference[has]+rng.normal(0, 1, (has.sum(), 2))*[.01, .05], rng.uniform(0, 100, (4000, 2))])
+    result = counterparts_planar(reference, comparison, radius=1.)
+    assert result.model.anisotropic and result.summary()["scatter_axis_ratio"] == pytest.approx(5, rel=.15)
+    isotropic = counterparts_planar(reference, reference+rng.normal(0, .02, reference.shape), radius=1.)
+    assert isotropic.summary()["scatter_axis_ratio"] < 1.15

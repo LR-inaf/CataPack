@@ -103,7 +103,10 @@ two-pass Auto-align and returns the final `AlignmentResult` plus an
 
 - **Pass 1** registers an affine model with an escalating initialization (60, 80,
   120 and 160 sampled stars, more trials, then local triangles) and accepts it only
-  if the pairs found clearly exceed the number expected from chance coincidences.
+  if the pairs found clearly exceed the number expected from chance coincidences,
+  counted within the scale of the separations actually found (five times their
+  typical value), so that a generous initial radius in a dense field is not mistaken
+  for chance.
   `tolerance` is the initial search radius: generous values are fine.
 - **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
   pass-1 pairs with four Latin-square spatial folds and keeps the lowest degree whose

@@ -93,6 +93,18 @@ For a reference source *i* and a comparison candidate *k* at offset **d**:
   that have a counterpart,
   P(k | i) = π LR_ik / [(1 − π) + π Σ_l LR_il].
 
+**Coordinate grids.** Catalogs that store positions with limited precision (for
+example RA and Dec in single precision: 55 mas steps in RA near 180°) make true
+pairs differ by zero or whole grid steps. The grid of each coordinate column is
+detected from the values themselves, and its rounding variance (step²/12 per
+catalog) is a lower bound on the scatter of each axis, so pairs one step apart remain
+plausible instead of being rejected as outliers.
+
+**Elliptical scatter.** With at least 300 likely counterparts the scatter of true
+pairs may also be an ellipse (a fitted shape of unit area and its orientation),
+kept only when the likelihood improves clearly; elongated PSFs, axis-dependent
+errors or coordinate grids produce it.
+
 π, τ (or s and the systematic term) are fitted by EM on the candidates. Student-t
 tails are tried (ν from 30 down to 1.5) only when there are at least 300 likely
 counterparts, and kept only when the likelihood improves clearly; heavy tails are

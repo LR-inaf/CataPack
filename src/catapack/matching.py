@@ -166,9 +166,12 @@ def crossmatch(
             if invalid == "error" and not ok.all():
                 raise MatchError(f"Invalid coordinates in {catalog.source_id}: {int((~ok).sum())} rows.")
             sky.append(np.where(ok[:, None], np.column_stack([np.mod(ra, 360.), dec]), np.nan))
-        from .probabilistic import counterparts_sky
+        from .probabilistic import counterparts_sky, sky_rounding
+        options = dict(probabilistic or {})
+        # Coordinates stored on a grid (e.g. single precision) are detected from the values themselves.
+        options.setdefault("rounding", sky_rounding(sky[0])+sky_rounding(sky[1]))
         model = counterparts_sky(sky[0], sky[1], radius_arcsec=float(radius.to_value(u.arcsec)), cancel=cancel,
-                                 workers=workers, max_candidates=max_candidates, **dict(probabilistic or {}))
+                                 workers=workers, max_candidates=max_candidates, **options)
         config = {"radius_arcsec": float(model.radius), "requested_radius_arcsec": float(radius.to_value(u.arcsec)),
                   "policy": policy, "invalid": invalid, "frame": "icrs", "epoch_propagated": False,
                   "epoch_note": "Positions compared as supplied; no proper motion or epoch correction.",
@@ -294,9 +297,14 @@ def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_column
         coordinates.append(points);valid.append(ok)
     _check_cancel(cancel)
     if policy=="probabilistic":
-        from .probabilistic import counterparts_planar
+        from .probabilistic import coordinate_step,counterparts_planar,rounding_covariance
+        options=dict(probabilistic or {})
+        if left_xy is None and right_xy is None:
+            # Native columns: their grid (if any) is detected directly; registered arrays need the caller's value.
+            options.setdefault("rounding",sum(rounding_covariance(*(coordinate_step(p[:,k]) for k in (0,1)))
+                                              for p in coordinates))
         model=counterparts_planar(coordinates[0],coordinates[1],radius=float(radius),unit=unit,cancel=cancel,
-                                  workers=workers,max_candidates=max_candidates,**dict(probabilistic or {}))
+                                  workers=workers,max_candidates=max_candidates,**options)
         config={"metric":"planar","distance_unit":unit,"radius":float(model.radius),"requested_radius":float(radius),
                 "policy":policy,"invalid":invalid,"epoch_propagated":False,"context":dict(context or {}),
                 "left_columns":list(left_columns),"right_columns":list(right_columns)}

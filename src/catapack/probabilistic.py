@@ -95,6 +95,51 @@ def position_covariance(form, *values, unit_factor=1., ra="cos_dec", dec_deg=Non
     return cov
 
 
+def coordinate_step(values):
+    """Resolution of a coordinate column stored on a grid (e.g. single precision), else 0.
+
+    Returns the grid step when the values take far fewer distinct values than rows and
+    their spacings are (near-)integer multiples of one step, as for float32 RA/Dec
+    (55 mas in RA near 180 degrees) or coordinates written with few decimals.
+    """
+    v = np.asarray(values, float)
+    v = v[np.isfinite(v)]
+    if len(v) < 50:
+        return 0.
+    unique = np.unique(v)
+    if len(unique) > .9*len(v):
+        return 0.  # effectively continuous: rounding is negligible next to the measurement scatter
+    steps = np.diff(unique)
+    steps = steps[steps > 0]
+    smallest = np.quantile(steps, .01)
+    base = float(np.mean(steps[steps <= 1.5*smallest]))  # printing may round the step itself
+    ratio = steps/base
+    return base if np.mean(np.abs(ratio-np.round(ratio)) < .2) > .9 else 0.
+
+
+def rounding_covariance(step_x, step_y, mapping=None, xy=None):
+    """Covariance (xx, yy, xy) of rounding to a grid of steps (step_x, step_y): step²/12 per axis.
+
+    mapping/xy optionally carry it through a smooth transform (Jacobian at the centroid of xy).
+    """
+    cov = np.array([[step_x**2/12, 0., 0.]])
+    if mapping is not None and xy is not None and (step_x or step_y):
+        finite = np.asarray(xy, float)[np.isfinite(xy).all(axis=1)]
+        centre = np.median(finite, axis=0)[None, :]
+        cov = propagate_covariance(np.array([[step_x**2/12, step_y**2/12, 0.]]), mapping, centre,
+                                   step=1e-4*max(float(np.max(np.ptp(finite, axis=0))), 1e-12))
+        return cov[0]
+    return np.array([step_x**2/12, step_y**2/12, 0.])
+
+
+def sky_rounding(radec):
+    """Rounding covariance (arcsec², east/north) of an RA/Dec degree array stored on a grid."""
+    radec = np.asarray(radec, float)
+    dec = np.nanmedian(radec[:, 1])
+    return rounding_covariance(coordinate_step(radec[:, 0])*np.cos(np.deg2rad(dec))*3600,
+                               coordinate_step(radec[:, 1])*3600)
+
+
 def propagate_covariance(cov, mapping, xy, *, step=None):
     """Covariances through a smooth plane mapping: J Σ Jᵀ with a numerical Jacobian at xy.
 
@@ -340,10 +385,16 @@ class CounterpartModel:
     radius: float = np.nan
     nu: float = np.inf         # Student-t degrees of freedom (∞: Gaussian)
     tau_floor: float = 0.      # lower bound of τ (coordinate resolution; avoids a collapse on copies)
+    rounding: np.ndarray = field(default_factory=lambda: np.zeros(3))  # fixed (xx, yy, xy) from coordinate grids
+    # Shape of the empirical scatter: a 2×2 matrix (xx, yy, xy) with unit determinant, so that
+    # τ²·shape is an ellipse of the same area as the circle τ²I. Fitted only when anisotropic=True.
+    shape: np.ndarray = field(default_factory=lambda: np.array([1., 1., 0.]))
+    anisotropic: bool = False
 
     def copy(self, **changes):
         values = dict(prior=self.prior, tau=self.tau.copy(), bin_edges=self.bin_edges, scale=self.scale,
-                      systematic=self.systematic, radius=self.radius, nu=self.nu, tau_floor=self.tau_floor)
+                      systematic=self.systematic, radius=self.radius, nu=self.nu, tau_floor=self.tau_floor,
+                      rounding=self.rounding, shape=self.shape.copy(), anisotropic=self.anisotropic)
         values.update(changes)
         return CounterpartModel(**values)
 
@@ -361,12 +412,20 @@ class CounterpartModel:
         return float(np.sqrt(self.nu*((1-fraction)**(-2/self.nu)-1)))
 
     def covariance(self, c):
-        tau2 = np.where(c.has_declared, self.systematic**2, self.tau[c.bin]**2)
-        if c.declared is None:
-            return np.column_stack([tau2, tau2, np.zeros_like(tau2)])
-        declared = np.where(c.has_declared[:, None], np.nan_to_num(c.declared), 0.)
-        s2 = self.scale**2
-        return np.column_stack([s2*declared[:, 0]+tau2, s2*declared[:, 1]+tau2, s2*declared[:, 2]])
+        q, s = self.rounding, self.shape
+        empirical = self.tau[c.bin]**2
+        # Rows with declared errors use an isotropic systematic term; the others the (shaped) empirical scatter.
+        xx = np.where(c.has_declared, self.systematic**2, empirical*s[0])
+        yy = np.where(c.has_declared, self.systematic**2, empirical*s[1])
+        xy = np.where(c.has_declared, 0., empirical*s[2])
+        if c.declared is not None:
+            declared = np.where(c.has_declared[:, None], np.nan_to_num(c.declared), 0.)
+            s2 = self.scale**2
+            xx, yy, xy = s2*declared[:, 0]+xx, s2*declared[:, 1]+yy, s2*declared[:, 2]+xy
+        # Coordinate rounding bounds the scatter of each axis from below. It is not added: the
+        # rounding of two catalogs on one grid is not independent of offsets much smaller than
+        # the step (they then differ by 0 or one step), and the fitted scatter already contains it.
+        return np.column_stack([np.maximum(xx, q[0]), np.maximum(yy, q[1]), xy])
 
     def log_f(self, c, radius):
         """Log density of the truncated same-object offset distribution."""
@@ -415,16 +474,29 @@ def _fit(c, n_reference, in_footprint, radius, model, *, calibrate=True, max_ite
         model.prior = float(np.clip(probability[weight_ok].sum()/n_footprint, 1e-4, 1-1e-4))
         if calibrate:
             plain = ~c.has_declared
-            d2 = np.sum(c.d**2, axis=1)
             # Student-t as a scale mixture of Gaussians: E-step weights (ν+2)/(ν+m).
             latent = 1. if np.isinf(model.nu) else (model.nu+2)/(model.nu+mahalanobis)
+            weight = probability*latent
+            moments = np.column_stack([c.d[:, 0]**2, c.d[:, 1]**2, c.d[:, 0]*c.d[:, 1]])
+            if model.anisotropic and probability[plain].sum() > 30:
+                # Shape: pooled second moments minus the known rounding, scaled to unit determinant.
+                pooled = (weight[plain, None]*moments[plain]).sum(axis=0)/probability[plain].sum()
+                matrix = np.array([[pooled[0], pooled[2]], [pooled[2], pooled[1]]])
+                values, vectors = np.linalg.eigh(matrix)
+                values = np.maximum(values, max(model.tau_floor**2, 1e-6*max(values.max(), TINY)))
+                matrix = (vectors*values)@vectors.T/np.sqrt(np.prod(values))
+                model.shape = np.array([matrix[0, 0], matrix[1, 1], matrix[0, 1]])
+            s = model.shape
+            inverse = np.array([s[1], s[0], -s[2]])/max(s[0]*s[1]-s[2]**2, TINY)  # det(shape) = 1
+            # E[dᵀ S⁻¹ d]/2 = τ² for each bin (rounding is a floor in covariance(), not subtracted here).
+            quadratic = moments@np.array([inverse[0], inverse[1], 2*inverse[2]])
             for b in range(len(model.tau)):
                 sel = plain & (c.bin == b)
                 w = probability[sel].sum()
                 if w > 5:
-                    raw = float((probability*latent*d2)[sel].sum()/(2*w))
+                    raw = float((weight*quadratic)[sel].sum()/(2*w))
                     if np.isinf(model.nu):
-                        raw /= _truncation_factor(radius**2/(2*model.tau[b]**2))
+                        raw /= _truncation_factor(radius**2/(2*max(model.tau[b]**2, TINY)))
                     model.tau[b] = max(np.sqrt(raw), model.tau_floor)
             if c.has_declared.any():
                 sel = c.has_declared
@@ -546,10 +618,17 @@ class ProbabilisticMatch:
                 "null_accepted": float(np.mean(counts))*rescale, "model_expected_false": expected,
                 "accepted": int(mask.sum()), "threshold": threshold}
 
+    def _shape_matrix(self):
+        s = self.model.shape
+        return np.array([[s[0], s[2]], [s[2], s[1]]])
+
     def summary(self):
         tau = [float(v) for v in self.model.tau]
         return {"unit": self.unit, "radius": self.radius, "prior": self.model.prior, "sigma": self.sigma,
                 "tail_nu": None if np.isinf(self.model.nu) else self.model.nu,
+                "rounding_sigma": [float(np.sqrt(v)) for v in self.model.rounding[:2]],
+                "scatter_axis_ratio": float(np.sqrt(np.max(np.linalg.eigvalsh(self._shape_matrix()))/
+                                                    np.min(np.linalg.eigvalsh(self._shape_matrix())))),
                 "tau_by_magnitude": tau, "magnitude_edges": [float(v) for v in self.model.bin_edges[1:-1]],
                 "error_scale": self.model.scale, "error_systematic": self.model.systematic,
                 "expected_counterparts": self.expected_counterparts,
@@ -647,7 +726,7 @@ def _make_candidates(li, ki, d, density, context, edges):
 
 def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, comparison_cov=None,
                      comparison_mag=None, magnitude_bins="auto", tails="auto", k=30, max_candidates=5_000_000,
-                     workers=1, cancel=None, min_counterparts=30):
+                     workers=1, cancel=None, min_counterparts=30, rounding=None):
     """Fit the counterpart model on a geometry and return a ProbabilisticMatch.
 
     radius: initial search radius (plane unit), generous; the final search radius
@@ -662,6 +741,10 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
     tails: "auto" fits Student-t tails (ν from a grid, by likelihood) when there are
     at least 300 likely counterparts and the gain is clear; "gaussian" never does.
     The search radius then grows to contain 99% of the fitted tail (6–15 core scales).
+    rounding: optional fixed covariance (xx, yy, xy) of coordinate rounding, summed over both
+    catalogs in the plane unit (see coordinate_step, sky_rounding). Coordinates stored on a grid,
+    e.g. single-precision RA, make true pairs differ by whole grid steps; without it such pairs
+    look like outliers.
     """
     if not np.isfinite(radius) or radius <= 0:
         raise MatchError("The initial search radius must be positive.")
@@ -680,6 +763,12 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
                "comparison_cov": None if comparison_cov is None else np.asarray(comparison_cov, float),
                "comparison_mag": mag, "max_candidates": max_candidates, "workers": workers, "n_comparison": n_cmp}
     warnings = []
+    rounding = np.zeros(3) if rounding is None else np.asarray(rounding, float).reshape(3)
+    if not np.isfinite(rounding).all() or rounding[0] < 0 or rounding[1] < 0:
+        raise MatchError("rounding must be a finite covariance (xx, yy, xy).")
+    if rounding[:2].max() > 0:
+        warnings.append(f"Coordinates are stored on a grid (steps up to {np.sqrt(6*rounding[:2].max()):.3g} "
+                        f"{geometry.unit} between the two catalogs): pairs one step apart are kept plausible.")
     li, ki, d = geometry.candidates(radius, max_candidates=max_candidates, workers=workers)
     if sigma is None or not np.isfinite(sigma) or sigma <= 0:
         nearest = pd.Series(np.hypot(*d.T)).groupby(li).min().to_numpy() if len(li) else np.array([radius/4])
@@ -697,21 +786,21 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
                         "(copies or quantized coordinates); σ is not allowed below "
                         f"{floor:.3g} {geometry.unit}.")
     sigma = max(float(sigma), floor)
-    model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor)
+    model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor, rounding=rounding)
     c = _make_candidates(li, ki, d, density, context, edges)
     iterations, loglik = _fit(c, len(density), in_footprint, radius, model, calibrate=True, cancel=cancel)
     expected = float(_posterior(model, c, radius, len(density))[0][in_footprint[c.li]].sum())
     calibrated = expected >= min_counterparts
     if not calibrated:
-        model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor)
+        model = CounterpartModel(.5, np.array([float(sigma)]), edges, 1., float(sigma)*.1, radius, tau_floor=floor, rounding=rounding)
         iterations, loglik = _fit(c, len(density), in_footprint, radius, model, calibrate=False, cancel=cancel)
         warnings.append(f"Only about {expected:.0f} likely counterparts: σ was not calibrated from the data "
                         f"(σ = {sigma:.4g} {geometry.unit} used as given).")
-    # Final search radius: 6 σ of the widest core.
-    core = float(np.max(model.tau)) if not c.has_declared.any() else float(np.quantile(
+    # Final search radius: 6 σ of the widest core (rounding included).
+    core = float(np.sqrt(max(np.max(model.tau)**2, rounding[:2].max()))) if not c.has_declared.any() else float(np.quantile(
         np.sqrt(np.sqrt(np.maximum(np.prod(model.covariance(c)[:, :2], axis=1)-model.covariance(c)[:, 2]**2, 0))), .99))
     if c.has_declared.any() and (~c.has_declared).any():
-        core = max(core, float(np.max(model.tau)))
+        core = max(core, float(np.sqrt(max(np.max(model.tau)**2, rounding[:2].max()))))
     final_radius = SEARCH_SIGMAS*core
     if final_radius > radius*1.001:
         warnings.append(f"The initial search radius {radius:.4g} {geometry.unit} is below 6σ "
@@ -735,11 +824,17 @@ def fit_counterparts(geometry, *, radius, sigma=None, reference_cov=None, compar
             c_bins = np.r_[-np.inf, inner, np.inf]
             context["default_bin"] = int(np.searchsorted(c_bins, np.median(m[likely]), side="right")-1)
             model = CounterpartModel(model.prior, np.full(len(c_bins)-1, float(np.max(model.tau))), c_bins,
-                                     model.scale, model.systematic, final_radius, tau_floor=floor)
+                                     model.scale, model.systematic, final_radius, tau_floor=floor, rounding=rounding)
     li, ki, d = geometry.candidates(final_radius, max_candidates=max_candidates, workers=workers)
     c = _make_candidates(li, ki, d, density, context, c_bins)
     iterations, loglik = _fit(c, len(density), in_footprint, final_radius, model, calibrate=calibrated, cancel=cancel)
     expected = float(_posterior(model, c, final_radius, len(density))[0][in_footprint[c.li]].sum())
+    if calibrated and expected >= MIN_TAIL_FIT and (~c.has_declared).sum() >= MIN_TAIL_FIT:
+        # Elliptical scatter (e.g. elongated PSFs, axis-dependent rounding): kept only for a clear gain.
+        trial = model.copy(anisotropic=True)
+        _, trial_loglik = _fit(c, len(density), in_footprint, final_radius, trial, calibrate=True, cancel=cancel)
+        if trial_loglik > loglik+2:
+            model, loglik = trial, trial_loglik
     if calibrated and tails == "auto" and expected >= MIN_TAIL_FIT:
         # Heavier tails than Gaussian (blends, proper motions, centroid outliers): choose ν by likelihood,
         # with the same candidates; keep the Gaussian unless the gain is clear (Δ log L > 2).

@@ -13,7 +13,12 @@ likelihood, only with ≥ 300 likely counterparts and a gain Δ log L > 2; the s
 radius is 6 core scales, extended to the 99% radius of a fitted heavy tail (≤ 15 core
 scales); `sigma_used` is the core scale (σ for a Gaussian). Positional-uncertainty
 roles (all forms above) are available in Column roles; native comparison errors are
-propagated through the alignment's Jacobian. Not yet implemented: the transform's own
+propagated through the alignment's Jacobian. Two extensions came from comparing with the
+legacy CataPack on real catalogs: coordinate grids (e.g. float32 RA, 55 mas steps) are
+detected and their rounding variance bounds the scatter per axis from below (not added: two
+roundings on one grid are not independent of offsets smaller than the step); and the
+empirical scatter may be elliptical (unit-determinant shape, ≥ 300 likely pairs, kept for
+Δ log L > 2). Not yet implemented: the transform's own
 prediction variance and the inflation outside its valid domain, the
 magnitude-dependent chance term q(m)/n(m), the companion excess, the global
 assignment option and the disk path.

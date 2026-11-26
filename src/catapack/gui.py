@@ -1027,6 +1027,8 @@ class CataPackApp:
         options = {}
         if reference is not None:
             options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode, transformed))
+            if mode == "Aligned plane" and alignment is not None:
+                options["rounding"] = CataPackApp._aligned_rounding(reference, alignment)
         roles = ColumnRoles.from_catalog(comparison)
         if roles.magnitude and roles.magnitude in comparison.table:
             magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
@@ -1038,6 +1040,28 @@ class CataPackApp:
             if np.isfinite(sigma).all() and sigma.max() > 0:
                 options["sigma"] = float(sigma.max())
         return options
+
+    @staticmethod
+    def _aligned_rounding(reference, alignment):
+        """Rounding covariance of coordinates stored on a grid (e.g. float32), in the aligned plane.
+
+        Original-sky and native-plane matching detect it themselves; registered arrays cannot,
+        so the reference grid (TAN arcsec or native units) and the comparison grid carried
+        through the alignment model are added here."""
+        from .gui_roles import ColumnRoles
+        from .probabilistic import coordinate_step, rounding_covariance, sky_rounding
+        model = alignment.model
+        if model.reference_plane is not None and reference.sky is not None:
+            total = sky_rounding(np.column_stack(reference.coordinates_deg()))
+        else:
+            roles = ColumnRoles.from_catalog(reference)
+            columns = [c for c in (roles.x, roles.y) if c and c in reference.table]
+            total = (rounding_covariance(*(coordinate_step(reference.table[c].to_numpy(float, na_value=np.nan)) for c in columns))
+                     if len(columns) == 2 else np.zeros(3))
+        if alignment.moving_xy is not None:
+            xy = alignment.moving_xy
+            total = total+rounding_covariance(coordinate_step(xy[:, 0]), coordinate_step(xy[:, 1]), model.apply, xy)
+        return total
 
     @staticmethod
     def _declared_position_errors(reference, comparison, alignment, mode, transformed=None):
