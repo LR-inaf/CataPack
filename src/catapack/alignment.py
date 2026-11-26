@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, Delaunay, QhullError, cKDTree
 from threadpoolctl import threadpool_limits
 
 from .catalog import Catalog
@@ -23,6 +23,9 @@ from .errors import CataPackError, CancelledError
 class AlignmentError(CataPackError, ValueError):
     """Invalid geometry, insufficient consensus or unsupported alignment setting."""
     pass
+
+
+MAX_DEGREE = 9  # total-degree polynomial plate models; WCS SIP stays limited separately
 
 
 def _points(points):
@@ -55,6 +58,7 @@ class PlateTransform:
     coefficients: np.ndarray
     unit: str = "pixel"
     reference_plane: TangentPlane | None = None
+    domain: dict | None = None
 
     def apply(self, points):
         """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array."""
@@ -67,12 +71,47 @@ class PlateTransform:
             raise AlignmentError("A TAN reference plane and arcsec output units are required.")
         return self.reference_plane.unproject(self.apply(points))
 
+    def outside_domain(self, points):
+        """Boolean mask of moving positions outside the region covered by the fitted pairs.
+
+        The valid domain is the convex hull (or, for streamed fits, the bounding
+        box) of the pairs used in the final fit. A polynomial is constrained only
+        there: outside it, and increasingly with degree, predictions are
+        extrapolations. Models without a recorded domain flag nothing.
+        """
+        xy = np.asarray(points, float)
+        if xy.ndim != 2 or xy.shape[1] != 2:
+            raise AlignmentError("Points must be an N-by-2 array.")
+        outside = np.zeros(len(xy), dtype=bool)
+        finite = np.isfinite(xy).all(axis=1)
+        if self.domain is None or not finite.any():
+            return outside
+        hull = self.domain.get("hull")
+        if hull:
+            try:
+                outside[finite] = Delaunay(np.asarray(hull, float)).find_simplex(xy[finite]) < 0
+                return outside
+            except QhullError:
+                pass
+        x0, x1, y0, y1 = self.domain["bounds"]
+        inside = (xy[finite, 0] >= x0) & (xy[finite, 0] <= x1) & (xy[finite, 1] >= y0) & (xy[finite, 1] <= y1)
+        outside[finite] = ~inside
+        return outside
+
     def to_dict(self):
-        """Serialize normalization, total-degree basis, coefficients, units and optional TAN center as JSON-compatible data."""
-        return {"schema_version": 1, "degree": self.degree, "center": self.center.tolist(),
+        """Serialize normalization, total-degree basis, coefficients, units, optional TAN center and valid domain.
+
+        The schema stays version 1: older readers ignore ``valid_domain`` and reject
+        only degrees above their own limit, with an explicit error.
+        """
+        data = {"schema_version": 1, "degree": self.degree, "center": self.center.tolist(),
                 "scale": self.scale.tolist(), "coefficients": self.coefficients.tolist(), "unit": self.unit,
                 "reference_plane": {"ra_deg": self.reference_plane.ra_deg, "dec_deg": self.reference_plane.dec_deg} if self.reference_plane else None,
                 "basis": "total-degree monomials: 1,x,y,x^2,xy,y^2,..."}
+        if self.domain is not None:
+            data["valid_domain"] = {"bounds": [float(v) for v in self.domain["bounds"]],
+                                    "hull": [[float(x), float(y)] for x, y in self.domain["hull"]] if self.domain.get("hull") else None}
+        return data
 
     def save(self, path, *, overwrite=False):
         """Write model JSON to path; existing files are protected unless overwrite=True."""
@@ -87,11 +126,19 @@ class PlateTransform:
         if raw.get("schema_version") != 1:
             raise AlignmentError("Unsupported transform schema version.")
         degree = raw["degree"]
-        if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= 5:
-            raise AlignmentError("Invalid polynomial degree.")
+        if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= MAX_DEGREE:
+            raise AlignmentError(f"Invalid polynomial degree (supported: 1–{MAX_DEGREE}).")
+        domain = raw.get("valid_domain")
+        if domain is not None:
+            bounds = np.asarray(domain.get("bounds"), float)
+            hull = domain.get("hull")
+            if (bounds.shape != (4,) or not np.isfinite(bounds).all() or
+                    (hull is not None and (np.asarray(hull, float).ndim != 2 or np.asarray(hull, float).shape[1:] != (2,)))):
+                raise AlignmentError("Malformed valid domain.")
+            domain = {"bounds": bounds.tolist(), "hull": hull}
         model = cls(degree, np.array(raw["center"], float), np.array(raw["scale"], float),
                     np.array(raw["coefficients"], float), raw["unit"],
-                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None)
+                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None, domain)
         if (model.center.shape != (2,) or model.scale.shape != (2,) or
             model.coefficients.shape != (len(_powers(degree)), 2) or
             not np.isfinite(np.r_[model.center, model.scale, model.coefficients.ravel()]).all() or
@@ -119,19 +166,35 @@ class FitResult:
                 "rms_y": float(np.sqrt(np.mean(residuals[:, 1]**2)))}
 
 
-def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True):
-    """Fit known pairs with normalized independent polynomial terms.
+def domain_of(points):
+    """Valid-domain record (bounding box and convex hull) of fitted moving positions."""
+    xy = np.asarray(points, float)
+    bounds = [float(xy[:, 0].min()), float(xy[:, 0].max()), float(xy[:, 1].min()), float(xy[:, 1].max())]
+    try:
+        hull = xy[ConvexHull(xy).vertices].tolist()
+    except (QhullError, ValueError):
+        hull = None
+    return {"bounds": bounds, "hull": hull}
+
+
+def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True,
+                  record_domain=True):
+    """Fit known pairs with normalized independent polynomial terms (degree 1–9).
 
     errors is a positive N-vector of isotropic reference-plane uncertainties.
     Clipping is symmetric in radial residual around its median; rejection is
     irreversible. At least one residual degree of freedom is required except
-    for the exactly determined affine three-point initialization.
+    for the exactly determined affine three-point initialization. The model
+    records the convex hull of the retained pairs as its valid domain
+    (record_domain=False skips it for throw-away hypotheses). High degrees fit
+    any smooth residual field, including real signals such as differential
+    proper motions between epochs; validate them on held-out stars.
     """
     moving, reference = _points(moving), _points(reference)
     if moving.shape != reference.shape:
         raise AlignmentError("Known pair arrays must have equal shape.")
-    if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= 5:
-        raise AlignmentError("degree must be an integer from 1 to 5.")
+    if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= MAX_DEGREE:
+        raise AlignmentError(f"degree must be an integer from 1 to {MAX_DEGREE}.")
     if isinstance(max_iter, bool) or not isinstance(max_iter, int) or max_iter < 1 or not np.isfinite(sigma) or sigma <= 0:
         raise AlignmentError("Positive sigma and iteration count are required.")
     nterms = len(_powers(degree))
@@ -167,6 +230,8 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
         if new.sum() < nterms:
             raise AlignmentError("Clipping leaves insufficient independent pairs.")
         mask = new
+    if record_domain:
+        model.domain = domain_of(moving[mask])
     return FitResult(model, mask, residuals, int(rank), float(singular[0]/singular[-1]))
 
 
@@ -242,7 +307,7 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
             raise CancelledError("RANSAC cancelled.")
         sample = rng.choice(len(moving), 3, replace=False)
         try:
-            model = fit_transform(moving[sample], reference[sample], clip=False, unit=unit).model
+            model = fit_transform(moving[sample], reference[sample], clip=False, unit=unit, record_domain=False).model
         except AlignmentError:
             continue
         distances = np.linalg.norm(model.apply(moving)-reference, axis=1)
@@ -258,7 +323,7 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
                 limit = min(limit, max(trial+1, int(np.ceil(np.log(.001)/np.log1p(-probability)))))
     if best is None or best.sum() < min_matches:
         raise AlignmentError("RANSAC found insufficient affine consensus.")
-    model = fit_transform(moving[best], reference[best], clip=False, unit=unit).model
+    model = fit_transform(moving[best], reference[best], clip=False, unit=unit, record_domain=False).model
     return model, best, used
 
 
@@ -417,7 +482,7 @@ def _initialize_triangles(moving, reference, *, tolerance, max_stars, max_trials
         checkpoint()
         b = neighbor[a, k]
         try:
-            initial = fit_transform(moving[ms[mt[a]]], reference[rs[rt[b]]], max_iter=1, unit=unit).model
+            initial = fit_transform(moving[ms[mt[a]]], reference[rs[rt[b]]], max_iter=1, unit=unit, record_domain=False).model
         except AlignmentError:
             continue
         trials += 1

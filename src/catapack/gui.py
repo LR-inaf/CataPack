@@ -1054,11 +1054,9 @@ class CataPackApp:
         result, catalog = registered.alignment, registered.catalog
         reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
         if result.model.degree > 1:
-            from scipy.spatial import Delaunay
-            points = moving.table[list(columns)].to_numpy(float)
-            normalized = (points-result.model.center)/result.model.scale
-            hull = Delaunay(normalized[result.pairs.moving_index.to_numpy()])
-            catalog.metadata["alignment_extrapolated_rows"] = int((hull.find_simplex(normalized) < 0).sum())
+            # Rows outside the fitted pairs' hull: polynomial terms are extrapolated there.
+            points = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
+            catalog.metadata["alignment_extrapolated_rows"] = int(result.model.outside_domain(points).sum())
         catalog.metadata["alignment_initialization"] = result.initialization
         return result, catalog, reference_xy
 

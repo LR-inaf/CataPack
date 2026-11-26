@@ -1263,7 +1263,7 @@ astrometric validation. <code class="docutils literal notranslate"><span class="
 <h2>PlateTransform<a class="headerlink" href="#platetransform" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.PlateTransform">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
 <dd><p>Normalized total-degree polynomial mapping from moving to reference XY.</p>
 <p><code class="docutils literal notranslate"><span class="pre">center</span></code> and <code class="docutils literal notranslate"><span class="pre">scale</span></code> normalize input axes; <code class="docutils literal notranslate"><span class="pre">coefficients</span></code> has one row
 per polynomial term and two output columns. Units label the reference plane,
@@ -1278,6 +1278,7 @@ Save/load JSON to preserve normalization, coefficients and projection.</p>
 <li><p><strong>coefficients</strong> (<em>ndarray</em>)</p></li>
 <li><p><strong>unit</strong> (<em>str</em>)</p></li>
 <li><p><strong>reference_plane</strong> (<a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><em>TangentPlane</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>domain</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -1311,6 +1312,11 @@ Save/load JSON to preserve normalization, coefficients and projection.</p>
 <span class="sig-name descname"><span class="pre">reference_plane</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><span class="pre">TangentPlane</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.PlateTransform.reference_plane" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.PlateTransform.domain">
+<span class="sig-name descname"><span class="pre">domain</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.PlateTransform.domain" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.PlateTransform.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.apply" title="Link to this definition">¶</a></dt>
@@ -1324,9 +1330,21 @@ Save/load JSON to preserve normalization, coefficients and projection.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="catapack.PlateTransform.outside_domain">
+<span class="sig-name descname"><span class="pre">outside_domain</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.outside_domain" title="Link to this definition">¶</a></dt>
+<dd><p>Boolean mask of moving positions outside the region covered by the fitted pairs.</p>
+<p>The valid domain is the convex hull (or, for streamed fits, the bounding
+box) of the pairs used in the final fit. A polynomial is constrained only
+there: outside it, and increasingly with degree, predictions are
+extrapolations. Models without a recorded domain flag nothing.</p>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="catapack.PlateTransform.to_dict">
 <span class="sig-name descname"><span class="pre">to_dict</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.to_dict" title="Link to this definition">¶</a></dt>
-<dd><p>Serialize normalization, total-degree basis, coefficients, units and optional TAN center as JSON-compatible data.</p>
+<dd><p>Serialize normalization, total-degree basis, coefficients, units, optional TAN center and valid domain.</p>
+<p>The schema stays version 1: older readers ignore <code class="docutils literal notranslate"><span class="pre">valid_domain</span></code> and reject
+only degrees above their own limit, with an explicit error.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -1408,12 +1426,16 @@ correspondence iteration does not independently validate the astrometry.</p>
 <h2>fit_transform<a class="headerlink" href="#fit-transform" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.fit_transform">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">fit_transform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clip</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.fit_transform" title="Link to this definition">¶</a></dt>
-<dd><p>Fit known pairs with normalized independent polynomial terms.</p>
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">fit_transform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sigma</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clip</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">record_domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.fit_transform" title="Link to this definition">¶</a></dt>
+<dd><p>Fit known pairs with normalized independent polynomial terms (degree 1–9).</p>
 <p>errors is a positive N-vector of isotropic reference-plane uncertainties.
 Clipping is symmetric in radial residual around its median; rejection is
 irreversible. At least one residual degree of freedom is required except
-for the exactly determined affine three-point initialization.</p>
+for the exactly determined affine three-point initialization. The model
+records the convex hull of the retained pairs as its valid domain
+(record_domain=False skips it for throw-away hypotheses). High degrees fit
+any smooth residual field, including real signals such as differential
+proper motions between epochs; validate them on held-out stars.</p>
 </dd></dl>
 
 </section>
@@ -2100,8 +2122,10 @@ dataset writer when collecting the complete output would exceed available RAM.</
 <li><a class="reference internal" href="#catapack.PlateTransform.coefficients"><code class="docutils literal notranslate"><span class="pre">PlateTransform.coefficients</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.unit"><code class="docutils literal notranslate"><span class="pre">PlateTransform.unit</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.reference_plane"><code class="docutils literal notranslate"><span class="pre">PlateTransform.reference_plane</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.domain</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply_sky"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply_sky()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.outside_domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.outside_domain()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.to_dict"><code class="docutils literal notranslate"><span class="pre">PlateTransform.to_dict()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.save"><code class="docutils literal notranslate"><span class="pre">PlateTransform.save()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.load"><code class="docutils literal notranslate"><span class="pre">PlateTransform.load()</span></code></a></li>

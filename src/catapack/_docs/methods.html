@@ -284,9 +284,22 @@ both selected inputs already have consistent declared sky positions. Manual
 controls are explicit user confirmations, not discovered hypotheses.</p>
 <p><strong>Model:</strong> degree 1 is affine (translation plus a general 2×2 linear mapping).
 The total-degree polynomial basis begins <code class="docutils literal notranslate"><span class="pre">1,</span> <span class="pre">x,</span> <span class="pre">y,</span> <span class="pre">x²,</span> <span class="pre">xy,</span> <span class="pre">y²,</span> <span class="pre">...</span></code> after input
-centering/scaling. A degree d model has <code class="docutils literal notranslate"><span class="pre">(d+1)(d+2)/2</span></code> terms per output axis.
-Higher degrees need more well-distributed pairs and can extrapolate badly. Rank
-deficiency or near-collinearity can make a fit invalid despite numerous pairs.</p>
+centering/scaling, up to degree 9. A degree d model has <code class="docutils literal notranslate"><span class="pre">(d+1)(d+2)/2</span></code> terms per
+output axis (55 at degree 9); plan on about ten well-distributed pairs per term.
+Rank deficiency or near-collinearity can make a fit invalid despite numerous pairs.</p>
+<p>High degrees are useful to describe or inspect the distortion of an imperfectly
+calibrated instrument, but they have two limits. A polynomial is constrained only
+where the fitted pairs lie: each model records the convex hull of those pairs as
+its <em>valid domain</em> (the bounding box for streamed disk registrations), and sources
+outside it are reported as extrapolated — with a reference covering part of the
+comparison field this can be most of the catalog, and high-order terms grow very
+fast there. And a flexible polynomial fits any smooth residual field, including
+real signals such as a spatially varying mean proper motion between epochs; with no
+epoch propagation those are absorbed into the &quot;distortion&quot;. Check residuals on stars
+not used in the fit before trusting a high degree. Note that a single global
+polynomial cannot represent the gap between the chips of a two-chip detector.</p>
+<p>The WCS export keeps its own TAN-SIP order, limited to 2–5 by the FITS SIP
+convention and fitted separately; it does not inherit the alignment degree.</p>
 <p><strong>Rejection:</strong> radial residual is <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sqrt(Δx²</span> <span class="pre">+</span> <span class="pre">Δy²)</span></code>. Iterative clipping uses a
 threshold based on <code class="docutils literal notranslate"><span class="pre">median(r)</span> <span class="pre">+</span> <span class="pre">sigma</span> <span class="pre">×</span> <span class="pre">robust_scale</span></code>, where robust_scale uses
 <code class="docutils literal notranslate"><span class="pre">1.4826</span> <span class="pre">×</span> <span class="pre">median(abs(r</span> <span class="pre">−</span> <span class="pre">median(r)))</span></code> with a numerical floor. RANSAC repeatedly

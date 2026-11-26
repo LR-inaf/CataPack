@@ -207,11 +207,10 @@ usage: catapack align [-h] [--moving-id MOVING_ID] [--moving-profile {hugs}]
                       [--reference-profile {hugs}] [--reference-x REFERENCE_X]
                       [--reference-y REFERENCE_Y]
                       [--reference-priority REFERENCE_PRIORITY]
-                      [--reference-sky] --tolerance TOLERANCE
-                      [--degree DEGREE] [--max-stars MAX_STARS]
-                      [--max-trials MAX_TRIALS] --output OUTPUT
-                      [--model MODEL] [--pairs PAIRS] [--overwrite]
-                      [--strategy {triangles,local,auto,icp}]
+                      [--reference-sky] --tolerance TOLERANCE [--degree 1-9]
+                      [--max-stars MAX_STARS] [--max-trials MAX_TRIALS]
+                      --output OUTPUT [--model MODEL] [--pairs PAIRS]
+                      [--overwrite] [--strategy {triangles,local,auto,icp}]
                       [--rejection {clip,ransac}] [--workers WORKERS] [--disk]
                       [--working-memory-mb WORKING_MEMORY_MB]
                       [--initial-model INITIAL_MODEL]
@@ -239,7 +238,7 @@ options:
                         in arcsec
   --tolerance TOLERANCE
                         Reference-plane units (arcsec with --reference-sky)
-  --degree DEGREE
+  --degree 1-9          Polynomial degree of the plate model (1 = affine)
   --max-stars MAX_STARS
   --max-trials MAX_TRIALS
   --output OUTPUT
@@ -288,6 +287,8 @@ options:
   --tolerance TOLERANCE
                         Arcsec discovery tolerance
   --sip-degree {2,3,4,5}
+                        TAN-SIP distortion order (independent of the alignment
+                        degree, which may reach 9)
   --validation-threshold VALIDATION_THRESHOLD
                         Holdout p95 limit in arcsec
   --strategy {triangles,local,auto}

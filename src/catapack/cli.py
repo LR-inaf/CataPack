@@ -83,7 +83,8 @@ def build_parser():
         alignment.add_argument(f"--{side}-priority", help="Optional brightness/priority column; lower first")
     alignment.add_argument("--reference-sky", action="store_true", help="Interpret reference X/Y as ICRS degrees, project TAN in arcsec")
     alignment.add_argument("--tolerance", type=float, required=True, help="Reference-plane units (arcsec with --reference-sky)")
-    alignment.add_argument("--degree", type=int, default=1)
+    alignment.add_argument("--degree", type=int, default=1, choices=range(1, 10), metavar="1-9",
+                           help="Polynomial degree of the plate model (1 = affine)")
     alignment.add_argument("--max-stars", type=int, default=80)
     alignment.add_argument("--max-trials", type=int, default=3000)
     alignment.add_argument("--output", required=True)
@@ -105,7 +106,8 @@ def build_parser():
     wcs.add_argument("--reference-ra", default="ra"); wcs.add_argument("--reference-dec", default="dec")
     wcs.add_argument("--pixel-origin", type=int, choices=[0, 1], required=True)
     wcs.add_argument("--tolerance", type=float, required=True, help="Arcsec discovery tolerance")
-    wcs.add_argument("--sip-degree", type=int, choices=[2, 3, 4, 5])
+    wcs.add_argument("--sip-degree", type=int, choices=[2, 3, 4, 5],
+                     help="TAN-SIP distortion order (independent of the alignment degree, which may reach 9)")
     wcs.add_argument("--validation-threshold", type=float, help="Holdout p95 limit in arcsec")
     wcs.add_argument("--strategy", choices=["triangles", "local", "auto"], default="auto")
     from .documentation import TOPICS

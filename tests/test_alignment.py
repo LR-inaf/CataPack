@@ -94,3 +94,35 @@ def test_nonfinite_sampling_priorities_never_reenter_and_do_not_filter_rows():
     assert len(result.pairs)==80
     with pytest.raises(AlignmentError,match="Insufficient finite priority"):
         align(xy,xy,tolerance=.1,moving_priority=np.full(80,np.nan))
+
+
+def test_high_degree_models_record_their_valid_domain(tmp_path):
+    """Degrees up to 9 fit strong smooth distortion; the fitted pairs' hull bounds trust."""
+    import json
+    from catapack.alignment import MAX_DEGREE, PlateTransform
+    rng = np.random.default_rng(9)
+    xy = rng.uniform(-1, 1, (800, 2))
+    distorted = np.column_stack([xy[:, 0]+.05*xy[:, 0]**7-.03*xy[:, 1]**6, xy[:, 1]+.04*xy[:, 0]**3*xy[:, 1]**4])
+    assert MAX_DEGREE == 9
+    low = fit_transform(xy, distorted, degree=2, clip=False)
+    high = fit_transform(xy, distorted, degree=7, clip=False)
+    assert np.abs(high.residuals).max() < 1e-9 < np.abs(low.residuals).max()
+    assert fit_transform(xy, distorted, degree=9, clip=False).model.degree == 9
+    with pytest.raises(AlignmentError):
+        fit_transform(xy, distorted, degree=10)
+    model = high.model
+    assert model.domain["bounds"] == pytest.approx([xy[:, 0].min(), xy[:, 0].max(), xy[:, 1].min(), xy[:, 1].max()])
+    probe = np.array([[0., 0.], [3., 0.], [np.nan, 1.], [-1.5, -1.5]])
+    np.testing.assert_array_equal(model.outside_domain(probe), [False, True, False, True])
+    model.save(tmp_path/"model.json")
+    raw = json.loads((tmp_path/"model.json").read_text(encoding="utf-8"))
+    assert raw["schema_version"] == 1 and raw["valid_domain"]["hull"]
+    restored = PlateTransform.load(tmp_path/"model.json")
+    np.testing.assert_array_equal(restored.outside_domain(probe), model.outside_domain(probe))
+    np.testing.assert_allclose(restored.apply(xy), model.apply(xy))
+    # Models saved before the valid domain existed still load and flag nothing.
+    del raw["valid_domain"]; (tmp_path/"old.json").write_text(json.dumps(raw), encoding="utf-8")
+    assert not PlateTransform.load(tmp_path/"old.json").outside_domain(probe).any()
+    raw["degree"] = 10; (tmp_path/"bad.json").write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(AlignmentError):
+        PlateTransform.load(tmp_path/"bad.json")

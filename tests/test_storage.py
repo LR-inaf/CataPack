@@ -46,6 +46,9 @@ def test_streaming_registration_and_file_sources(tmp_path):
     assert result.summary()["pairs"] == 180
     assert sum(len(c) for c in result.iter_transformed(batch_size=25)) == 180
     np.testing.assert_allclose(result.model.apply(x),y,atol=1e-10)
+    # Streamed fits record the bounding box of the pairs used as valid domain (also after reload).
+    assert result.model.domain["bounds"] == pytest.approx([x[:,0].min(),x[:,0].max(),x[:,1].min(),x[:,1].max()])
+    assert not result.model.outside_domain(x).any()
     table=pd.DataFrame(dict(id=[str(2**60+i) for i in range(40)],ra=10+np.arange(40)*.01,dec=np.zeros(40)))
     table.to_csv(tmp_path/"input.csv",index=False)
     source=open_catalog(tmp_path/"input.csv",id_column="id",sky=SkyColumns("ra","dec","icrs"))

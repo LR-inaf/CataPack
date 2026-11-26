@@ -34,9 +34,24 @@ controls are explicit user confirmations, not discovered hypotheses.
 
 **Model:** degree 1 is affine (translation plus a general 2×2 linear mapping).
 The total-degree polynomial basis begins `1, x, y, x², xy, y², ...` after input
-centering/scaling. A degree d model has `(d+1)(d+2)/2` terms per output axis.
-Higher degrees need more well-distributed pairs and can extrapolate badly. Rank
-deficiency or near-collinearity can make a fit invalid despite numerous pairs.
+centering/scaling, up to degree 9. A degree d model has `(d+1)(d+2)/2` terms per
+output axis (55 at degree 9); plan on about ten well-distributed pairs per term.
+Rank deficiency or near-collinearity can make a fit invalid despite numerous pairs.
+
+High degrees are useful to describe or inspect the distortion of an imperfectly
+calibrated instrument, but they have two limits. A polynomial is constrained only
+where the fitted pairs lie: each model records the convex hull of those pairs as
+its *valid domain* (the bounding box for streamed disk registrations), and sources
+outside it are reported as extrapolated — with a reference covering part of the
+comparison field this can be most of the catalog, and high-order terms grow very
+fast there. And a flexible polynomial fits any smooth residual field, including
+real signals such as a spatially varying mean proper motion between epochs; with no
+epoch propagation those are absorbed into the "distortion". Check residuals on stars
+not used in the fit before trusting a high degree. Note that a single global
+polynomial cannot represent the gap between the chips of a two-chip detector.
+
+The WCS export keeps its own TAN-SIP order, limited to 2–5 by the FITS SIP
+convention and fitted separately; it does not inherit the alignment degree.
 
 **Rejection:** radial residual is `r = sqrt(Δx² + Δy²)`. Iterative clipping uses a
 threshold based on `median(r) + sigma × robust_scale`, where robust_scale uses

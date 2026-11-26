@@ -24,7 +24,7 @@ from .gui_inspection import display_number, pair_caption, selection_box, clear_a
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from matplotlib.figure import Figure
 
-from .alignment import AlignmentError, TangentPlane
+from .alignment import MAX_DEGREE, AlignmentError, TangentPlane
 from .catalog import Catalog, SkyColumns
 from .manual import ControlPairs, align_from_pairs
 
@@ -200,7 +200,7 @@ class CatalogWorkspace:
         app._button(row, "Save pairs…", self.save_pairs).pack(side="left")
         app._button(row, "Load…", self.load_pairs).pack(side="left", padx=5)
         fit = ttk.LabelFrame(sidebar.body, text="Manual fit", padding=8); fit.pack(fill="x", pady=(0, 9))
-        setting(fit, "Degree", self.degree, [1, 2, 3, 4, 5],
+        setting(fit, "Degree", self.degree, list(range(1, MAX_DEGREE+1)),
                 "Polynomial degree. An affine fit needs 3 non-collinear controls; use extra well-spread stars for validation.", lambda _: None)
         row = ttk.Frame(fit); row.pack(fill="x", pady=3); row.columnconfigure(1, weight=1)
         ttk.Label(row, text="Plane unit", width=14).grid(row=0, column=0, sticky="w", padx=(0, 5))
@@ -721,7 +721,7 @@ class CatalogWorkspace:
                             raise AlignmentError("Saved pairs use different spatial roles. Review Catalogs → Column roles before loading them.")
                 if "fit" in specs:
                     options = specs["fit"]
-                    if options["degree"] not in (1, 2, 3, 4, 5) or not np.isfinite(options["tolerance"]) or options["tolerance"] <= 0:
+                    if options["degree"] not in range(1, MAX_DEGREE+1) or not np.isfinite(options["tolerance"]) or options["tolerance"] <= 0:
                         raise AlignmentError("Invalid saved fit parameters.")
                 current=self._read_views()
                 for side in ("left", "right"):
