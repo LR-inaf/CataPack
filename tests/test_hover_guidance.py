@@ -26,15 +26,15 @@ def test_delayed_import_hovers_on_caption_and_input(tk_root,tmp_path,monkeypatch
     app=CataPackApp(root,settings_path=tmp_path/'ui.json')
     try:
         root.deiconify();root.update()
-        # Reinstall the inspector bindings as occurs after column-role refresh.
-        app.catalog_layout.inspector.install_bindings()
-        labels=[w for w in descendants(app.import_page) if isinstance(w,ttk.Label) and w.cget('text') in ('Profile','HDU / dataset')]
-        assert len(labels)==4
+        source=tmp_path/'input.csv';source.write_text('x,y\n1,2\n',encoding='utf-8')
+        dialog=app.open_import([source]);root.update()
+        labels=[w for w in descendants(dialog.window) if isinstance(w,ttk.Label) and w.cget('text') in ('Profile','HDU / dataset')]
+        assert len(labels)==2
         for caption in labels:
             row=caption.master
             control=next(w for w in row.winfo_children() if isinstance(w,(ttk.Entry,ttk.Combobox)))
             for widget in (caption,control):
-                app.catalog_layout.inspector.reveal(widget);root.update()
+                root.update()
                 tip=widget.tooltip;tip.delay=15
                 # Do not move the user's desktop pointer. Control hit-testing
                 # while exercising real Tk events, timers and popup mapping.
@@ -51,7 +51,7 @@ def test_delayed_import_hovers_on_caption_and_input(tk_root,tmp_path,monkeypatch
                     assert tip.window is not None,caption.cget('text')
                     text=tip.window.winfo_children()[0].cget('text')
                     assert ('hugs' in text and 'auto' in text) or ('Header/Data Units' in text and '/stars' in text)
-                    assert root._active_tooltip is tip
+                    assert widget.winfo_toplevel()._active_tooltip is tip
                     widget.event_generate('<Leave>',x=0,y=0);pump(root,.035)
                     assert tip.window is None
     finally:
@@ -65,7 +65,11 @@ def test_parent_hover_cannot_cover_child_help(tk_root,monkeypatch):
     tip=parent.tooltip
     monkeypatch.setattr(parent,'winfo_containing',lambda *_:child)
     try:
-        tip.delay=1;tip.schedule();pump(tk_root,.03)
+        tip.delay=1;tip.schedule()
+        # Wait for the timer to fire (a fixed short pause was flaky under suite load).
+        deadline=time.monotonic()+2
+        while tip.job is not None and time.monotonic()<deadline:
+            pump(tk_root,.01)
         assert tip.window is None
         assert tip.job is None
     finally:

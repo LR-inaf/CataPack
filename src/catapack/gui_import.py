@@ -18,20 +18,36 @@ HEADERS = {"Auto": "auto", "First record is header": True, "No header": False}
 
 
 def configure_import(app, side):
+    """Compatibility entry point for the reference/comparison fields (programmatic API)."""
     path = app.fields[side+"_path"].get().strip()
     if not app._guard(bool(path), "Choose a catalog file first.") or app.busy:
         return
-    profile = app.fields[side+"_profile"].get()
-    selector = app.fields[side+"_selector"].get().strip()
+    def applied(options):
+        app.import_options[side] = options
+        app.import_paths[side] = path
+        app.status.set("Import settings saved. Load catalogs to read the complete tables.")
+    record = {"path": path, "profile": app.fields[side+"_profile"].get(),
+              "selector": app.fields[side+"_selector"].get().strip(), "options": app.catalog_import_options(side)}
+    return configure_import_record(app, record, applied)
+
+
+def configure_import_record(app, record, applied, *, parent=None):
+    """Preview one file and choose text separator/header; applied(options) receives the result."""
+    path, profile, selector = record["path"], record["profile"], record["selector"]
+    if app.busy:
+        return
     fixed = binary_format(path) in ("fits", "parquet", "hdf5") or profile == "hugs"
-    saved = app.catalog_import_options(side)
+    saved = record.get("options") or {}
     separator = tk.StringVar(value=next((k for k, v in SEPARATORS.items() if v and
                             all(saved.get(a) == b for a, b in v.items())), "Auto"))
     header = tk.StringVar(value=next((k for k, v in HEADERS.items() if saved.get("header", "auto") == v), "Auto"))
-    window = tk.Toplevel(app.root); window.title("Import setup / preview")
-    window.transient(app.root); window.geometry("920x620"); window.minsize(650, 440)
+    owner = parent or app.root
+    px = app.ui.px if hasattr(app, "ui") else (lambda v: v)
+    window = tk.Toplevel(owner); window.title("Import setup / preview")
+    window.transient(owner); window.geometry(f"{px(920)}x{px(620)}"); window.minsize(px(650), px(440))
+    window.configure(background=app.colors["bg"])
     box = ttk.Frame(window, padding=16); box.pack(fill="both", expand=True)
-    ttk.Label(box, text=Path(path).name, font=("Segoe UI", 12, "bold")).pack(anchor="w")
+    ttk.Label(box, text=Path(path).name, style="Heading.TLabel").pack(anchor="w")
     controls = ttk.Frame(box); controls.pack(fill="x", pady=10)
     for label, variable, choices, text in (
         ("Separator", separator, list(SEPARATORS), "Auto detects comma, tab, semicolon, pipe or whitespace from a small sample, regardless of the extension."),
@@ -89,10 +105,12 @@ def configure_import(app, side):
             return
         if state["options"] != options():
             status.set("Update the preview before using the changed settings."); return
-        app.import_options[side] = options()
-        app.import_paths[side] = path
+        chosen = options()
         window.destroy()
-        app.status.set("Import settings saved. Load catalogs to read the complete tables.")
+        applied(chosen)
+        if parent is not None:
+            try: parent.grab_set()  # give the modal import window its grab back
+            except tk.TclError: pass
     ttk.Button(footer, text="Update preview", command=refresh).pack(side="left")
     ttk.Button(footer, text="Use settings", command=apply, style="Accent.TButton").pack(side="right")
     from .gui_help import help_tree, COMMON_HELP
@@ -100,4 +118,6 @@ def configure_import(app, side):
     from .documentation import bind_documentation
     bind_documentation(window,"catalogs",app)
     refresh()
+    if parent is not None:
+        window.grab_set()
     return window

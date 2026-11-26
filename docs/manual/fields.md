@@ -26,6 +26,10 @@ A sparse display is not evidence that the backend discarded most sources.
 | Right drag | Pan |
 | Double-click or Home | Reset view |
 
+**All comparisons** overlays every other session comparison in its own colour —
+aligned when it has a usable alignment in this frame, otherwise native — to check
+coverage; picking, pairs and residuals still refer to the selected comparison.
+
 Select a row in Matching to highlight that exact pair here and in Residuals.
 Its information box identifies both sources and the applicable separation or
 residual. The highlight can show a pair outside the ordinary drawing sample.

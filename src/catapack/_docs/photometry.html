@@ -4,8 +4,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Building a combined catalog" href="combination.html"><link rel="prev" title="Calibrating a WCS" href="wcs.html">
+        <link rel="prefetch" href="_static/catapack-logo-light.svg" as="image">
+        <link rel="prefetch" href="_static/catapack-logo-dark.svg" as="image">
 
-    <!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
+    <link rel="shortcut icon" href="_static/favicon.png"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
         <title>Combining photometric measurements - CataPack 0.12.0 manual</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
@@ -182,8 +184,11 @@
     <div class="sidebar-container">
       
       <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/catapack-logo-light.svg" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/catapack-logo-dark.svg" alt="Dark Logo"/>
+  </div>
   
-  <span class="sidebar-brand-text">CataPack 0.12.0 manual</span>
   
 </a><form class="sidebar-search-container" method="get" action="search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -250,10 +255,10 @@
         <article role="main" id="furo-main-content">
           <section id="combining-photometric-measurements">
 <h1>Combining photometric measurements<a class="headerlink" href="#combining-photometric-measurements" title="Link to this heading">¶</a></h1>
-<p>The Photometry tab combines measurements for <strong>accepted Matching pairs</strong>. First
+<p>The Photometry step combines measurements for <strong>accepted Matching pairs</strong>. First
 assign a magnitude column and, when available, its uncertainty for each catalog in
 Catalogs → Column roles; apply the roles and run Matching. Alignment pairs alone
-are not a substitute for the accepted matching result used by this tab.</p>
+are not a substitute for the accepted matching result used by this step.</p>
 <section id="decide-whether-averaging-is-meaningful">
 <h2>Decide whether averaging is meaningful<a class="headerlink" href="#decide-whether-averaging-is-meaningful" title="Link to this heading">¶</a></h2>
 <p>Confirm <strong>The selected measurements are comparable in the same band and photometric
@@ -310,6 +315,17 @@ use <code class="docutils literal notranslate"><span class="pre">combine_photome
 used-measurement mask and configuration. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.</p>
+</section>
+<section id="combine-all-catalogs-by-band">
+<h2>Combine all catalogs by band<a class="headerlink" href="#combine-all-catalogs-by-band" title="Link to this heading">¶</a></h2>
+<p><strong>Combine all by band</strong> averages, for each <em>Band / system label</em> declared in
+Column roles, the magnitudes of the reference and of every matched comparison
+carrying exactly that label. Each band yields <code class="docutils literal notranslate"><span class="pre">&lt;band&gt;.mag</span></code>, <code class="docutils literal notranslate"><span class="pre">.error</span></code>, <code class="docutils literal notranslate"><span class="pre">.scatter</span></code>
+and <code class="docutils literal notranslate"><span class="pre">.n_used</span></code> columns, one row per reference object. Weights are used only when
+every catalog of the band declares an uncertainty column. The sigma, minimum-count
+and magnitude/flux settings above apply to each band. Comparisons without a match
+result, a magnitude role or a band label are listed and skipped; matches with
+many-to-many candidates (policy <code class="docutils literal notranslate"><span class="pre">all</span></code>) cannot define one object per row.</p>
 </section>
 </section>
 
@@ -370,6 +386,7 @@ not valid photometry.</p>
             <ul>
 <li><a class="reference internal" href="#">Combining photometric measurements</a><ul>
 <li><a class="reference internal" href="#decide-whether-averaging-is-meaningful">Decide whether averaging is meaningful</a></li>
+<li><a class="reference internal" href="#combine-all-catalogs-by-band">Combine all catalogs by band</a></li>
 </ul>
 </li>
 </ul>

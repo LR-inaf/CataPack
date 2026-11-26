@@ -4,8 +4,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Fields, pairs and manual controls" href="fields.html"><link rel="prev" title="Getting started" href="getting-started.html">
+        <link rel="prefetch" href="_static/catapack-logo-light.svg" as="image">
+        <link rel="prefetch" href="_static/catapack-logo-dark.svg" as="image">
 
-    <!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
+    <link rel="shortcut icon" href="_static/favicon.png"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
         <title>Importing catalogs and assigning roles - CataPack 0.12.0 manual</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
@@ -182,8 +184,11 @@
     <div class="sidebar-container">
       
       <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/catapack-logo-light.svg" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/catapack-logo-dark.svg" alt="Dark Logo"/>
+  </div>
   
-  <span class="sidebar-brand-text">CataPack 0.12.0 manual</span>
   
 </a><form class="sidebar-search-container" method="get" action="search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -250,11 +255,14 @@
         <article role="main" id="furo-main-content">
           <section id="importing-catalogs-and-assigning-roles">
 <h1>Importing catalogs and assigning roles<a class="headerlink" href="#importing-catalogs-and-assigning-roles" title="Link to this heading">¶</a></h1>
-<section id="import-settings">
-<h2>Import settings<a class="headerlink" href="#import-settings" title="Link to this heading">¶</a></h2>
-<p>The <strong>Reference</strong> defines the system into which Comparison is registered. For
-pixel-to-sky work place the astrometrized catalog in Reference. Import does not
-require IDs, RA/Dec, X/Y or magnitudes. The two previews show at most 150 rows;
+<section id="the-import-window">
+<h2>The import window<a class="headerlink" href="#the-import-window" title="Link to this heading">¶</a></h2>
+<p><strong>Add catalogs…</strong> (Catalogs step, <em>Add…</em> in the sidebar, or <em>File → Add catalogs…</em>,
+Ctrl+O) opens one import window for any number of files. In a new session the
+<strong>first file becomes the reference</strong>, the system into which every comparison is
+registered: for pixel-to-sky work put the astrometrized catalog first (use <em>Move
+up / Move down</em>). Later imports add comparisons to the current reference. Import
+does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
 scientific operations and exports are not restricted to the preview.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
@@ -265,29 +273,47 @@ scientific operations and exports are not restricted to the preview.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>File / Browse</p></td>
-<td><p>Input catalog, preserved on disk</p></td>
-<td><p>Choose each input</p></td>
+<tr class="row-even"><td><p>Files: Add files… / Remove / Move</p></td>
+<td><p>Inputs and their order, preserved on disk</p></td>
+<td><p>Reference first</p></td>
 </tr>
 <tr class="row-odd"><td><p>Profile</p></td>
-<td><p>Preset describing how bytes become a table</p></td>
+<td><p>Preset describing how bytes become a table (selected file)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code> for ordinary files</p></td>
 </tr>
 <tr class="row-even"><td><p>HDU / dataset</p></td>
-<td><p>Which table inside FITS/HDF5 to read</p></td>
+<td><p>Which table inside FITS/HDF5 to read (selected file)</p></td>
 <td><p>Blank for CSV/TSV/text/Parquet</p></td>
 </tr>
-<tr class="row-odd"><td><p>Import setup / preview</p></td>
+<tr class="row-odd"><td><p>Setup / preview…</p></td>
 <td><p>Bounded sample, separator and header review</p></td>
 <td><p>Use for unfamiliar text</p></td>
 </tr>
-<tr class="row-even"><td><p>Load catalogs</p></td>
-<td><p>Read the inputs and enable Column roles</p></td>
-<td><p>After checking the layout</p></td>
+<tr class="row-even"><td><p>Column roles</p></td>
+<td><p>Roles of the selected file, prefilled from its own columns</p></td>
+<td><p>Review each file</p></td>
+</tr>
+<tr class="row-odd"><td><p>Start from</p></td>
+<td><p>Copy roles from another file of the import or a loaded catalog</p></td>
+<td><p>Detected, or a similar catalog</p></td>
+</tr>
+<tr class="row-even"><td><p>Copy from previous file / Apply to all files</p></td>
+<td><p>Reuse roles across files of the same format</p></td>
+<td><p>Same-format batches</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>Select a file to see and edit its own roles; edits are kept per file. Columns that a
+file does not have are left blank when roles are copied. Files whose columns do not
+fit their roles keep their detected roles and are listed
+after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+the sidebar to <strong>make it the reference</strong> (all alignments, matches and WCS solutions
+are cleared, since they are relative to the reference), edit its roles, export it or
+remove it. <strong>Remove</strong> (sidebar button or menu) acts on the selected catalog: removing
+the reference makes the first comparison the reference (results are cleared after
+confirmation); removing the last comparison keeps the reference so that other
+comparisons can be added.</p>
 <p>Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
 Parquet and supported HDF5 datasets/column groups. File extension alone is not a
 complete schema. Text detection inspects content; unusual layouts may need explicit
@@ -355,11 +381,15 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 </tr>
 <tr class="row-odd"><td><p>Sampling priority</p></td>
 <td><p>Geometric initialization</p></td>
-<td><p>Smaller values rank first; not a full-data filtering rule</p></td>
+<td><p>Smaller values rank first; blank uses the magnitude; not a full-data filtering rule</p></td>
 </tr>
 <tr class="row-even"><td><p>Ignore priority values</p></td>
 <td><p>Known missing-value sentinels</p></td>
-<td><p>Comma-separated exact values; blank excludes no finite sentinel</p></td>
+<td><p>Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as <code class="docutils literal notranslate"><span class="pre">0</span></code>; <code class="docutils literal notranslate"><span class="pre">none</span></code> keeps every value</p></td>
+</tr>
+<tr class="row-odd"><td><p>Band / system label</p></td>
+<td><p>Combine all by band</p></td>
+<td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span> <span class="pre">(Vega)</span></code>; equal labels declare comparable magnitudes</p></td>
 </tr>
 </tbody>
 </table>
@@ -368,11 +398,38 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 remain separate rows; source-row identity distinguishes them. Generated row indices
 are local to an input, so equal row numbers in different catalogs are not evidence
 of a correspondence. Non-finite priorities are unavailable to initialization.
-Exclude a finite sentinel such as <code class="docutils literal notranslate"><span class="pre">0</span></code> only when the catalog documents it as missing;
-zero may be a valid magnitude. Priority exclusion does not erase photometric values
+When the sampling priority is blank, the magnitude ranks the initialization sample,
+so the brightest stars of both catalogs are compared: without a ranking the spatial
+sample favours field edges, which rarely overlap when the catalogs differ in size or
+depth (for example a Gaia reference covering part of an HST field). On <strong>Apply column
+roles</strong>, exact values such as <code class="docutils literal notranslate"><span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">99.999</span></code> repeated in many rows of the ranking column
+are pre-filled in <em>Ignore priority values</em> and reported; edit them, or type <code class="docutils literal notranslate"><span class="pre">none</span></code> when
+such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.</p>
 <p>The display plane in Fields &amp; pairs changes the visualization, <strong>not these roles</strong>.
 Additional Combination catalogs can also receive roles here after loading.</p>
+</section>
+<section id="several-comparison-catalogs">
+<h2>Several comparison catalogs<a class="headerlink" href="#several-comparison-catalogs" title="Link to this heading">¶</a></h2>
+<p>A session holds one reference and any number of comparison catalogs. Every
+comparison is aligned and matched <strong>directly to the reference</strong> (a star topology);
+CataPack does not chain comparisons or merge them into a cumulative master list.</p>
+<ul class="simple">
+<li><p>Import several at once in the import window, or add more later the same way;
+<em>Copy from previous file</em>, <em>Apply to all files</em> and <em>Start from</em> reuse roles across
+files of the same format or from a catalog already loaded.</p></li>
+<li><p>The sidebar list marks the reference with ★ and shows, for each comparison,
+<code class="docutils literal notranslate"><span class="pre">A</span></code> (aligned) and <code class="docutils literal notranslate"><span class="pre">M</span></code> (matched), or <code class="docutils literal notranslate"><span class="pre">failed</span></code> after a Run all error. Hover over a
+row for its full name, state and last error. Selecting a comparison makes it the
+target of Fields, Alignment, Matching, Residuals and pair photometry; its results
+and manual control pairs are kept when you switch.</p></li>
+<li><p>Catalogs of the same format rarely need separate role work: assign the roles of
+one comparison, then <strong>Apply to all compatible comparisons</strong> copies its ID, sky,
+X/Y, photometry and band roles to every other comparison with those columns.
+Incompatible catalogs are listed; select them to assign roles individually.
+Added catalogs receive the selected comparison's roles automatically when their
+columns allow it.</p></li>
+</ul>
 <p><img alt="Catalog roles with synthetic inputs in the dark theme" src="_images/gui-catalogs-dark.png" /></p>
 </section>
 <section id="python-import-and-export">
@@ -388,7 +445,7 @@ Additional Combination catalogs can also receive roles here after loading.</p>
 <code class="docutils literal notranslate"><span class="pre">inspect_catalog</span></code> / <code class="docutils literal notranslate"><span class="pre">preview_catalog</span></code> to examine the schema before a full read.
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the <a class="reference internal" href="api.html"><span class="std std-doc">API reference</span></a>.</p>
-<p><strong>Export reference / comparison</strong> writes all original loaded rows and applied role
+<p><strong>Export catalog…</strong> (right-click in the sidebar, or <em>File → Export</em>) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use <code class="docutils literal notranslate"><span class="pre">read_export</span></code> for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving
@@ -452,8 +509,9 @@ only part of a multi-file product can lose that context.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Importing catalogs and assigning roles</a><ul>
-<li><a class="reference internal" href="#import-settings">Import settings</a></li>
+<li><a class="reference internal" href="#the-import-window">The import window</a></li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
+<li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
 <li><a class="reference internal" href="#python-import-and-export">Python import and export</a></li>
 </ul>
 </li>

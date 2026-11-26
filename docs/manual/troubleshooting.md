@@ -2,7 +2,7 @@
 
 | Symptom | Check and next action |
 |---|---|
-| File not recognized | Inspect Import setup / preview; check content, separator and header rather than only extension |
+| File not recognized | Inspect Setup / preview in the import window; check content, separator and header rather than only extension |
 | FITS has multiple tables | Select a table HDU by name or zero-based index; an image is not a catalog |
 | External HDF5 does not load | Specify its internal dataset/column-group path and check the supported table structure |
 | Columns look shifted or first star vanished | Verify separator and whether the first record is a header |

@@ -35,6 +35,10 @@ Without an acceptance threshold, `accepted` remains `None`. A failed threshold
 still permits saving a diagnostic solution; callers must inspect the report.
 An optional refit on all retained pairs preserves the earlier held-out report as
 a separate result; it must not be described as validation of a different refit.
+Held-out pairs beyond the training rejection limit (median + 4 MAD of the training
+residuals, reported as `holdout_refit_limit_arcsec`) are never added to that refit;
+their count is `holdout_rejected_from_refit`, and `pairs.csv` marks the pairs used
+by the exported WCS in `final_calibration`.
 
 Each transformed source has `ra_wcs`, `dec_wcs`, `wcs_valid` and
 `wcs_extrapolated`. Invalid predictions are flagged/missing; finite extrapolated

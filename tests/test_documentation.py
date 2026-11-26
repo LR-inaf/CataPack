@@ -131,8 +131,9 @@ def test_gui_documentation_routes(tk_root,tmp_path,monkeypatch):
         def walk(w):
             yield w
             for child in w.winfo_children():yield from walk(child)
-        button=next(w for w in walk(root) if isinstance(w,ttk.Button) and w.cget('text')=='Documentation')
-        button.invoke();assert seen[-1]=='index'
+        menu=app.menus['help']
+        manual=next(i for i in range(menu.index('end')+1) if menu.type(i)=='command' and menu.entrycget(i,'label')=='Manual')
+        menu.invoke(manual);assert seen[-1]=='index'
         for tab,topic in ((app.align_tab,'alignment'),(app.match_tab,'matching'),(app.photo_tab,'photometry')):
             app.tabs.select(tab);root.update();app.show_documentation();assert seen[-1]==topic
         assert root.bind('<F1>')

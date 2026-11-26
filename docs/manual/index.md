@@ -42,8 +42,8 @@ glossary
 ```
 
 The manual is bundled with the installed release. Search, figures and navigation
-work locally; external reference links require a connection. **Documentation**
-opens this home page; **F1** opens the current GUI tab's topic. In a terminal use
+work locally; external reference links require a connection. **Help → Manual**
+opens this home page; **F1** opens the topic of the current GUI workflow step. In a terminal use
 `catapack docs`, `catapack docs --list` or `catapack docs wcs`.
 
 ## What this release does not claim

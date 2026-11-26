@@ -191,7 +191,11 @@ def test_gui_import_then_roles_invalidates_old_results(tk_root, tmp_path):
                 yield from walk(widget)
         apply_button = next(w for w in walk(window) if isinstance(w, ttk.Button) and w.cget("text") == "Apply column roles")
         assert apply_button.winfo_viewable()
-        assert window.winfo_reqheight() < window.winfo_screenheight()
+        # Larger text may make the editor taller than the screen: Apply must stay reachable.
+        inspector = app.catalog_layout.inspector
+        inspector.reveal(apply_button); app.root.update()
+        top = apply_button.winfo_rooty()-inspector.canvas.winfo_rooty()
+        assert 0 <= top and top+apply_button.winfo_height() <= inspector.canvas.winfo_height()+1
         apply_button.invoke(); wait()
         assert app.left.sky == sky
     finally:

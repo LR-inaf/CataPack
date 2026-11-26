@@ -1,9 +1,9 @@
 # Combining photometric measurements
 
-The Photometry tab combines measurements for **accepted Matching pairs**. First
+The Photometry step combines measurements for **accepted Matching pairs**. First
 assign a magnitude column and, when available, its uncertainty for each catalog in
 Catalogs → Column roles; apply the roles and run Matching. Alignment pairs alone
-are not a substitute for the accepted matching result used by this tab.
+are not a substitute for the accepted matching result used by this step.
 
 ## Decide whether averaging is meaningful
 
@@ -50,3 +50,14 @@ use `combine_photometry(values, errors=..., ...)`. The result also records the
 used-measurement mask and configuration. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.
+
+## Combine all catalogs by band
+
+**Combine all by band** averages, for each *Band / system label* declared in
+Column roles, the magnitudes of the reference and of every matched comparison
+carrying exactly that label. Each band yields `<band>.mag`, `.error`, `.scatter`
+and `.n_used` columns, one row per reference object. Weights are used only when
+every catalog of the band declares an uncertainty column. The sigma, minimum-count
+and magnitude/flux settings above apply to each band. Comparisons without a match
+result, a magnitude role or a band label are listed and skipped; matches with
+many-to-many candidates (policy `all`) cannot define one object per row.

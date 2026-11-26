@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/manual/_static/catapack-logo-dark.svg">
+    <img alt="CataPack" src="docs/manual/_static/catapack-logo-light.svg" width="360">
+  </picture>
+</p>
+
 # CataPack
 
 **Astronomical catalog registration, matching, photometry and combination — Python beta 0.12.0.**
@@ -39,8 +46,12 @@ suggested checks and reporting problems.
   rejection or manually confirmed controls. Scripts also support ICP refinement.
 - Search original celestial positions or a common native/registered plane, with
   explicit units and unique/greedy/all ambiguity policies.
+- Work on one reference and many comparison catalogs in the GUI: align and match
+  them all to the reference in one step, copy column roles to compatible catalogs
+  and average magnitudes per declared band.
 - Inspect overlaid fields, linked pair highlights and residual diagnostics with
-  direct mouse navigation and light/dark appearance.
+  direct mouse navigation, light/dark appearance, adjustable text size and
+  per-monitor DPI scaling.
 - Fit/export standard TAN or explicit TAN-SIP WCS, with pixel convention, held-out
   validation and extrapolation flags.
 - Combine comparable photometry and build source-bound CataComb-compatible recipes.
@@ -49,7 +60,7 @@ suggested checks and reporting problems.
 
 ## Manual and reproducible examples
 
-Use **Documentation** in the GUI, **F1** for contextual help, or:
+Use **Help → Manual** in the GUI, **F1** for contextual help, or:
 
 ```console
 catapack docs --list
@@ -73,9 +84,10 @@ hard process-RAM limits. Validate your associations and WCS before scientific us
 
 Local verification before this beta included 210 tests, executable Python/Jupyter
 tutorials, offline browser search and clean wheel/source installs without Sphinx.
-See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions matrix targets
-Windows/Linux/macOS and Python 3.10–3.14; inspect actual run results before treating
-any combination as verified.
+See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions workflow is
+configured for Windows/Linux/macOS and Python 3.10–3.14, but **no remote run has
+completed yet**: only Windows with Python 3.12 has been verified. Treat every other
+OS/Python/pandas combination as untested until a successful workflow run is linked.
 
 ## Develop from source
 

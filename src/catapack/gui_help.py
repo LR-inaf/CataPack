@@ -54,14 +54,14 @@ class ToolTip:
             content += f"\n\nCurrent selection: {self.widget.get() or '(none)'}."
         label = tk.Label(self.window, text=content, justify="left", wraplength=470,
                          background=colors["panel"], foreground=colors["fg"], relief="solid", borderwidth=1,
-                         padx=10, pady=7, font=("Segoe UI", 10))
+                         padx=10, pady=7, font="TkTooltipFont")
         label.pack()
         self.window.update_idletasks()
-        x = min(self.widget.winfo_pointerx()+14, self.widget.winfo_screenwidth()-self.window.winfo_reqwidth()-8)
-        y = self.widget.winfo_pointery()+18
-        if y+self.window.winfo_reqheight() > self.widget.winfo_screenheight()-8:
-            y = self.widget.winfo_pointery()-self.window.winfo_reqheight()-10
-        self.window.geometry(f"+{max(0, x)}+{max(0, y)}")
+        # Clamp to the monitor under the pointer, not to the primary screen:
+        # secondary monitors may have negative or offset virtual coordinates.
+        from .gui_scaling import place_popup
+        x, y = place_popup(self.widget, self.window, self.widget.winfo_pointerx(), self.widget.winfo_pointery())
+        self.window.geometry(f"+{x}+{y}")
         self.window.deiconify()
 
     def hide(self, _=None):
@@ -88,7 +88,7 @@ FIELD_HELP = {
     "tolerance": "Maximum separation in reference-column units: arcseconds with TAN, degrees for native RA/Dec in degrees, or pixels for detector coordinates. The Matching radius separately controls sky seed selection.",
     "degree": "Polynomial degree (1 = affine). Higher degrees need more well-distributed stars and can absorb real spatial signals.",
     "sample": "Maximum stars used to initialize triangle matching. The final fit can use more sources; this does not discard input rows.",
-    "priority": "Ranking for triangle initialization only; declared sky inputs use sky seeds instead. Lower values rank first, including unmasked zeros or other sentinels. Choose a column with meaningful rankings.",
+    "priority": "Ranking for triangle initialization only; declared sky inputs use sky seeds instead. Lower values rank first, including unmasked zeros or other sentinels. Blank uses the Magnitude column, so the brightest stars of both catalogs are compared; this is strongly recommended when the fields differ in size or depth. Choose another column only if it ranks stars more meaningfully.",
     "mag": "Magnitude column. Only average measurements in a comparable band and photometric system. Use a difference for a color.",
     "error": "Uncertainty column in the same units as the measurement. Missing, zero and negative errors are excluded from weighted means.",
     "space": "magnitude averages magnitudes directly; flux converts to relative flux, averages, then converts back. No band calibration is inferred.",
@@ -99,7 +99,7 @@ FIELD_HELP = {
 }
 
 FIELD_HELP.update({
-    "priority_exclude": "Optional comma-separated values to ignore in this catalog's selected sampling-priority column, for example 0 or 99.999. These exact values become unavailable only to the triangle initialization sample. Original magnitudes, input rows, photometry and full-catalog refinement are unchanged. Zero can be a valid magnitude or rank in other data: nothing is excluded by default. Leave this blank unless the catalog documents missing-value sentinels. This setting is not used by spherical sky-seed matching.",
+    "priority_exclude": "Optional comma-separated values to ignore in this catalog's sampling ranking (the priority column, or the magnitude when priority is blank), for example 0 or 99.999. When left blank, Apply column roles pre-fills exact values such as 0 or 99.999 that are repeated in many rows (typical missing-value markers) and reports it; edit them, or type none to keep every value. These exact values become unavailable only to the triangle initialization sample. Original magnitudes, input rows, photometry and full-catalog refinement are unchanged. Zero can be a valid magnitude or rank in other data: nothing is excluded by default. Leave this blank unless the catalog documents missing-value sentinels. This setting is not used by spherical sky-seed matching.",
     "spatial": "Choose the coordinates used by automatic AND manual alignment. Sky uses the assigned ICRS RA/Dec, projected on a common TAN plane in arcseconds. XY uses the assigned native X/Y columns and their declared plane unit. None leaves spatial analysis unconfigured. You may declare both sky and native columns, then choose the alignment reference here once. The plot's display-plane selector never changes this choice.",
     "unit": "Physical unit of the native X/Y plane, usually pixel. Both native coordinates must use this unit. This is a declaration, not a conversion or an inferred pixel scale. Sky alignment instead uses TAN arcseconds automatically.",
     "ra_unit": "Unit in which the selected RA values are stored: deg means degrees; hourangle means hours (1 hour = 15 degrees); rad means radians; arcsec means arcseconds. This declaration is used to convert to ICRS degrees internally. It does not change the original column.",
@@ -187,6 +187,7 @@ COMMON_HELP.update({
     "Add confirmed pair": "Add the two exact source identities as a manual control pair. Use row:N to disambiguate duplicate IDs; each source can appear in only one control. This confirms a correspondence, rather than running an automatic match or saving a model.",
     "Load catalog": "Load this additional catalog for Combination without requiring IDs or sky columns at import. After loading, assign its roles in Catalogs → Column roles. The alias identifies this input in expressions; the file is not modified.",
 })
+FIELD_HELP["band"]="Photometric band and system label of this catalog's magnitude column, for example F606W (Vega) or G (Gaia). Photometry → Combine all by band averages, per label, the magnitudes of every matched catalog carrying exactly that label. It is a declaration of comparability; no calibration is inferred."
 COMMON_HELP["Average in"]=FIELD_HELP["space"]
 FIELD_HELP["ra"]="Choose the ICRS right-ascension column and declare its angular unit below (normally degrees). This is a celestial angle, not detector X. Leave both RA and Dec blank for a catalog without sky positions; native X/Y can still be assigned independently. No automatic epoch correction is applied."
 FIELD_HELP["dec"]="Choose the ICRS declination column and declare its angular unit below (normally degrees). Valid values after conversion lie between -90 and +90 degrees. This is not detector Y. RA and Dec must either both be assigned or both left blank."
@@ -194,7 +195,7 @@ COMMON_HELP["Operation"]="Expression evaluates the supported CataComb syntax. Fi
 
 
 def field_help(name):
-    for suffix in ("priority_exclude", "ra_unit", "dec_unit", "spatial", "unit", "strategy", "rejection", "min_count", "priority", "tolerance", "selector", "profile", "epoch", "radius", "policy", "sample", "degree",
+    for suffix in ("band", "priority_exclude", "ra_unit", "dec_unit", "spatial", "unit", "strategy", "rejection", "min_count", "priority", "tolerance", "selector", "profile", "epoch", "radius", "policy", "sample", "degree",
                    "error", "space", "sigma", "path", "mag", "ra", "dec", "id", "x", "y"):
         if name == suffix or name.endswith("_"+suffix):
             return FIELD_HELP[suffix]

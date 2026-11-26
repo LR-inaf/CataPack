@@ -4,8 +4,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Combining photometric measurements" href="photometry.html"><link rel="prev" title="Inspecting residuals" href="residuals.html">
+        <link rel="prefetch" href="_static/catapack-logo-light.svg" as="image">
+        <link rel="prefetch" href="_static/catapack-logo-dark.svg" as="image">
 
-    <!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
+    <link rel="shortcut icon" href="_static/favicon.png"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
         <title>Calibrating a WCS - CataPack 0.12.0 manual</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
@@ -182,8 +184,11 @@
     <div class="sidebar-container">
       
       <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/catapack-logo-light.svg" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/catapack-logo-dark.svg" alt="Dark Logo"/>
+  </div>
   
-  <span class="sidebar-brand-text">CataPack 0.12.0 manual</span>
   
 </a><form class="sidebar-search-container" method="get" action="search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -284,7 +289,11 @@ not a fully independent absolute astrometric assessment.</p>
 <p>Without an acceptance threshold, <code class="docutils literal notranslate"><span class="pre">accepted</span></code> remains <code class="docutils literal notranslate"><span class="pre">None</span></code>. A failed threshold
 still permits saving a diagnostic solution; callers must inspect the report.
 An optional refit on all retained pairs preserves the earlier held-out report as
-a separate result; it must not be described as validation of a different refit.</p>
+a separate result; it must not be described as validation of a different refit.
+Held-out pairs beyond the training rejection limit (median + 4 MAD of the training
+residuals, reported as <code class="docutils literal notranslate"><span class="pre">holdout_refit_limit_arcsec</span></code>) are never added to that refit;
+their count is <code class="docutils literal notranslate"><span class="pre">holdout_rejected_from_refit</span></code>, and <code class="docutils literal notranslate"><span class="pre">pairs.csv</span></code> marks the pairs used
+by the exported WCS in <code class="docutils literal notranslate"><span class="pre">final_calibration</span></code>.</p>
 <p>Each transformed source has <code class="docutils literal notranslate"><span class="pre">ra_wcs</span></code>, <code class="docutils literal notranslate"><span class="pre">dec_wcs</span></code>, <code class="docutils literal notranslate"><span class="pre">wcs_valid</span></code> and
 <code class="docutils literal notranslate"><span class="pre">wcs_extrapolated</span></code>. Invalid predictions are flagged/missing; finite extrapolated
 positions lie outside the calibration hull and have no certified accuracy there.

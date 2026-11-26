@@ -14,26 +14,39 @@ from astropy import units as u
 
 from . import (__version__, Catalog, CancelledError, SkyColumns, align, combine_matched_photometry,
                crossmatch, crossmatch_planar, project_sky, read_catalog, transform, write_catalog)
-from .gui_theme import apply_theme, read_preferences, write_preferences, normalize_theme
+from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences, normalize_theme
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
 from .gui_plots import CatalogWorkspace, ResidualWorkspace
 from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
+from .gui_log import log, log_location, install_error_reporting
+from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
+from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
+
+
+MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
+CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")]
 
 
 class CataPackApp:
     def __init__(self, root, *, paths=None, settings_path=None):
         self.root = root
         root.title(f"CataPack {__version__} · Astronomical catalogs")
-        root.geometry(f"{min(1280, root.winfo_screenwidth()-60)}x{min(760, root.winfo_screenheight()-110)}")
-        root.minsize(1050, 700)
         self.settings_path = settings_path
         self.preferences = read_preferences(settings_path)
+        self.ui = UiScale(root, text_size=self.preferences.get("text_size", DEFAULT_TEXT_SIZE))
+        px = self.ui.px
+        root.geometry(f"{min(px(1280), root.winfo_screenwidth()-px(60))}x{min(px(760), root.winfo_screenheight()-px(110))}")
+        root.minsize(min(px(1050), root.winfo_screenwidth()-px(40)), min(px(700), root.winfo_screenheight()-px(80)))
         saved_theme = normalize_theme(self.preferences.get("theme", "Dark"))
-        self.theme_name = tk.StringVar(value=saved_theme if saved_theme in ("Dark", "Light") else "Dark")
-        self.colors = apply_theme(root, self.theme_name.get())
+        self.theme_name = tk.StringVar(value=saved_theme if saved_theme in THEMES else "Dark")
+        self.colors = apply_theme(root, self.theme_name.get(), self.ui)
+        self.ui.on_change(self._scale_changed)
         self.left = self.right = self.result = self.alignment = self.photometry = None
+        # Session: one reference (left) and N comparisons; right is the selected one.
+        self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
+        self.pending_comparisons = []
         self.transformed = None
         self.alignment_reference_xy = None
         self.selected_pair = None
@@ -41,25 +54,39 @@ class CataPackApp:
         self.events, self.cancel_event = queue.Queue(), threading.Event()
         self.busy, self.last_error = False, None
         self.worker = None
-        shell = ttk.Frame(root, padding=22)
+        shell = ttk.Frame(root)
         shell.pack(fill="both", expand=True)
-        header = ttk.Frame(shell); header.pack(fill="x")
-        ttk.Label(header, text="CataPack", style="Title.TLabel").pack(side="left")
-        ttk.Label(header, text=f"{__version__}  ·  Appearance", style="Subtitle.TLabel").pack(side="right", padx=10)
-        theme = ttk.Combobox(header, textvariable=self.theme_name, values=["Dark", "Light"], state="readonly", width=10)
-        theme.pack(side="right"); theme.bind("<<ComboboxSelected>>", lambda _: self.change_theme())
-        hint(theme, "Switch between light and dark appearance. The choice is saved locally.", self)
-        documentation = ttk.Button(header, text="Documentation", command=lambda:self.show_documentation("index"))
-        documentation.pack(side="right", padx=8)
-        hint(documentation,"Open the English offline manual in your browser. F1 opens help for the current tab or dialog. No connection is required.",self)
-        ttk.Label(shell, text="CATALOGS  /  ASTROMETRY  /  PHOTOMETRY", style="Subtitle.TLabel").pack(anchor="w", pady=(3, 15))
-        self.tabs = ttk.Notebook(shell)
+        # Workflow sidebar: numbered steps (and, below them, room for catalog lists).
+        self.sidebar = ttk.Frame(shell, style="Sidebar.TFrame", padding=(14, 20, 12, 14))
+        self.sidebar.pack(side="left", fill="y")
+        self.brand = ttk.Label(self.sidebar, style="SidebarBrand.TLabel")
+        self.brand.pack(anchor="w", padx=(6, 0), pady=(0, 6))
+        self._apply_icons()
+        ttk.Label(self.sidebar, text=f"Version {__version__}", style="SidebarMuted.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 18))
+        ttk.Label(self.sidebar, text="WORKFLOW", style="SidebarSection.TLabel").pack(anchor="w", padx=(6, 0), pady=(0, 6))
+        self.steps_frame = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        self.steps_frame.pack(fill="x")
+        self.sidebar_extra = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
+        self.sidebar_extra.pack(fill="both", expand=True, pady=(18, 0))
+        content = ttk.Frame(shell, padding=(24, 18, 24, 14))
+        content.pack(side="left", fill="both", expand=True)
+        header = ttk.Frame(content); header.pack(fill="x", pady=(0, 12))
+        self.step_title, self.step_caption = tk.StringVar(), tk.StringVar()
+        titles = ttk.Frame(header); titles.pack(side="left", fill="x", expand=True)
+        ttk.Label(titles, textvariable=self.step_title, style="PageTitle.TLabel").pack(anchor="w")
+        ttk.Label(titles, textvariable=self.step_caption, style="Subtitle.TLabel", wraplength=640).pack(anchor="w", pady=(2, 0))
+        # Appearance and documentation live in the menu bar (View, Help).
+        self.text_size = tk.StringVar(value=self.ui.text_size)
+        shell = content  # the footer below belongs to the content column
+        self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
         self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab = [ttk.Frame(self.tabs, padding=14) for _ in range(6)]
-        for tab, label in zip((self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab),
-                              ("Catalogs", "Fields & pairs", "Matching", "Alignment", "Residuals", "Photometry")):
+        # Workflow order: registration precedes the association search in the registered plane.
+        for tab, label in zip((self.catalog_tab, self.visual_tab, self.align_tab, self.match_tab, self.residual_tab, self.photo_tab),
+                              ("Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry")):
             self.tabs.add(tab, text=label)
         self.fields, self.actions, self.column_boxes = {}, [], []
+        self.field_defaults = {}
         self.import_options, self.import_paths = {}, {}
         self.role_info = tk.StringVar(value="Column roles are assigned in Catalogs after loading.")
         self._catalog_ui(paths)
@@ -105,13 +132,20 @@ class CataPackApp:
             "Photometry": "Combine the measurements of accepted matched pairs. Assign magnitude and uncertainty columns in Catalogs, run Matching, and confirm that the measurements refer to a comparable band and calibrated system. Different filters may define a color in Combination instead of an average.",
             "Combination": "Build a new catalog from positional associations and named input columns. Define output columns or CataComb expressions, preview, then Calculate all and Export result. Save recipe preserves the computation and source references; it does not bundle the source files.",
         }
-        def workflow_caption():
-            try:
-                index=self.tabs.index(f"@{self.tabs.winfo_pointerx()-self.tabs.winfo_rootx()},{self.tabs.winfo_pointery()-self.tabs.winfo_rooty()}")
-                return workflow_help[self.tabs.tab(index,"text")]
-            except (tk.TclError,KeyError):
-                return "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a tab for its purpose and prerequisites."
-        hint(self.tabs,workflow_caption,self)
+        self.step_buttons = {}
+        for number, tab in enumerate(self.tabs.tabs(), start=1):
+            label = self.tabs.tab(tab, "text")
+            row = ttk.Frame(self.steps_frame, style="Sidebar.TFrame"); row.pack(fill="x", pady=1)
+            marker = ttk.Frame(row, style="StepMarker.TFrame", width=4); marker.pack(side="left", fill="y")
+            button = ttk.Button(row, text=f"{number}   {label}", style="Step.TButton", takefocus=False,
+                                command=lambda tab=tab: self.tabs.select(tab))
+            button.pack(side="left", fill="x", expand=True)
+            hint(button, workflow_help[label], self)
+            self.step_buttons[str(tab)] = (button, marker)
+        hint(self.tabs, "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a step in the sidebar for its purpose and prerequisites.", self)
+        self._sync_steps()
+        self.catalog_list = CatalogList(self, self.sidebar_extra)
+        self._build_menu()
         from .documentation import bind_documentation
         bind_documentation(root,None,self)
 
@@ -141,6 +175,7 @@ class CataPackApp:
         hint(caption, field_help(name), self)
         variable = tk.StringVar(value=default)
         self.fields[name] = variable
+        self.field_defaults[name] = default
         widget = ttk.Entry(box, textvariable=variable, width=width) if choices is None else ttk.Combobox(box, textvariable=variable, values=choices, width=width, state="readonly")
         widget.pack(fill="x")
         hint(widget, field_help(name), self)
@@ -161,10 +196,7 @@ class CataPackApp:
         table.delete(*table.get_children())
         columns = [str(c) for c in data.columns]
         table["columns"] = columns
-        for col in columns:
-            table.heading(col, text=col)
-            table.column(col, width=220 if col.lower() == "id" or col.lower().endswith("_id") else 135, stretch=False)
-        items = []
+        rows = []
         for row in data.head(150).itertuples(index=False, name=None):
             values = []
             for col, value in zip(columns, row):
@@ -173,8 +205,22 @@ class CataPackApp:
                     shown_unit = "arcsec" if col == "separation_arcsec" else unit
                     values.append(display_number(value, shown_unit) if shown_unit else f"{value:.6g}")
                 else: values.append(str(value))
-            items.append(table.insert("", "end", values=values))
-        return items
+            rows.append(values)
+        # Size columns from the header and the first previewed values in the current font,
+        # so larger text sizes and high-DPI monitors do not truncate them.
+        ui = getattr(table.winfo_toplevel(), "_catapack_ui", None)
+        px = ui.px if ui is not None else (lambda value: value)
+        body = ui.fonts["CataPackBody"] if ui is not None else None
+        heading = ui.fonts["CataPackTableHeading"] if ui is not None else None
+        for index, col in enumerate(columns):
+            table.heading(col, text=col)
+            if body is None:
+                width = 220 if col.lower() == "id" or col.lower().endswith("_id") else 135
+            else:
+                sample = max((body.measure(values[index]) for values in rows[:40]), default=0)
+                width = min(px(320), max(px(70), heading.measure(col)+px(22), sample+px(18)))
+            table.column(col, width=width, stretch=False)
+        return [table.insert("", "end", values=values) for values in rows]
 
     def _catalog_ui(self, paths):
         self.catalog_info = tk.StringVar(value="CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
@@ -186,41 +232,27 @@ class CataPackApp:
         self.import_page, self.roles_page = ttk.Frame(self.catalog_setup), ttk.Frame(self.catalog_setup)
         self.catalog_setup.add(self.import_page, text="Import")
         self.catalog_setup.add(self.roles_page, text="Column roles", state="disabled")
-        title=ttk.Label(self.import_page, text="IMPORT SETTINGS", style="Subtitle.TLabel")
-        title.pack(anchor="w", pady=(0, 8));hint(title,"Choose the file, format profile and table/dataset here. Import preserves original columns and does not require IDs, coordinates or photometry; assign those roles after loading.",self)
+        self.catalog_setup.tab(self.import_page, text="Catalogs")
+        # Programmatic import fields (no widgets): used by load_catalogs(), the paths
+        # argument and scripts; the GUI imports through the single Import window.
         defaults = paths or ("", "")
-        for side, title, default in zip(("left", "right"), ("Reference catalog", "Comparison catalog"), defaults):
-            frame = ttk.LabelFrame(self.import_page, text=title, padding=8)
-            frame.pack(fill="x", pady=(0, 10))
-            hint(frame, ("Reference: the catalog whose spatial coordinate system the other catalog will be transformed into. Choose the astrometrized catalog here for pixel-to-sky registration. " if side == "left" else "Comparison: the catalog to transform into the reference system. It may contain only detector X/Y; RA/Dec are not required for import or pixel registration. ")+"Select the file, inspect its import settings if needed, then load both catalogs. Hover over labels or controls for help.", self)
-            line = ttk.Frame(frame); line.pack(fill="x")
-            caption=ttk.Label(line,text="File");caption.pack(side="left");hint(caption,field_help("path"),self)
-            self._button(line, "Browse…", lambda s=side: self._browse(s)).pack(side="right")
-            path = tk.StringVar(value=str(default))
-            self.fields[side+"_path"] = path
-            entry = ttk.Entry(frame, textvariable=path, width=1)
-            entry.pack(fill="x", pady=(3, 7)); hint(entry, field_help("path"), self)
-            entry.xview_moveto(1)
-            options = [("Profile", "profile", "auto", ["auto", "hugs"]),
-                       ("HDU / dataset", "selector", "", None)]
-            for label, key, val, choices in options:
-                row = ttk.Frame(frame); row.pack(fill="x", pady=3)
-                row.columnconfigure(1, weight=1)
-                caption=ttk.Label(row,text=label,width=15)
-                caption.grid(row=0,column=0,sticky="w",padx=(0,5));hint(caption,field_help(side+"_"+key),self)
-                variable = tk.StringVar(value=val); self.fields[side+"_"+key] = variable
-                widget = ttk.Entry(row, textvariable=variable, width=1) if choices is None else ttk.Combobox(row, textvariable=variable, values=choices, width=1)
-                widget.grid(row=0, column=1, sticky="ew")
-                hint(widget, field_help(side+"_"+key), self)
-            self._button(frame, f"Export {'reference' if side == 'left' else 'comparison'}…", lambda s=side: self.export_catalog(s)).pack(fill="x", pady=(6, 0))
-            preview = self._button(frame, "Import setup / preview...", lambda s=side: self.configure_import(s))
-            preview.pack(fill="x", pady=(6, 0))
-            hint(preview, "Inspect a small sample before loading. Override the text separator or header and review renamed columns without modifying the input file.", self)
-            if Path(str(default)).name == "hugs_cat.txt":
-                self.fields[side+"_profile"].set("hugs")
-        self._button(sidebar.footer, "Load catalogs", self.load_catalogs, style="Accent.TButton").pack(fill="x")
+        for side, default in zip(("left", "right"), defaults):
+            self.fields[side+"_path"] = tk.StringVar(value=str(default))
+            self.fields[side+"_profile"] = tk.StringVar(value="hugs" if Path(str(default)).name == "hugs_cat.txt" else "auto")
+            self.fields[side+"_selector"] = tk.StringVar(value="")
+        self.pending_info = tk.StringVar(value="")
+        intro = ttk.Label(self.import_page, wraplength=270, text=(
+            "Add catalogs opens the import window: choose one or more files, check how they are read and assign "
+            "their column roles once for all of them. The first catalog of a session becomes the reference."))
+        intro.pack(anchor="w", pady=(4, 10))
+        add = self._button(self.import_page, "Add catalogs…", self.open_import, style="Accent.TButton")
+        add.pack(fill="x")
+        hint(add, "Open the import window (also File → Add catalogs…, Ctrl+O, or Add… in the sidebar).", self)
+        ttk.Label(self.import_page, wraplength=270, style="Subtitle.TLabel", text=(
+            "Right-click a catalog in the sidebar to make it the reference, edit its column roles, export it or "
+            "remove it. Column roles of loaded catalogs can be changed on the next page.")).pack(anchor="w", pady=(10, 0))
+        self._button(sidebar.footer, "Add catalogs…", self.open_import, style="Accent.TButton").pack(fill="x")
         self._button(sidebar.footer, "Large catalogs / disk workflow…", self.open_large_catalogs).pack(fill="x", pady=(5,0))
-        ttk.Label(self.import_page, text="Load first. Column roles then becomes available here for spatial coordinates, photometry and optional IDs.", wraplength=270, style="Subtitle.TLabel").pack(anchor="w", pady=5)
         from .gui_columns import ColumnRoleEditor
         self.column_editor = ColumnRoleEditor(self, self.roles_page)
         def setup_help():
@@ -230,9 +262,10 @@ class CataPackApp:
             return ("Import: choose files and parsing options, inspect a bounded preview, then load both catalogs. No ID or coordinate mapping is required at this stage." if tab==0 else
                     "Column roles: available after importing. Assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results.")
         hint(self.catalog_setup,setup_help,self)
-        ttk.Label(main, text="Inspect loaded catalogs", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(main, text="Inspect loaded catalogs", style="Heading.TLabel").pack(anchor="w")
         info = ttk.Label(main, textvariable=self.catalog_info, wraplength=600)
         info.pack(anchor="w", pady=(3, 7))
+        info._catapack_dynamic_wrap = True  # follows the panel width, not the UI scale
         main.bind("<Configure>", lambda event: info.configure(wraplength=max(240, event.width-15)), add="+")
         previews = ttk.Panedwindow(main, orient="vertical")
         previews.pack(fill="both", expand=True)
@@ -246,10 +279,84 @@ class CataPackApp:
         sidebar.install_bindings()
 
     def _browse(self, side):
-        path = filedialog.askopenfilename(parent=self.root, title="Choose a catalog", filetypes=[("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(parent=self.root, title="Choose a catalog", filetypes=CATALOG_TYPES)
         if path:
             self.fields[side+"_path"].set(path)
             self.fields[side+"_profile"].set("hugs" if Path(path).name == "hugs_cat.txt" else "auto")
+
+    def choose_more_comparisons(self):
+        paths = filedialog.askopenfilenames(parent=self.root, title="Choose more comparison catalogs", filetypes=CATALOG_TYPES)
+        self.pending_comparisons += [str(p) for p in paths or () if str(p) not in self.pending_comparisons]
+        self._update_pending_info()
+
+    def clear_more_comparisons(self):
+        self.pending_comparisons = []
+        self._update_pending_info()
+
+    def _update_pending_info(self):
+        names = [catalog_name(p) for p in self.pending_comparisons]
+        self.pending_info.set("None selected." if not names else
+                              f"{len(names)} file{'s' if len(names) != 1 else ''}: " + ", ".join(names[:6]) + (" …" if len(names) > 6 else ""))
+
+    def open_import(self, paths=()):
+        """Open the single import window (several files, one set of column roles)."""
+        if self.busy:
+            self.status.set("Wait for the current operation to finish."); return None
+        from .gui_importer import ImportDialog
+        return ImportDialog(self, paths)
+
+    def import_loaded(self, loaded, notes=(), *, new_session=None):
+        """Add imported (path, options, catalog) triples: a new session or more comparisons."""
+        names = [catalog_name(path) for path, _, _ in loaded]
+        sources = [{"path": path, "options": options} for path, options, _ in loaded]
+        catalogs = [catalog for _, _, catalog in loaded]
+        if self.left is None:
+            self._accept_catalogs(catalogs, names=names, sources=sources)
+            message = f"Imported {len(catalogs)} catalogs: reference {self.reference_name}, {len(catalogs)-1} comparison(s)."
+        else:
+            self._stash_active()
+            taken = {self.reference_name, *(e.name for e in self.comparisons)}
+            for name, source, catalog in zip(names, sources, catalogs):
+                unique = unique_name(name, taken); taken.add(unique)
+                self.comparisons.append(CatalogEntry(unique, catalog, source))
+            if self.right is None:  # reference-only session: the first addition becomes the selected comparison
+                self.active, self.right = 0, self.comparisons[0].catalog
+                self._install_session(clear=False)
+            else:
+                self.catalog_list.refresh(); self._update_catalog_info()
+                self.combinations.update_references(); self.column_editor.set_busy(self.busy)
+            message = f"Added {len(catalogs)} comparison catalog{'s' if len(catalogs) != 1 else ''}."
+        if notes:
+            message += " " + "; ".join(list(notes)[:4]) + (" …" if len(notes) > 4 else "") + "."
+        self.status.set(message)
+
+    def make_reference(self, index):
+        """Swap a comparison with the reference; every result relative to the old one is cleared."""
+        if self.busy or not 0 <= index < len(self.comparisons):
+            return
+        self._stash_active()
+        entry = self.comparisons[index]
+        if any(e.alignment is not None or e.result is not None or e.astrometry is not None for e in self.comparisons):
+            if not messagebox.askokcancel("Make reference",
+                    f"Make {entry.name} the reference?\n\nAlignments, matches and WCS solutions are relative to the "
+                    "reference and will be cleared for every comparison.", parent=self.root):
+                return
+        previous = CatalogEntry(self.reference_name, self.left, self.reference_source)
+        self.reference_name, self.reference_source, self.left = entry.name, entry.source, entry.catalog
+        self.comparisons[index] = previous
+        self.active, self.right = index, previous.catalog
+        self.same_band.set(False)
+        self._install_session(clear=True)
+        self.status.set(f"{entry.name} is now the reference and {previous.name} a comparison. Align and match again.")
+
+    def edit_roles(self, side):
+        """Show Catalogs → Column roles on the reference or the selected comparison page."""
+        frame = self.choose_columns()
+        try:
+            self.column_editor.notebook.select(0 if side == "left" else 1)
+        except tk.TclError:
+            pass
+        return frame
 
     def open_large_catalogs(self):
         from .gui_large import LargeCatalogDialog
@@ -267,7 +374,7 @@ class CataPackApp:
         controls = ttk.Frame(self.match_tab); controls.pack(fill="x")
         self.match_mode=tk.StringVar(value="Auto")
         self.match_unit=tk.StringVar(value="arcsec")
-        self.match_radii={"arcsec":"0.3","pixel":"1.0"}
+        self.match_radii=dict(MATCH_RADII)
         self.match_context=tk.StringVar(value="Automatic: original ICRS positions, or the registered plane after alignment.")
         box=ttk.Frame(controls);box.pack(side="left",padx=(0,14))
         label=ttk.Label(box,text="Coordinate frame");label.pack(anchor="w",pady=(0,4))
@@ -280,7 +387,13 @@ class CataPackApp:
         self.radius_caption.configure(text="Radius [arcsec]")
         box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all"]);box.pack(side="left",padx=(0,14))
         self._button(controls, "Find matches", self.match, style="Accent.TButton").pack(side="left", pady=(20, 0))
+        every = self._button(controls, "Match all", self.match_all)
+        every.pack(side="left", padx=(8, 0), pady=(20, 0))
+        hint(every, "Match every comparison catalog to the reference with this frame, radius and policy. Auto uses each catalog's own alignment when it has one. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
         self._button(controls, "Export results…", self.export_matches).pack(side="left", padx=10, pady=(20, 0))
+        reset = self._button(controls, "Reset fields", self.reset_matching_fields)
+        reset.pack(side="left", pady=(20, 0))
+        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel) and policy (unique). Results are kept.", self)
         ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate", wraplength=1040).pack(anchor="w", pady=(14, 8))
         ttk.Label(self.match_tab,textvariable=self.match_context,wraplength=1040).pack(anchor="w",pady=(0,5))
         self.match_info = tk.StringVar(value="Ambiguous candidates remain available. Matching does not impose photometric band constraints.")
@@ -307,9 +420,15 @@ class CataPackApp:
             box, _ = self._entry(row, label, key, default, width=12, choices=choices)
             box.pack(side="left", padx=(0, 8))
         self._button(row, "Align catalogs", self.align_catalogs, style="Accent.TButton").pack(side="left")
+        every = self._button(row, "Align all", self.align_all)
+        every.pack(side="left", padx=(8, 0))
+        hint(every, "Align every comparison catalog to the reference with these settings and each catalog's own column roles. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
         self._button(row, "Save model…", self.export_model).pack(side="left", padx=10)
         self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left")
         self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left", padx=8)
+        reset = self._button(row, "Reset fields", self.reset_alignment_fields)
+        reset.pack(side="left")
+        hint(reset, "Restore the default tolerance, degree, sample size, initialization and outlier rejection. Results and column roles are kept.", self)
         self.align_info = tk.StringVar(value="Requires sufficient overlap and an initial geometry close to a similarity. Results include residuals and convergence.")
         alignment_summary = ttk.Label(self.align_tab, textvariable=self.align_info, wraplength=1040)
         alignment_summary.pack(anchor="w")
@@ -332,6 +451,9 @@ class CataPackApp:
         ttk.Checkbutton(self.photo_tab, text="The selected measurements are comparable in the same band and photometric system.", variable=self.same_band).pack(anchor="w", pady=12)
         row = ttk.Frame(self.photo_tab); row.pack(fill="x")
         self._button(row, "Combine photometry", self.combine, style="Accent.TButton").pack(side="left")
+        bands = self._button(row, "Combine all by band", self.combine_by_band)
+        bands.pack(side="left", padx=(8, 0))
+        hint(bands, "Average, for each Band / system label declared in Column roles, the magnitudes of the reference and of every matched comparison carrying that label. One output column group per band; the sigma, minimum count and space settings above apply. Comparisons without a match result or band label are listed and skipped.", self)
         self._button(row, "Export photometry…", self.export_photometry).pack(side="left", padx=10)
         self.photo_info = tk.StringVar(value="Missing, zero and negative uncertainties are excluded from weights. The minimum count is enforced after clipping.")
         ttk.Label(self.photo_tab, textvariable=self.photo_info, wraplength=1040).pack(anchor="w", pady=(12, 0))
@@ -351,10 +473,12 @@ class CataPackApp:
         def worker():
             try:
                 result = operation()
-                if self.cancel_event.is_set():
-                    raise CancelledError("Operation cancelled.")
-                self.events.put(("success", accept, result))
+                # Completed work (e.g. a written file) is reported truthfully even
+                # if Cancel was pressed after the last cancellation checkpoint.
+                self.events.put(("success", accept, (result, self.cancel_event.is_set())))
             except Exception as exc:
+                if not isinstance(exc, CancelledError):
+                    log.error("%s failed", name, exc_info=exc)
                 self.events.put(("error", None, exc))
         self.worker = threading.Thread(target=worker, daemon=True)
         self.worker.start()
@@ -370,14 +494,18 @@ class CataPackApp:
             for button in self.actions:
                 button.state(["!disabled"])
             if kind == "success":
+                value, late_cancel = value
                 try:
-                    self.status.set("Completed · table previews: up to 150 rows.")
+                    self.status.set("Completed before the cancellation took effect." if late_cancel else
+                                    "Completed · table previews: up to 150 rows.")
                     accept(value)
                 except Exception as exc:
-                    self.last_error = str(exc); self.status.set(str(exc))
+                    log.error("Applying the result of %s failed", self.active_operation, exc_info=exc)
+                    self.last_error = str(exc); self.status.set(f"{exc} · details: {log_location()}")
             else:
                 self.last_error = str(value)
-                self.status.set("Cancelled." if isinstance(value, CancelledError) else f"Operation failed: {value}")
+                self.status.set("Cancelled." if isinstance(value, CancelledError) else
+                                f"Operation failed: {value or type(value).__name__} · details: {log_location()}")
                 if getattr(self,"active_operation","") in ("Aligning catalogs…","Calibrating catalog WCS…"):
                     self.align_info.set(("Cancelled: " if isinstance(value,CancelledError) else "Failed: ")+str(value)+
                                         (" Previous alignment remains available." if self.alignment is not None else ""))
@@ -404,31 +532,60 @@ class CataPackApp:
                 else:
                     options["hdu"] = int(selector) if selector.isdigit() else selector
             configs.append((path, options))
+        # The single Comparison field is optional when More comparison catalogs are chosen.
+        if not configs[1][0]:
+            configs.pop(1)
+        configs += [(path, self._catalog_options(path)) for path in self.pending_comparisons]
+        if not self._guard(bool(configs[0][0]), "Choose the reference catalog file (Reference catalog → Browse…)."): return
+        if not self._guard(len(configs) >= 2, "Choose at least one comparison catalog: Comparison catalog → Browse…, or More comparison catalogs → Add files…."): return
+        missing = [p for p, _ in configs if not Path(p).is_file()]
+        if not self._guard(not missing, "File not found: " + "; ".join(missing[:3]) + (" …" if len(missing) > 3 else "")): return
         def operation():
             catalogs = []
             for path, options in configs:
                 if self.cancel_event.is_set(): raise CancelledError("Loading cancelled.")
                 catalogs.append(read_catalog(path, **options))
             return catalogs
-        self._start("Loading catalogs...", operation, self._accept_catalogs)
+        def accept(catalogs):
+            self._accept_catalogs(catalogs, names=[catalog_name(p) for p, _ in configs],
+                                  sources=[{"path": p, "options": o} for p, o in configs])
+            self.pending_comparisons = []; self._update_pending_info()
+        self._start("Loading catalogs...", operation, accept)
 
-    def _accept_catalogs(self, catalogs):
+    def _accept_catalogs(self, catalogs, *, names=None, sources=None):
+        """Start a new session: catalogs[0] is the reference, the others comparisons."""
+        if len(catalogs) < 2:
+            raise ValueError("Load a reference and at least one comparison catalog.")
+        names = list(names or [])
+        names += [cat.metadata.get("path") and catalog_name(cat.metadata["path"]) or f"Catalog {i+1}"
+                  for i, cat in enumerate(catalogs[len(names):], start=len(names))]
+        sources = list(sources or [{} for _ in catalogs])
+        taken = set()
+        def name_for(i):
+            value = unique_name(names[i], taken); taken.add(value); return value
+        self.reference_name, self.reference_source = name_for(0), sources[0]
+        self.comparisons = [CatalogEntry(name_for(i), cat, sources[i]) for i, cat in enumerate(catalogs[1:], start=1)]
+        self.active = 0
+        self.left, self.right = catalogs[0], catalogs[1]
+        self.same_band.set(False)
+        self._install_session(clear=True)
+
+    def _install_session(self, *, clear):
+        """Refresh every view for the reference and the selected comparison."""
         self.selected_pair = None
         self.match_rows, self.alignment_rows = {}, {}
-        self.left, self.right = catalogs
-        self.result = self.alignment = self.photometry = self.transformed = None
-        self.astrometry = None
-        self.same_band.set(False)
-        self.alignment_reference_xy = None
+        if clear:
+            self.result = self.alignment = self.photometry = self.transformed = None
+            self.astrometry = None
+            self.alignment_reference_xy = None
+            for entry in self.comparisons:
+                entry.clear_results(); entry.controls = None
         for table in (self.match_table, self.align_table, self.photo_table):
             table.delete(*table.get_children())
         self.match_info.set("New catalogs loaded: run matching again.")
         self.align_info.set("New catalogs loaded: run alignment again.")
-        self.photo_info.set("Combination uses associations from the current comparison.")
-        self.catalog_info.set(f"Reference: {len(self.left):,} sources · Comparison: {len(self.right):,} sources · Repeated IDs: {self.left.summary()['duplicate_id_rows']} / {self.right.summary()['duplicate_id_rows']}")
-        renamed = sum(sum(m["original"] != m["name"] for m in cat.metadata.get("column_name_mapping", [])) for cat in catalogs)
-        if renamed:
-            self.catalog_info.set(self.catalog_info.get()+f" · {renamed} column name(s) renamed; see Import setup / preview.")
+        self.photo_info.set("Pair photometry uses the selected comparison; Combine all by band uses every matched catalog.")
+        self._update_catalog_info()
         self.refresh_catalog_previews()
         for widget, side in self.column_boxes:
             widget["values"] = [""] + list(getattr(self, side).table.columns)
@@ -441,6 +598,252 @@ class CataPackApp:
         self.combinations.use_current()
         self.residuals.data = None
         self.residuals.render(empty=True)
+        self.catalog_list.refresh()
+
+    # -- multi-catalog session ------------------------------------------------
+    def _update_catalog_info(self):
+        if self.left is None or self.right is None:
+            return
+        count = len(self.comparisons) or 1
+        selected = (f"selected comparison {self.comparisons[self.active].name}: " if self.comparisons else "Comparison: ")
+        text = (f"Reference: {len(self.left):,} sources · {count} comparison catalog{'s' if count != 1 else ''} · "
+                f"{selected}{len(self.right):,} sources · Repeated IDs: "
+                f"{self.left.summary()['duplicate_id_rows']} / {self.right.summary()['duplicate_id_rows']}")
+        catalogs = [self.left, *(e.catalog for e in self.comparisons)] if self.comparisons else [self.left, self.right]
+        renamed = sum(sum(m["original"] != m["name"] for m in cat.metadata.get("column_name_mapping", [])) for cat in catalogs)
+        if renamed:
+            text += f" · {renamed} column name(s) renamed; see Import setup / preview."
+        self.catalog_info.set(text)
+
+    def _stash_active(self):
+        """Store the selected comparison's catalog and analysis state in the session."""
+        if not self.comparisons:
+            return
+        entry = self.comparisons[self.active]
+        entry.catalog = self.right
+        for name in STATE:
+            setattr(entry, name, getattr(self, name, None))
+        entry.controls = self.workspace.controls
+        entry.last_fit_specs = self.workspace.last_fit_specs
+        entry.alignment_reference_spec = self.workspace.alignment_reference_spec
+
+    def select_comparison(self, index):
+        """Make another comparison the analysis target, restoring its own results."""
+        if self.busy or not 0 <= index < len(self.comparisons):
+            self.catalog_list.refresh(); return
+        if index == self.active:
+            return
+        self._stash_active()
+        self.active = index
+        entry = self.comparisons[index]
+        self.right = entry.catalog
+        for name in STATE:
+            setattr(self, name, getattr(entry, name))
+        self.photometry = None
+        self._restore_views(entry)
+        self.status.set(f"Selected comparison: {entry.name}" + (f" · last error: {entry.error}" if entry.error else ""))
+
+    def _restore_views(self, entry):
+        self.selected_pair = None
+        self.match_rows, self.alignment_rows = {}, {}
+        for table in (self.match_table, self.align_table, self.photo_table):
+            table.delete(*table.get_children())
+        self._update_catalog_info()
+        self.refresh_catalog_previews()
+        for widget, side in self.column_boxes:
+            widget["values"] = [""] + list(getattr(self, side).table.columns)
+        self.sync_role_bindings()
+        if self.column_editor.signature != self.column_editor.current_signature():
+            self.column_editor.refresh()
+        self.workspace.reset_catalogs(controls=entry.controls)
+        self.workspace.last_fit_specs = entry.last_fit_specs
+        self.workspace.alignment_reference_spec = entry.alignment_reference_spec
+        if self.alignment is not None:
+            self._show_alignment(self.alignment, self.transformed)
+        else:
+            self.align_info.set("This comparison is not aligned yet.")
+        self.refresh_match_frame()
+        if self.result is not None:
+            self._show_match(self.result)
+        else:
+            self.match_info.set("This comparison has no matching result yet.")
+        self.photo_info.set("Pair photometry uses the selected comparison; Combine all by band uses every matched catalog.")
+        self.combinations.result = None
+        self.workspace.pair_source.set("Alignment" if self.alignment is not None and self.result is None else
+                                       "Matching" if self.result is not None else "Manual")
+        self.workspace.render()
+        self.residuals.data = None
+        if self.tabs.select() == str(self.residual_tab) and (self.alignment is not None or self.result is not None):
+            self.residuals.render()
+        else:
+            self.residuals.render(empty=True)
+        self.catalog_list.refresh()
+
+    def _catalog_options(self, path, profile="auto", selector=""):
+        options = {}
+        if profile == "hugs" or Path(path).name == "hugs_cat.txt":
+            options["profile"] = "hugs"
+        if selector:
+            key = "dataset" if Path(path).suffix.lower() in (".h5", ".hd5", ".hdf5") else "hdu"
+            options[key] = int(selector) if key == "hdu" and selector.isdigit() else selector
+        return options
+
+    def add_catalogs(self, paths=None):
+        """Add comparison catalogs to the loaded session, copying the selected comparison's roles."""
+        if not self._guard(self.left is not None and self.right is not None,
+                           "Load a reference and a comparison first; then add more comparisons here."): return
+        if paths is None:
+            paths = filedialog.askopenfilenames(parent=self.root, title="Add comparison catalogs", filetypes=CATALOG_TYPES)
+        paths = [str(p) for p in paths or ()]
+        if not paths: return
+        template = self.right
+        def operation():
+            loaded = []
+            for path in paths:
+                if self.cancel_event.is_set(): raise CancelledError("Loading cancelled.")
+                loaded.append((path, read_catalog(path, **self._catalog_options(path))))
+            return loaded
+        def accept(loaded):
+            self._stash_active()
+            taken = {self.reference_name, *(e.name for e in self.comparisons)}
+            skipped = []
+            for path, cat in loaded:
+                try:
+                    cat = copy_roles(template, cat)
+                except (ValueError, KeyError) as exc:
+                    skipped.append(f"{catalog_name(path)} ({exc})")
+                name = unique_name(catalog_name(path), taken); taken.add(name)
+                self.comparisons.append(CatalogEntry(name, cat, {"path": path, "options": self._catalog_options(path)}))
+            self.catalog_list.refresh(); self._update_catalog_info()
+            self.combinations.update_references()
+            message = f"Added {len(loaded)} comparison catalog{'s' if len(loaded) != 1 else ''}; roles copied from {self.comparisons[self.active].name}."
+            if skipped:
+                message += " Assign roles individually for: " + "; ".join(skipped[:4]) + (" …" if len(skipped) > 4 else "")
+            self.status.set(message)
+        self._start("Adding catalogs…", operation, accept)
+
+    def remove_comparison(self):
+        """Remove the catalog selected in the sidebar (kept name for the API)."""
+        return self.remove_catalog()
+
+    def remove_catalog(self, row=None, *, confirm=True):
+        """Remove the selected sidebar catalog: "ref" or "c<index>".
+
+        Removing the reference promotes the first comparison (results relative to
+        the old reference are cleared); removing the last comparison leaves a
+        reference-only session to which comparisons can be added again.
+        """
+        if self.busy or self.left is None:
+            return
+        if row is None:
+            selected = self.catalog_list.tree.selection()
+            row = selected[0] if selected else (f"c{self.active}" if self.comparisons else "ref")
+        self._stash_active()
+        if row == "ref":
+            if confirm and not messagebox.askokcancel("Remove reference", (
+                    f"Remove the reference {self.reference_name} from the session?\n\n" +
+                    (f"{self.comparisons[0].name} becomes the reference; alignments, matches and WCS solutions "
+                     "are cleared for every comparison." if self.comparisons else
+                     "The session becomes empty.")), parent=self.root):
+                return
+            removed = self.reference_name
+            if not self.comparisons:
+                self._clear_session()
+            else:
+                promoted = self.comparisons.pop(0)
+                self.reference_name, self.reference_source, self.left = promoted.name, promoted.source, promoted.catalog
+                if self.comparisons:
+                    self.active, self.right = 0, self.comparisons[0].catalog
+                    self._install_session(clear=True)
+                else:
+                    self._reference_only()
+            self.status.set(f"Removed {removed}." + (f" {self.reference_name} is now the reference." if self.left is not None else ""))
+            return
+        index = int(row[1:])
+        if not 0 <= index < len(self.comparisons):
+            return
+        removed = self.comparisons.pop(index)
+        if not self.comparisons:
+            self._reference_only()
+        else:
+            if index < self.active or self.active >= len(self.comparisons):
+                self.active = max(0, self.active-1) if index < self.active else len(self.comparisons)-1
+            entry = self.comparisons[self.active]
+            self.right = entry.catalog
+            for name in STATE:
+                setattr(self, name, getattr(entry, name))
+            self.photometry = None
+            self._restore_views(entry)
+        self.combinations.update_references()
+        self.status.set(f"Removed {removed.name} from the session." +
+                        (" Add comparison catalogs to continue (Add…)." if not self.comparisons else ""))
+
+    def _reset_views(self):
+        self.selected_pair = None
+        self.match_rows, self.alignment_rows = {}, {}
+        for name in STATE:
+            setattr(self, name, None)
+        self.photometry = None
+        for table in (self.match_table, self.align_table, self.photo_table):
+            table.delete(*table.get_children())
+        self.refresh_catalog_previews()
+        self.sync_role_bindings()
+        self.column_editor.refresh()
+        self.workspace.catalog_key = self.workspace.current_key()
+        self.workspace.render(empty=True)
+        self.residuals.data = None
+        self.residuals.render(empty=True)
+        self.combinations.use_current()
+        self.catalog_list.refresh()
+
+    def _reference_only(self):
+        """Session with a reference and no comparison yet (after removing the last one)."""
+        self.comparisons, self.active, self.right = [], 0, None
+        self._reset_views()
+        self.catalog_info.set(f"Reference: {len(self.left):,} sources · no comparison catalog. Use Add… to add comparisons.")
+        self.match_info.set("Add a comparison catalog first.")
+        self.align_info.set("Add a comparison catalog first.")
+
+    def _clear_session(self):
+        self.left = self.right = None
+        self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
+        self._reset_views()
+        self.catalog_setup.tab(self.roles_page, state="disabled")
+        self.catalog_setup.select(self.import_page)
+        self.catalog_info.set("CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
+
+    def _roles_applied(self, left, right, copied=None):
+        """Install re-roled catalogs, clearing only the results they invalidate."""
+        if not self.comparisons:
+            self._accept_catalogs([left, right]); return
+        def signature(cat):
+            return (repr(cat.sky), cat.id_column, repr(cat.metadata.get("gui_column_roles")))
+        reference_changed = signature(left) != signature(self.left)
+        self._stash_active()
+        for index, catalog in (copied or {}).items():
+            entry = self.comparisons[index]
+            if signature(catalog) != signature(entry.catalog):
+                entry.clear_results(); entry.controls = None
+            entry.catalog = catalog
+        active = self.comparisons[self.active]
+        active.catalog = right
+        active.clear_results(); active.controls = None
+        if reference_changed:
+            for entry in self.comparisons:
+                entry.clear_results(); entry.controls = None
+        self.left, self.right = left, right
+        for name in STATE:
+            setattr(self, name, None)
+        self.photometry = None
+        self.same_band.set(False)
+        self._install_session(clear=False)
+
+    def session_catalogs(self):
+        """Return [(name, entry or None, catalog)] for the reference and every comparison."""
+        self._stash_active()
+        if not self.comparisons:
+            return [(self.reference_name or "Reference", None, self.left), ("Comparison", None, self.right)]
+        return [(self.reference_name or "Reference", None, self.left), *((e.name, e, e.catalog) for e in self.comparisons)]
 
     def choose_columns(self):
         from .gui_columns import choose_columns
@@ -455,11 +858,34 @@ class CataPackApp:
             roles=ColumnRoles.from_catalog(cat)
             columns=(cat.sky.ra,cat.sky.dec) if roles.spatial=="Sky" and cat.sky else (roles.x,roles.y)
             self.fields[prefix+"_x"].set(columns[0]); self.fields[prefix+"_y"].set(columns[1])
-            self.fields[prefix+"_priority"].set(roles.priority)
+            self.fields[prefix+"_priority"].set(roles.sampling)
             self.fields[side+"_mag"].set(roles.magnitude); self.fields[side+"_error"].set(roles.error)
             descriptions.append(("Reference: " if side=="left" else "Comparison: ")+roles.description(cat))
             if side=="left": self.tan.set(roles.spatial=="Sky")
         self.role_info.set("\n".join(descriptions))
+
+    ALIGNMENT_FIELDS = ("tolerance", "degree", "sample", "strategy", "rejection")
+
+    def reset_alignment_fields(self):
+        """Restore the Alignment settings to their defaults (results and roles are kept)."""
+        for key in self.ALIGNMENT_FIELDS:
+            self.fields[key].set(self.field_defaults[key])
+        self.status.set("Alignment settings restored to their defaults.")
+
+    def reset_matching_fields(self):
+        """Restore the Matching frame, per-unit radii and policy to their defaults (results are kept)."""
+        self.match_mode.set("Auto")
+        self.match_radii = dict(MATCH_RADII)
+        self.fields["policy"].set(self.field_defaults["policy"])
+        mode, unit = self.matching_frame()
+        default = MATCH_RADII.get(unit)
+        if default is None:
+            try: default = f"{(.3*u.arcsec).to_value(u.Unit(unit)):g}"
+            except (ValueError, u.UnitConversionError): default = "1.0"
+        self.fields["radius"].set(default)
+        self.match_unit.set(unit)
+        self.refresh_match_frame()
+        self.status.set("Matching settings restored to their defaults.")
 
     def matching_frame(self):
         mode=self.match_mode.get()
@@ -523,11 +949,9 @@ class CataPackApp:
             for table in (self.match_table,self.align_table):
                 if table.selection():table.selection_remove(*table.selection())
             self.result,self.photometry=result,None;self.combinations.result=None
-            s=result.summary();key="median_distance" if result.distance_column=="distance" else "median_separation_arcsec"
-            self.match_info.set(f"{mode}: {s['candidate_pairs']:,} candidates · {s['accepted_pairs']:,} accepted · {s['ambiguous_candidate_pairs']:,} ambiguous · median {display_number(s[key],unit)} {unit}")
-            items=self._show(self.match_table,result.candidates,unit=unit)
-            self.match_rows={item:(int(row.left_index),int(row.right_index),bool(row.accepted),float(result.candidates[result.distance_column].iloc[i]))
-                             for i,(item,row) in enumerate(zip(items,result.candidates.head(150).itertuples()))}
+            if self.comparisons: self.comparisons[self.active].error=None
+            self._show_match(result)
+            self.catalog_list.refresh()
             self.residuals.source.set("Matching");self.workspace.pair_source.set("Matching")
             self.workspace.render()
             if self.tabs.select()==str(self.residual_tab):self.residuals.render()
@@ -537,6 +961,29 @@ class CataPackApp:
                                      invalid="exclude",cancel=self.cancel_event.is_set,**options)
         self._start("Finding matches…",operation,accept)
 
+    @staticmethod
+    def _match_frame_of(result):
+        frame = result.config.get("context", {}).get("frame") if result.config.get("metric") == "planar" else None
+        return {"aligned": "Aligned plane", "native": "Native plane"}.get(frame, "Original sky"), result.distance_unit
+
+    def _show_match(self, result):
+        mode, unit = self._match_frame_of(result)
+        s=result.summary();key="median_distance" if result.distance_column=="distance" else "median_separation_arcsec"
+        self.match_info.set(f"{mode}: {s['candidate_pairs']:,} candidates · {s['accepted_pairs']:,} accepted · {s['ambiguous_candidate_pairs']:,} ambiguous · median {display_number(s[key],unit)} {unit}")
+        items=self._show(self.match_table,result.candidates,unit=unit)
+        self.match_rows={item:(int(row.left_index),int(row.right_index),bool(row.accepted),float(result.candidates[result.distance_column].iloc[i]))
+                         for i,(item,row) in enumerate(zip(items,result.candidates.head(150).itertuples()))}
+
+    def _show_alignment(self, result, catalog):
+        s = result.summary()
+        self.align_info.set(f"{s['pairs']:,} pairs · RMS X/Y {display_number(s['rms_x'], s['unit'])} / {display_number(s['rms_y'], s['unit'])} {s['unit']} · stable: {'yes' if s['converged'] else 'no'} · {s['initialization']}")
+        extrapolated = catalog.metadata.get("alignment_extrapolated_rows", 0) if catalog is not None else 0
+        if extrapolated:
+            self.align_info.set(self.align_info.get()+f" · {extrapolated:,} extrapolated")
+        items = self._show(self.align_table, result.pairs, unit=result.model.unit)
+        self.alignment_rows = {item: (int(row.reference_index), int(row.moving_index), True, None)
+                               for item, row in zip(items, result.pairs.head(150).itertuples())}
+
     def align_catalogs(self):
         if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
         from .gui_roles import ColumnRoles
@@ -544,44 +991,18 @@ class CataPackApp:
                            "Assign a spatial reference for both catalogs in Catalogs → Column roles before alignment."):
             self.choose_columns();return
         try:
-            columns = (self.fields["moving_x"].get(), self.fields["moving_y"].get())
-            reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
-            moving_priority = self.fields["moving_priority"].get()
-            reference_priority = self.fields["reference_priority"].get()
-            use_tan = self.tan.get()
-            reference_is_sky = self.left.sky is not None and reference_columns == (self.left.sky.ra, self.left.sky.dec)
-            moving_is_sky = self.right.sky is not None and columns == (self.right.sky.ra, self.right.sky.dec)
-            sky_seeded = moving_is_sky and (use_tan or reference_is_sky)
-            seed_radius = self.angular_match_radius() if sky_seeded else None
-            from .gui_roles import ColumnRoles
-            native_unit = (self.left.sky.ra_unit if reference_is_sky and self.left.sky.ra_unit == self.left.sky.dec_unit else "native") if reference_is_sky else ColumnRoles.from_catalog(self.left).unit
-            if not all(columns) or not all(reference_columns):
-                self.status.set("Assign spatial references in Catalogs → Column roles first.")
-                self.choose_columns(); return
-            options = dict(tolerance=float(self.fields["tolerance"].get()), degree=int(self.fields["degree"].get()),
-                           max_stars=int(self.fields["sample"].get()), unit="arcsec" if use_tan else native_unit,
-                           max_trials=3000, cancel=self.cancel_event.is_set,
-                           strategy=self.fields["strategy"].get(), rejection=self.fields["rejection"].get())
+            settings = self._alignment_settings()
         except ValueError:
             self.status.set("Check tolerance, degree and sample size."); return
+        columns = (self.fields["moving_x"].get(), self.fields["moving_y"].get())
+        moving_priority = self.fields["moving_priority"].get()
+        reference_columns, use_tan, options = settings["reference_columns"], settings["use_tan"], settings["options"]
+        if not all(columns) or not all(reference_columns):
+            self.status.set("Assign spatial references in Catalogs → Column roles first.")
+            self.choose_columns(); return
+        moving_catalog = self.right
         def operation():
-            from .registration import register_catalogs
-            registered = register_catalogs(self.right, self.left, moving_columns=columns,
-                reference_columns=reference_columns, reference_sky=use_tan,
-                sky_seed_radius=seed_radius*u.arcsec if sky_seeded else None,
-                moving_priority=ColumnRoles.from_catalog(self.right).priority_values(self.right,moving_priority) if not sky_seeded else None,
-                reference_priority=ColumnRoles.from_catalog(self.left).priority_values(self.left,reference_priority) if not sky_seeded else None,
-                **options)
-            result, catalog = registered.alignment, registered.catalog
-            reference = project_sky(self.left)[0] if use_tan else self.left.table[list(reference_columns)].to_numpy(float)
-            if result.model.degree > 1:
-                from scipy.spatial import Delaunay
-                moving = self.right.table[list(columns)].to_numpy(float)
-                normalized = (moving-result.model.center)/result.model.scale
-                hull = Delaunay(normalized[result.pairs.moving_index.to_numpy()])
-                catalog.metadata["alignment_extrapolated_rows"] = int((hull.find_simplex(normalized) < 0).sum())
-            catalog.metadata["alignment_initialization"] = result.initialization
-            return result, catalog, reference
+            return self._align_pair(moving_catalog, columns, moving_priority, settings)
         def accept(value):
             result, catalog, reference = value
             specs = None
@@ -594,6 +1015,181 @@ class CataPackApp:
             self.accept_alignment(result, catalog, reference, specs=specs,
                                   plot_reference={"mode": "TAN" if use_tan else "Columns", "columns": list(reference_columns), "unit": options["unit"]})
         self._start("Aligning catalogs…", operation, accept)
+
+    def _alignment_settings(self):
+        """Snapshot reference-side alignment settings on the Tk thread (ValueError if invalid)."""
+        from .gui_roles import ColumnRoles
+        reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
+        use_tan = self.tan.get()
+        reference_is_sky = self.left.sky is not None and reference_columns == (self.left.sky.ra, self.left.sky.dec)
+        native_unit = (self.left.sky.ra_unit if reference_is_sky and self.left.sky.ra_unit == self.left.sky.dec_unit else "native") if reference_is_sky else ColumnRoles.from_catalog(self.left).unit
+        options = dict(tolerance=float(self.fields["tolerance"].get()), degree=int(self.fields["degree"].get()),
+                       max_stars=int(self.fields["sample"].get()), unit="arcsec" if use_tan else native_unit,
+                       max_trials=3000, cancel=self.cancel_event.is_set,
+                       strategy=self.fields["strategy"].get(), rejection=self.fields["rejection"].get())
+        try:
+            seed_radius = self.angular_match_radius()
+        except ValueError:
+            seed_radius = None
+        return {"reference": self.left, "reference_columns": reference_columns, "use_tan": use_tan,
+                "reference_is_sky": reference_is_sky, "reference_priority": self.fields["reference_priority"].get(),
+                "seed_radius": seed_radius, "options": options}
+
+    def _align_pair(self, moving, columns, moving_priority, settings):
+        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy)."""
+        from .gui_roles import ColumnRoles
+        from .registration import register_catalogs
+        reference = settings["reference"]
+        reference_columns, use_tan = settings["reference_columns"], settings["use_tan"]
+        moving_is_sky = moving.sky is not None and tuple(columns) == (moving.sky.ra, moving.sky.dec)
+        sky_seeded = moving_is_sky and (use_tan or settings["reference_is_sky"])
+        if sky_seeded and settings["seed_radius"] is None:
+            raise ValueError("Check the Matching radius used for sky seeds.")
+        registered = register_catalogs(moving, reference, moving_columns=columns,
+            reference_columns=reference_columns, reference_sky=use_tan,
+            sky_seed_radius=settings["seed_radius"]*u.arcsec if sky_seeded else None,
+            moving_priority=ColumnRoles.from_catalog(moving).priority_values(moving, moving_priority) if not sky_seeded else None,
+            reference_priority=ColumnRoles.from_catalog(reference).priority_values(reference, settings["reference_priority"]) if not sky_seeded else None,
+            **settings["options"])
+        result, catalog = registered.alignment, registered.catalog
+        reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
+        if result.model.degree > 1:
+            from scipy.spatial import Delaunay
+            points = moving.table[list(columns)].to_numpy(float)
+            normalized = (points-result.model.center)/result.model.scale
+            hull = Delaunay(normalized[result.pairs.moving_index.to_numpy()])
+            catalog.metadata["alignment_extrapolated_rows"] = int((hull.find_simplex(normalized) < 0).sum())
+        catalog.metadata["alignment_initialization"] = result.initialization
+        return result, catalog, reference_xy
+
+    def _run_all(self, title, job, accept_entry, finish):
+        """Run job(entry) for every comparison in one worker; failures are recorded, not fatal."""
+        if not self._guard(self.left is not None and len(self.comparisons) >= 1, "Load a reference and comparison catalogs first."): return
+        self._stash_active()
+        entries = list(enumerate(self.comparisons))
+        def operation():
+            outcomes = []
+            for index, entry in entries:
+                if self.cancel_event.is_set():
+                    outcomes.append((index, CancelledError("Cancelled before this catalog."))); continue
+                try:
+                    outcomes.append((index, job(entry)))
+                except CancelledError as exc:
+                    outcomes.append((index, exc))
+                except Exception as exc:  # recorded per catalog and summarised
+                    log.info("%s failed for %s: %s", title, entry.name, exc)
+                    outcomes.append((index, exc))
+            return outcomes
+        def accept(outcomes):
+            done, failed, cancelled = [], [], 0
+            for index, value in outcomes:
+                entry = self.comparisons[index]
+                if isinstance(value, CancelledError):
+                    cancelled += 1
+                elif isinstance(value, Exception):
+                    entry.error = f"{title}: {value}"; failed.append(f"{entry.name}: {value}")
+                else:
+                    entry.error = None; accept_entry(index, entry, value); done.append(entry.name)
+            summary = f"{title}: {len(done)}/{len(outcomes)} catalogs completed"
+            if failed: summary += f" · {len(failed)} failed (marked in the sidebar): " + "; ".join(failed[:3]) + (" …" if len(failed) > 3 else "")
+            if cancelled: summary += f" · {cancelled} cancelled"
+            finish(summary)
+            self.catalog_list.refresh()
+            self.status.set(summary)
+            if failed:
+                self.last_error = summary
+        self._start(f"{title}…", operation, accept)
+
+    def align_all(self):
+        """Align every comparison to the reference with the current settings."""
+        from .gui_roles import ColumnRoles
+        if not self._guard(self.left is not None and self.comparisons, "Load a reference and comparison catalogs first."): return
+        if not self._guard(ColumnRoles.from_catalog(self.left).spatial != "None",
+                           "Assign a spatial reference for the reference catalog in Catalogs → Column roles."):
+            self.choose_columns(); return
+        try:
+            settings = self._alignment_settings()
+        except ValueError:
+            self.status.set("Check tolerance, degree and sample size."); return
+        plot_reference = {"mode": "TAN" if settings["use_tan"] else "Columns",
+                          "columns": list(settings["reference_columns"]), "unit": settings["options"]["unit"]}
+        def job(entry):
+            columns, priority, roles = spatial_columns(entry.catalog)
+            if roles.spatial == "None" or not all(columns):
+                raise ValueError("no spatial reference assigned in Column roles")
+            return self._align_pair(entry.catalog, columns, priority, settings)
+        def accept_entry(index, entry, value):
+            result, catalog, reference_xy = value
+            if entry.result is not None and entry.result.config.get("context", {}).get("frame") == "aligned":
+                entry.result = None
+            entry.alignment, entry.transformed, entry.alignment_reference_xy = result, catalog, reference_xy
+            entry.last_fit_specs, entry.alignment_reference_spec = None, plot_reference
+            if catalog.sky and catalog.sky.ra == "ra_aligned":
+                catalog.metadata["units"] = {**catalog.metadata.get("units", {}), "ra_aligned": "deg", "dec_aligned": "deg"}
+        def finish(summary):
+            entry = self.comparisons[self.active]
+            for name in STATE:
+                setattr(self, name, getattr(entry, name))
+            self._restore_views(entry)
+            self.align_info.set(summary + (f" · selected: {self.align_info.get()}" if entry.alignment is not None else ""))
+        self._run_all("Align all", job, accept_entry, finish)
+
+    def match_all(self):
+        """Match every comparison to the reference; Auto uses each catalog's own alignment."""
+        if not self._guard(self.left is not None and self.comparisons, "Load a reference and comparison catalogs first."): return
+        self.refresh_match_frame()
+        try:
+            current_unit = self.match_unit.get()
+            radii = {**self.match_radii, current_unit: self.fields["radius"].get()}
+            requested, policy = self.match_mode.get(), self.fields["policy"].get()
+            reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
+        except (ValueError, KeyError) as exc:
+            self.status.set(str(exc)); return
+        reference = self.left
+        def radius_for(unit):
+            text = radii.get(unit)
+            if text is None:
+                try: return float((.3*u.arcsec).to_value(u.Unit(unit)))
+                except (ValueError, u.UnitConversionError): return 1.
+            return float(text)
+        def job(entry):
+            from .gui_roles import ColumnRoles
+            moving = entry.catalog
+            mode = requested
+            if mode == "Auto":
+                mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
+            if mode == "Original sky":
+                if reference.sky is None or moving.sky is None:
+                    raise ValueError("needs RA/Dec on both catalogs, or an alignment")
+                return mode, crossmatch(reference, moving, radius=radius_for("arcsec")*u.arcsec, policy=policy,
+                                        cancel=self.cancel_event.is_set)
+            if mode == "Aligned plane":
+                if entry.alignment is None or entry.transformed is None or entry.alignment_reference_xy is None:
+                    raise ValueError("not aligned yet")
+                unit = entry.alignment.model.unit
+                columns, _, _ = spatial_columns(moving)
+                return mode, crossmatch_planar(reference, moving, radius=radius_for(unit), unit=unit, policy=policy,
+                    invalid="exclude", cancel=self.cancel_event.is_set, left_xy=entry.alignment_reference_xy,
+                    right_xy=entry.transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan),
+                    left_columns=reference_columns, right_columns=columns,
+                    context={"frame": "aligned", "model": entry.alignment.model.to_dict(),
+                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")})
+            a, b = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(moving)
+            if not a.x or not a.y or not b.x or not b.y: raise ValueError("native X/Y not assigned")
+            if a.unit != b.unit: raise ValueError("native-plane units differ; register first")
+            return mode, crossmatch_planar(reference, moving, radius=radius_for(a.unit), unit=a.unit, policy=policy,
+                invalid="exclude", cancel=self.cancel_event.is_set, left_columns=(a.x, a.y), right_columns=(b.x, b.y),
+                context={"frame": "native"})
+        def accept_entry(index, entry, value):
+            entry.result = value[1]
+        def finish(summary):
+            entry = self.comparisons[self.active]
+            for name in STATE:
+                setattr(self, name, getattr(entry, name))
+            self.photometry = None
+            self._restore_views(entry)
+            self.match_info.set(summary + (f" · selected: {self.match_info.get()}" if entry.result is not None else ""))
+        self._run_all("Match all", job, accept_entry, finish)
 
     def solve_wcs_dialog(self):
         if not self._guard(self.left is not None and self.right is not None and self.left.sky is not None,
@@ -628,8 +1224,11 @@ class CataPackApp:
             strategy = self.fields["strategy"].get()
             moving_priority = self.fields["moving_priority"].get()
             reference_priority = self.fields["reference_priority"].get()
-            mp = roles.priority_values(self.right,moving_priority)
-            rp = ColumnRoles.from_catalog(self.left).priority_values(self.left,reference_priority)
+            try:
+                mp = roles.priority_values(self.right,moving_priority)
+                rp = ColumnRoles.from_catalog(self.left).priority_values(self.left,reference_priority)
+            except ValueError as exc:
+                messagebox.showerror("WCS settings", f"Sampling priority: {exc}", parent=dialog); return
             dialog.destroy()
             def work():
                 from .astrometry import solve_wcs
@@ -670,14 +1269,9 @@ class CataPackApp:
         self.alignment_reference_xy = reference
         self.workspace.last_fit_specs = specs
         self.workspace.alignment_reference_spec = plot_reference or (specs or {}).get("left")
-        s = result.summary()
-        self.align_info.set(f"{s['pairs']:,} pairs · RMS X/Y {display_number(s['rms_x'], s['unit'])} / {display_number(s['rms_y'], s['unit'])} {s['unit']} · stable: {'yes' if s['converged'] else 'no'} · {s['initialization']}")
-        extrapolated = catalog.metadata.get("alignment_extrapolated_rows", 0)
-        if extrapolated:
-            self.align_info.set(self.align_info.get()+f" · {extrapolated:,} extrapolated")
-        items = self._show(self.align_table, result.pairs, unit=result.model.unit)
-        self.alignment_rows = {item: (int(row.reference_index), int(row.moving_index), True, None)
-                               for item, row in zip(items, result.pairs.head(150).itertuples())}
+        if self.comparisons: self.comparisons[self.active].error = None
+        self._show_alignment(result, catalog)
+        self.catalog_list.refresh()
         self.residuals.source.set("Alignment")
         self.workspace.pair_source.set("Alignment")
         self.workspace.render()
@@ -707,18 +1301,155 @@ class CataPackApp:
         self.residuals.draw_selection()
         self.residuals.canvas.draw_idle()
 
+    STEP_CAPTIONS = {
+        "Catalogs": "Load the input catalogs and assign their column roles once for the whole workflow.",
+        "Fields & pairs": "Inspect the fields visually and confirm manual control pairs.",
+        "Matching": "Associate sources within a radius and review ambiguous neighbours.",
+        "Alignment": "Transform the comparison into the reference coordinate system.",
+        "Residuals": "Check positional differences after matching or fitting.",
+        "Photometry": "Combine comparable magnitudes of associated sources.",
+        "Combination": "Build a new catalog from associations, named columns and expressions.",
+    }
+
+    def _build_menu(self):
+        """Native File / View / Help menu bar with keyboard shortcuts."""
+        bar = tk.Menu(self.root)
+        file = tk.Menu(bar, tearoff=False)
+        file.add_command(label="Add catalogs…", accelerator="Ctrl+O", command=self.open_import)
+        file.add_command(label="Large catalogs / disk workflow…", command=self.open_large_catalogs)
+        file.add_separator()
+        file.add_command(label="Open combination recipe…", command=lambda: self.combinations.open_recipe())
+        file.add_command(label="Save combination recipe…", command=lambda: self.combinations.save_recipe())
+        file.add_separator()
+        export = tk.Menu(file, tearoff=False)
+        export.add_command(label="Reference catalog…", command=lambda: self.export_catalog("left"))
+        export.add_command(label="Selected comparison catalog…", command=lambda: self.export_catalog("right"))
+        export.add_command(label="Transformed coordinates…", command=lambda: self.export_catalog("transformed"))
+        export.add_separator()
+        export.add_command(label="Alignment model…", command=self.export_model)
+        export.add_command(label="Matching results…", command=self.export_matches)
+        export.add_command(label="Photometry…", command=self.export_photometry)
+        export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
+        file.add_cascade(label="Export", menu=export)
+        file.add_separator()
+        file.add_command(label="Exit", accelerator="Alt+F4", command=self._close)
+        bar.add_cascade(label="File", menu=file, underline=0)
+        view = tk.Menu(bar, tearoff=False)
+        steps = tk.Menu(view, tearoff=False)
+        for number, tab in enumerate(self.tabs.tabs(), start=1):
+            steps.add_command(label=f"{number}  {self.tabs.tab(tab, 'text')}", accelerator=f"Ctrl+{number}",
+                              command=lambda tab=tab: self.tabs.select(tab))
+            self.root.bind(f"<Control-Key-{number}>", lambda _, tab=tab: self.tabs.select(tab))
+        view.add_cascade(label="Go to step", menu=steps)
+        view.add_separator()
+        theme = tk.Menu(view, tearoff=False)
+        for name in THEMES:
+            theme.add_radiobutton(label=name, value=name, variable=self.theme_name, command=self.change_theme)
+        view.add_cascade(label="Theme", menu=theme)
+        size = tk.Menu(view, tearoff=False)
+        for label in TEXT_SIZES:
+            size.add_radiobutton(label=label, value=label, variable=self.text_size, command=self.change_text_size)
+        view.add_cascade(label="Text size", menu=size)
+        bar.add_cascade(label="View", menu=view, underline=0)
+        help_menu = tk.Menu(bar, tearoff=False)
+        help_menu.add_command(label="Help for this step", accelerator="F1", command=lambda: self.show_documentation())
+        help_menu.add_command(label="Manual", command=lambda: self.show_documentation("index"))
+        help_menu.add_command(label="Getting started", command=lambda: self.show_documentation("quickstart"))
+        help_menu.add_separator()
+        help_menu.add_command(label="Open log folder", command=self.open_log_folder)
+        help_menu.add_separator()
+        help_menu.add_command(label="About CataPack", command=self.show_about)
+        bar.add_cascade(label="Help", menu=help_menu, underline=0)
+        self.root.configure(menu=bar)
+        self.root.bind("<Control-o>", lambda _: self.open_import())
+        self.menu_bar = bar
+        self.menus = {"file": file, "export": export, "view": view, "help": help_menu}
+
+    def open_log_folder(self):
+        from .gui_log import log_location, _log_directory
+        folder = Path(log_location()).parent if Path(log_location()).is_file() else _log_directory()
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            import os, subprocess, sys
+            if sys.platform == "win32":
+                os.startfile(folder)  # noqa: S606 — opens Explorer on a local folder
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+        except OSError as exc:
+            self.status.set(f"Log folder: {folder} ({exc})")
+
+    def show_about(self):
+        messagebox.showinfo("About CataPack", f"CataPack {__version__}\n\n"
+            "Astronomical catalog registration, matching, photometry and combination.\n\n"
+            "Original CataPack: Paolo Montegriffo, 2001–2006 INAF — Osservatorio Astronomico di Bologna.\n"
+            "Python modernization: Luca Rosignoli and contributors.\n\n"
+            "Licensed under GPL-2.0-or-later. Private beta: validate associations and WCS before scientific use.",
+            parent=self.root)
+
+    def _sync_steps(self):
+        """Highlight the active workflow step and show its title in the page header."""
+        current = self.tabs.select()
+        for tab, (button, marker) in getattr(self, "step_buttons", {}).items():
+            active = tab == current
+            button.configure(style="StepActive.TButton" if active else "Step.TButton")
+            marker.configure(style="StepMarkerActive.TFrame" if active else "StepMarker.TFrame")
+        if current:
+            label = self.tabs.tab(current, "text")
+            self.step_title.set(f"{self.tabs.index(current)+1}  ·  {label}")
+            self.step_caption.set(self.STEP_CAPTIONS.get(label, ""))
+
+    def change_text_size(self):
+        if self.ui.set_text_size(self.text_size.get()):
+            self._save_preferences()
+
     def _tab_changed(self, _=None):
+        self._sync_steps()
         if self.busy: return
         if hasattr(self, "workspace") and self.tabs.select() == str(self.visual_tab):
-            if not self.workspace.views and self.left is not None: self.workspace.reset_catalogs()
+            # A failed render must not discard manual controls; reset only for new catalogs.
+            if self.left is not None and self.right is not None and self.workspace.catalog_key != self.workspace.current_key(): self.workspace.reset_catalogs()
             else: self.workspace.render()
         if hasattr(self, "combinations") and self.tabs.select() == str(self.combination_tab):
             self.combinations.update_references()
         if hasattr(self, "residuals") and self.tabs.select() == str(self.residual_tab):
             if self.alignment is not None or self.result is not None: self.residuals.render()
 
+    def _apply_icons(self):
+        """Window/taskbar icon and the sidebar mark, at the current UI scale."""
+        from .gui_assets import mark_image, window_icons
+        try:
+            self._icon_images = window_icons(self.root)
+            self.root.iconphoto(True, *self._icon_images)
+            self._brand_image = mark_image(self.root, self.ui.px(46))
+            self.brand.configure(image=self._brand_image, text="")
+        except (tk.TclError, OSError):  # assets missing from a partial install: keep the text brand
+            self.brand.configure(text="CataPack")
+
+    def _scale_changed(self, ui):
+        """Monitor DPI or text size changed: restyle, resize limits and plots."""
+        self.colors = apply_theme(self.root, self.theme_name.get(), ui)
+        if hasattr(self, "brand"):
+            self._apply_icons()
+        area = monitor_work_area(self.root)
+        screen_w, screen_h = ((area[2]-area[0], area[3]-area[1]) if area else
+                              (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+        self.root.minsize(min(ui.px(1050), screen_w-ui.px(40)), min(ui.px(700), screen_h-ui.px(80)))
+        for owner in (getattr(self, "workspace", None), getattr(self, "residuals", None)):
+            canvas = getattr(owner, "canvas", None)
+            if canvas is not None:
+                try:
+                    if canvas.get_tk_widget().winfo_ismapped():
+                        canvas._update_device_pixel_ratio()
+                    else:  # hidden plots resize when shown; only record the new ratio
+                        canvas._set_device_pixel_ratio(round(ui.dpi/96, 2))
+                except (AttributeError, tk.TclError): pass
+        if hasattr(self, "workspace") and not self.busy:
+            self.workspace.theme_changed()
+            if self.residuals.data is not None: self.residuals.render()
+            else: self.residuals.theme_changed()
+
     def change_theme(self):
-        self.colors = apply_theme(self.root, self.theme_name.get())
+        self.colors = apply_theme(self.root, self.theme_name.get(), self.ui)
         self.catalog_layout.inspector.theme_changed(self.colors)
         self.workspace.layout.inspector.theme_changed(self.colors)
         if hasattr(self, "combinations"):
@@ -733,7 +1464,8 @@ class CataPackApp:
         preferences = {"theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
                        "field_aspect": self.workspace.aspect.get(),
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
-                       "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get()}
+                       "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),
+                       "text_size": self.ui.text_size}
         try: write_preferences(self.settings_path, preferences)
         except OSError as exc:
             if hasattr(self, "status"): self.status.set(f"Preferences apply to this session; saving failed: {exc}")
@@ -753,6 +1485,29 @@ class CataPackApp:
             self.photo_info.set(f"{int(value.table.valid.sum()):,} valid results out of {len(value.table):,} pairs · average in {value.config['space']}")
             self._show(self.photo_table, value.table)
         self._start("Combining photometry…", lambda: combine_matched_photometry(self.result, **options), accept)
+
+    def combine_by_band(self):
+        if not self._guard(self.left is not None, "Add catalogs first (File → Add catalogs…)."): return
+        try:
+            space, min_count = self.fields["space"].get(), int(self.fields["min_count"].get())
+            sigma = float(self.fields["sigma"].get()) if self.fields["sigma"].get().strip() else None
+        except ValueError:
+            self.status.set("Check sigma and minimum measurement count."); return
+        rows = self.session_catalogs()
+        reference = (rows[0][0], self.left)
+        comparisons = [(name, catalog, entry.result if entry is not None else self.result) for name, entry, catalog in rows[1:]]
+        def operation():
+            from .gui_session import combine_by_band
+            return combine_by_band(reference, comparisons, space=space, sigma=sigma, min_count=min_count)
+        def accept(value):
+            result, notes = value
+            self.photometry = result
+            bands = result.config["bands"]
+            self.photo_info.set(f"{len(result.table):,} reference objects · bands: " +
+                ", ".join(f"{b} ({len(v['catalogs'])} catalog{'s' if len(v['catalogs']) != 1 else ''})" for b, v in bands.items()) +
+                (" · skipped/notes: " + "; ".join(notes[:4]) + (" …" if len(notes) > 4 else "") if notes else ""))
+            self._show(self.photo_table, result.table)
+        self._start("Combining photometry by band…", operation, accept)
 
     def _save_path(self, title):
         return filedialog.asksaveasfilename(parent=self.root, title=title, defaultextension=".parquet",
@@ -780,12 +1535,19 @@ class CataPackApp:
         if path:
             frame = self.photometry.table.copy()
             frame.insert(0, "result_id", np.arange(len(frame)).astype(str))
-            catalog = Catalog.from_dataframe(frame, id_column="result_id", metadata={"photometry": self.photometry.config,
-                       "units": {c: "mag" for c in ("value", "error", "scatter")}, "matching": self.result.config,
-                       "left_source": self.left.source_id, "right_source": self.right.source_id})
+            if self.photometry.config.get("mode") == "bands":
+                units = {c: "mag" for c in frame if c.endswith((".mag", ".error", ".scatter"))}
+                metadata = {"photometry": self.photometry.config, "units": units, "reference_source": self.left.source_id}
+            else:
+                metadata = {"photometry": self.photometry.config, "units": {c: "mag" for c in ("value", "error", "scatter")},
+                            "matching": self.result.config, "left_source": self.left.source_id, "right_source": self.right.source_id}
+            catalog = Catalog.from_dataframe(frame, id_column="result_id", metadata=metadata)
             self._start("Exporting photometry…", lambda: write_catalog(catalog, path, overwrite=True), lambda _: None)
 
     def _close(self):
+        if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "
+                "Cancel it and close? Completed exports are kept; an interrupted step is not saved.", parent=self.root):
+            return
         self.cancel_event.set()
         if getattr(self, "poll_job", None):
             self.root.after_cancel(self.poll_job)
@@ -804,11 +1566,16 @@ class CataPackApp:
 
 
 def main(*, demo=False):
+    # Must precede the first window so every monitor renders at its own DPI.
+    enable_dpi_awareness()
+    from .gui_assets import set_app_id
+    set_app_id()
     root = tk.Tk()
     paths = None
     if demo:
         paths = (Path.cwd()/"47Tuc_200.csv", Path.cwd()/"hugs_cat.txt")
-    CataPackApp(root, paths=paths, settings_path=Path.cwd()/".catapack-ui.json")
+    app = CataPackApp(root, paths=paths, settings_path=Path.cwd()/".catapack-ui.json")
+    install_error_reporting(root, app)
     root.mainloop()
 
 

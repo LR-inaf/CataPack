@@ -50,7 +50,8 @@ def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
             if cat is reference and plane:
                 continue
             period = (360*u.deg).to_value(u.Unit(cat.sky.ra_unit))
-            if np.ptp(cat.table[columns[0]].to_numpy(float)) > period/2:
+            # Always test the declared RA column; reference X/Y may be detector pixels.
+            if np.ptp(cat.table[cat.sky.ra].to_numpy(float)) > period/2:
                 label = "reference" if cat is reference else "sky input"
                 raise AlignmentError(f"The {label} crosses the RA wrap. Use TAN fit inputs in Fields & pairs.")
         seeds = crossmatch(reference, moving, radius=sky_seed_radius, policy="unique", cancel=options.get("cancel")).matches

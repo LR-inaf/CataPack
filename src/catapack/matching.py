@@ -149,7 +149,9 @@ def crossmatch(
     coordinates, valid = [], []
     for catalog in (left, right):
         ra, dec = catalog.coordinates_deg()
-        ok = np.isfinite(ra) & np.isfinite(dec) & (ra >= 0) & (ra < 360) & (dec >= -90) & (dec <= 90)
+        # RA is periodic: accept e.g. [-180, 180) conventions and exactly 360 deg.
+        ra = np.mod(ra, 360.)
+        ok = np.isfinite(ra) & np.isfinite(dec) & (dec >= -90) & (dec <= 90)
         if invalid == "error" and not ok.all():
             raise MatchError(f"Invalid coordinates in {catalog.source_id}: {int((~ok).sum())} rows.")
         valid.append(ok)

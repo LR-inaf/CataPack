@@ -5,7 +5,10 @@ from dataclasses import asdict, dataclass
 import hashlib
 import json
 import csv
+import os
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Mapping, Sequence
 import warnings
 
@@ -251,8 +254,33 @@ def write_catalog(catalog: Catalog, path, *, overwrite=False):
                "dtypes": {str(c): str(t) for c, t in catalog.table.dtypes.items()}}
     # Serialize before opening either file, to catch unsupported metadata first.
     serialized = json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False)
-    catalog.table.to_csv(path, index=False, sep="\t" if path.suffix.lower() == ".tsv" else ",")
-    sidecar.write_text(serialized, encoding="utf-8")
+    # Write complete temporary files first: an interruption never truncates an
+    # existing export or leaves a table without its sidecar.
+    staged = []
+    try:
+        for target in (path, sidecar):
+            fd, name = tempfile.mkstemp(prefix=".catapack-", suffix=".tmp", dir=target.parent)
+            os.close(fd)
+            staged.append(Path(name))
+        catalog.table.to_csv(staged[0], index=False, sep="\t" if path.suffix.lower() == ".tsv" else ",")
+        staged[1].write_text(serialized, encoding="utf-8")
+        created = []
+        try:
+            for temporary, target in zip(staged, (path, sidecar)):
+                if overwrite:
+                    os.replace(temporary, target)
+                else:
+                    # Exclusive creation protects files appearing meanwhile.
+                    with target.open("xb") as destination, temporary.open("rb") as source:
+                        created.append(target)
+                        shutil.copyfileobj(source, destination)
+        except BaseException:
+            for target in created:
+                target.unlink(missing_ok=True)
+            raise
+    finally:
+        for temporary in staged:
+            temporary.unlink(missing_ok=True)
 
 
 def read_export(path) -> Catalog:

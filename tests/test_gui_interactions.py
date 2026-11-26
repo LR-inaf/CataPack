@@ -38,7 +38,7 @@ def test_two_previews_and_english_controls(app):
     assert len(app.catalog_tables["left"].get_children()) == 2
     assert len(app.catalog_tables["right"].get_children()) == 1
     labels = [app.tabs.tab(tab, "text") for tab in app.tabs.tabs()]
-    assert labels == ["Catalogs", "Fields & pairs", "Matching", "Alignment", "Residuals", "Photometry", "Combination"]
+    assert labels == ["Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry", "Combination"]
     assert app.theme_name.get() in ("Dark", "Light")
     assert hasattr(app.catalog_tables["left"], "tooltip")
     assert hasattr(app.combinations.reference_box, "tooltip")
@@ -254,3 +254,70 @@ def test_navigation_helpers_preserve_small_data_limits():
         np.testing.assert_allclose([ax.get_xlim(), ax.get_ylim()], before)
     finally:
         navigation.close()
+
+
+def test_failed_render_and_tab_switch_keep_manual_controls(app):
+    """Regression: an invalid display choice must not silently discard control pairs."""
+    rng = np.random.default_rng(4)
+    xy = rng.uniform(0, 30, (12, 2))
+    app.left, app.right = xy_catalog(xy), xy_catalog(xy+5)
+    w = app.workspace; w.reset_catalogs()
+    for index in (0, 4, 8):
+        w.select_star("left", index); w.select_star("right", index)
+    assert len(w.controls.pairs) == 3
+    w.display_mode.set("RA/Dec"); w.render()  # pixel-only catalogs: render fails visibly
+    assert not w.views and not w.drawing
+    app.tabs.select(app.match_tab); app._tab_changed()
+    app.tabs.select(app.visual_tab); app._tab_changed()
+    assert len(w.controls.pairs) == 3
+    w.display_mode.set("Columns"); w.render()
+    assert w.views and len(w.controls.pairs) == 3
+
+
+def test_completed_work_is_not_reported_as_cancelled(app):
+    app._start("Exporting…", lambda: (app.cancel_event.set(), "written")[1], lambda value: setattr(app, "accepted", value))
+    deadline = time.monotonic()+5
+    while app.busy and time.monotonic() < deadline:
+        app.root.update(); time.sleep(.01)
+    assert app.accepted == "written"
+    assert app.status.get() == "Completed before the cancellation took effect."
+
+
+def test_unexpected_callback_errors_are_logged_and_shown(app, tmp_path):
+    import logging
+    from catapack import gui_log
+    report = gui_log.install_error_reporting(app.root, app, directory=tmp_path/"logs", dialog=False)
+    try:
+        raise KeyError("x")
+    except KeyError as exc:
+        report(type(exc), exc, exc.__traceback__)
+    for handler in gui_log.log.handlers:
+        handler.flush()
+    assert "Unexpected error: KeyError" in app.status.get()
+    assert "Traceback" in gui_log.Path(gui_log.log_location()).read_text(encoding="utf-8")
+    for handler in list(gui_log.log.handlers):
+        if isinstance(handler, logging.FileHandler):
+            gui_log.log.removeHandler(handler); handler.close()
+    gui_log._log_file = None
+
+
+def test_remove_acts_on_the_selected_catalog(app, monkeypatch):
+    """Regression: Remove refused with one comparison and ignored a selected reference."""
+    from tkinter import messagebox
+    monkeypatch.setattr(messagebox, "askokcancel", lambda *a, **k: True)
+    make = lambda: xy_catalog(np.arange(10.).reshape(5, 2))
+    app._accept_catalogs([make(), make()], names=["ref", "one"])
+    app.remove_catalog()  # the only comparison
+    assert app.reference_name == "ref" and app.comparisons == [] and app.right is None
+    app.import_loaded([("two.csv", {}, make())])
+    assert [e.name for e in app.comparisons] == ["two.csv"] and app.right is app.comparisons[0].catalog
+    app._accept_catalogs([make(), make(), make()], names=["ref", "one", "two"])
+    app.catalog_list.tree.selection_set("ref"); app.root.update()
+    assert app.catalog_list.tree.selection() == ("ref",)
+    app.remove_catalog()
+    assert app.reference_name == "one" and [e.name for e in app.comparisons] == ["two"]
+    app.catalog_list.tree.selection_set("c0"); app.root.update()
+    app.remove_catalog()
+    assert app.comparisons == [] and app.left is not None
+    app.remove_catalog("ref")
+    assert app.left is None and app.catalog_list.tree.get_children() == ()

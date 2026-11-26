@@ -4,8 +4,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
 <link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Large catalogs and disk workflows" href="large-catalogs.html"><link rel="prev" title="Combining photometric measurements" href="photometry.html">
+        <link rel="prefetch" href="_static/catapack-logo-light.svg" as="image">
+        <link rel="prefetch" href="_static/catapack-logo-dark.svg" as="image">
 
-    <!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
+    <link rel="shortcut icon" href="_static/favicon.png"><!-- Generated with Sphinx 8.2.3 and Furo 2025.12.19 -->
         <title>Building a combined catalog - CataPack 0.12.0 manual</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
     <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
@@ -182,8 +184,11 @@
     <div class="sidebar-container">
       
       <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  <div class="sidebar-logo-container">
+    <img class="sidebar-logo only-light" src="_static/catapack-logo-light.svg" alt="Light Logo"/>
+    <img class="sidebar-logo only-dark" src="_static/catapack-logo-dark.svg" alt="Dark Logo"/>
+  </div>
   
-  <span class="sidebar-brand-text">CataPack 0.12.0 manual</span>
   
 </a><form class="sidebar-search-container" method="get" action="search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -256,6 +261,10 @@ shared, meaningful external IDs. It is not an automatic transitive clustering
 system across arbitrary input lists.</p>
 <section id="associate-the-inputs">
 <h2>Associate the inputs<a class="headerlink" href="#associate-the-inputs" title="Link to this heading">¶</a></h2>
+<p>In the desktop session the reference is <code class="docutils literal notranslate"><span class="pre">a</span></code> and the comparisons are <code class="docutils literal notranslate"><span class="pre">b</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code>, … in
+sidebar order (after <code class="docutils literal notranslate"><span class="pre">z</span></code>: <code class="docutils literal notranslate"><span class="pre">cat27</span></code>, <code class="docutils literal notranslate"><span class="pre">cat28</span></code>, …). Every comparison with the chosen
+link (Matching or Alignment result) is included automatically; catalogs without it
+are named in the result summary. <em>Explicit IDs</em> joins every session catalog.</p>
 <p>Use the current reference/comparison and optional additional catalogs with aliases
 such as <code class="docutils literal notranslate"><span class="pre">a</span></code>, <code class="docutils literal notranslate"><span class="pre">b</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code>. Aliases identify inputs in expressions; names are not inferred
 from apparent similarity of filenames. For positional association select the

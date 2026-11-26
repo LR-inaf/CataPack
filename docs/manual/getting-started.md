@@ -64,12 +64,14 @@ catapack align tutorial-run/detector.csv tutorial-run/reference.csv --reference-
 
 ## Your first GUI workflow: pixels to sky
 
-1. Open **Catalogs → Import**. Select `reference.csv` as Reference and `detector.csv`
-   as Comparison. Keep Profile `auto` and HDU / dataset blank. Use **Load catalogs**.
+1. Choose **Add catalogs…** and add `reference.csv` and `detector.csv`, with the
+   reference first. Keep Profile `auto` and HDU / dataset blank, and **Import**.
 2. Open **Column roles**. For the reference, select Sky, assign `ra` and `dec` in
    degrees; optionally assign `star` as ID. For the comparison select XY, assign
    `x`, `y`, and native unit `pixel`; leave RA/Dec and external ID blank. Assign
    `mag` and `err` as magnitude and uncertainty for both. **Apply column roles**.
+   (When all files share the same columns, assign the roles once in the import
+   window instead.)
 3. Open **Alignment**. Use degree 1, tolerance 0.05 arcsec, sample 40 and
    initialization `auto`. Run **Align catalogs**. On these data the result should
    overlay the 100 sources correctly and have residuals close to numerical precision.
@@ -107,10 +109,23 @@ field overlap and role assignments before changing algorithms.
 
 ## A view of the desktop
 
-The following screenshots show the actual 0.12.0 GUI using only the 100 synthetic
-sources above. They illustrate role assignment and a registered TAN overlay;
-they do not represent accuracy measured on real observations.
+The window is organized as a numbered workflow. The sidebar lists the steps
+(Catalogs, Fields & pairs, Alignment, Matching, Residuals, Photometry,
+Combination); hover over a step for its purpose and prerequisites, or press
+Ctrl+1…7. Below them the sidebar lists the session catalogs. The menu bar holds
+**File** (Add catalogs… Ctrl+O, large-catalog workflow, combination recipes,
+Export), **View** (step, **Theme**: Dark, Light or Midnight Sky Blues, **Text size** 100–150% applied to
+controls, tables and plots; both saved locally) and **Help** (help for the current
+step F1, manual, log folder, About). On Windows each monitor's scaling is applied automatically, so the
+window stays sharp and keeps its apparent size when moved between screens with
+different scaling.
+
+The following screenshots show the actual 0.12.0 GUI with a synthetic session: 100
+sources in a sky reference and three pixel comparison catalogs, aligned and matched
+with Align all / Match all. They illustrate role assignment and a registered TAN
+overlay of every comparison; they do not represent accuracy measured on real
+observations.
 
 ![Post-import roles and catalog previews, light theme](_static/gui-catalogs-light.png)
 
-![Registered TAN overlay, dark theme](_static/gui-fields-dark.png)
+![Registered TAN overlay of all comparisons, dark theme](_static/gui-fields-dark.png)

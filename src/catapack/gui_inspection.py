@@ -40,8 +40,8 @@ def pair_caption(app):
     return f"{status}\nID 1: {label(app.left, pair.reference)}\nID 2: {label(app.right, pair.comparison)}"
 
 
-def selection_box(ax, text, colors):
-    artist = ax.text(.02, .98, text, transform=ax.transAxes, va="top", ha="left", fontsize=8,
+def selection_box(ax, text, colors, scale=1.):
+    artist = ax.text(.02, .98, text, transform=ax.transAxes, va="top", ha="left", fontsize=8*scale,
                      color=colors["fg"], zorder=20,
                      bbox={"boxstyle": "round,pad=0.45", "facecolor": colors["panel"],
                            "edgecolor": colors["selected"], "alpha": .94})

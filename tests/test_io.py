@@ -87,3 +87,25 @@ def test_blank_numeric_csv_field_becomes_missing_but_literal_na_id_survives(tmp_
     catalog = read_catalog(path, id_column="id")
     assert catalog.table.id.tolist() == ["NA", "b"]
     assert np.isnan(catalog.table.mag.iloc[0]) and catalog.table.mag.iloc[1] == 12.5
+
+
+def test_interrupted_csv_export_keeps_previous_files(tmp_path, monkeypatch):
+    """Regression: a failed overwrite must not truncate the existing export or leave temporaries."""
+    import pandas as pd
+    from catapack import Catalog, write_catalog
+    from catapack.io import read_export
+    target = tmp_path / "out.csv"
+    write_catalog(Catalog.from_dataframe(pd.DataFrame({"v": [1.0, 2.0]})), target)
+    before = target.read_bytes(), (tmp_path / "out.csv.catapack.json").read_bytes()
+
+    def broken(self, path, *args, **kwargs):
+        with open(path, "w") as stream:
+            stream.write("partial")
+        raise OSError("disk full")
+    monkeypatch.setattr(pd.DataFrame, "to_csv", broken)
+    with pytest.raises(OSError):
+        write_catalog(Catalog.from_dataframe(pd.DataFrame({"v": [3.0]})), target, overwrite=True)
+    monkeypatch.undo()
+    assert (target.read_bytes(), (tmp_path / "out.csv.catapack.json").read_bytes()) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out.csv", "out.csv.catapack.json"]
+    assert read_export(target).table["v"].tolist() == [1.0, 2.0]

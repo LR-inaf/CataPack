@@ -114,4 +114,4 @@ class MouseNavigation:
         self.connections.clear(); self.selectors.clear()
 
 
-GESTURES = "Left drag: box zoom · Wheel: zoom at cursor · Right drag: pan · Double-click / Home: reset"
+GESTURES = "Drag: box zoom · Wheel: zoom · Right-drag: pan · Double-click/Home: reset"

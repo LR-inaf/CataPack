@@ -63,3 +63,14 @@ An exported result folder contains `candidates.csv`, `matches.csv`,
 `unmatched_left.csv`, `unmatched_right.csv` and `manifest.json`. An isolated CSV
 does not contain all parameters/provenance of this bundle. Exact behavior for
 invalid positions and candidate limits is documented in the [API](api.rst).
+
+## Every comparison at once
+
+**Match all** matches each comparison to the reference with the selected frame,
+radius and policy. In *Auto* each catalog uses its own alignment when it has one,
+otherwise its original sky positions. A catalog that cannot be matched in the chosen
+frame is reported and the others continue. Radii are remembered separately per
+distance unit, so a session mixing pixel and arcsecond frames uses each stored value.
+
+**Reset fields** restores the default frame (Auto), radii (0.3 arcsec and 1 pixel)
+and policy (`unique`); existing matching results are kept.

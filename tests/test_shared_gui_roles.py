@@ -1,4 +1,5 @@
 import time
+import pytest
 from dataclasses import asdict
 import numpy as np
 import pandas as pd
@@ -161,3 +162,46 @@ def test_explicit_priority_exclusions_preserve_measurements():
     np.testing.assert_array_equal(filtered.priority_values(c,"x"),[1,2,3])
     with pytest.raises(CatalogError):ColumnRoles(priority="mag",priority_exclude="nan").validate(c)
     with pytest.raises(CatalogError):ColumnRoles(priority_exclude="0").validate(c)
+
+
+def test_magnitude_ranks_initialization_and_sentinels_are_suggested():
+    """Regression (NGC6749): a manually chosen magnitude must rank the triangle sample,
+    and a repeated 0.0 missing-value marker must not rank first."""
+    from catapack.gui_roles import ColumnRoles, suggest_sentinels
+    mags=np.r_[np.zeros(200),np.linspace(14,27,800)]
+    c=Catalog.from_dataframe(pd.DataFrame({"x":np.arange(1000.),"y":np.arange(1000.),"m6061c(6)":mags}))
+    roles=ColumnRoles("XY","x","y",magnitude="m6061c(6)")
+    assert roles.sampling=="m6061c(6)" and "m6061c(6) (magnitude)" in roles.description(c)
+    assert suggest_sentinels(mags)==[0.]
+    assert suggest_sentinels(np.linspace(14,27,800))==[]
+    ranked=ColumnRoles("XY","x","y",magnitude="m6061c(6)",priority_exclude="0").priority_values(c)
+    assert np.isnan(ranked[:200]).all() and np.nanmin(ranked)==14
+    assert np.isfinite(ColumnRoles("XY","x","y",magnitude="m6061c(6)",priority_exclude="none").priority_values(c)).all()
+
+
+def test_missing_priority_failure_explains_the_cause():
+    from catapack import align, AlignmentError
+    rng=np.random.default_rng(1)
+    with pytest.raises(AlignmentError, match="No sampling priority"):
+        align(rng.uniform(0,100,(60,2)),rng.uniform(500,900,(60,2)),tolerance=.1,strategy="triangles")
+    priority=np.r_[np.zeros(40),np.arange(20.)]
+    with pytest.raises(AlignmentError, match="missing-value marker"):
+        align(rng.uniform(0,100,(60,2)),rng.uniform(500,900,(60,2)),tolerance=.1,strategy="triangles",
+              moving_priority=priority,reference_priority=priority)
+
+
+def test_editor_prefills_repeated_sentinels_visibly(tk_root,tmp_path):
+    rng=np.random.default_rng(4)
+    for name,mag in (("a",rng.uniform(14,20,60)),("b",np.r_[np.zeros(20),rng.uniform(14,20,40)])):
+        pd.DataFrame(dict(x=rng.uniform(0,100,60),y=rng.uniform(0,100,60),phot=mag)).to_csv(tmp_path/f"{name}.csv",index=False)
+    app=CataPackApp(tk.Toplevel(tk_root),paths=(tmp_path/"a.csv",tmp_path/"b.csv"),settings_path=tmp_path/"prefs.json")
+    try:
+        app.load_catalogs();wait(app)
+        for side in ("left","right"):
+            app.column_editor.fields[side]["magnitude"].set("phot")
+        app.column_editor.apply();wait(app);assert app.last_error is None
+        assert ColumnRoles.from_catalog(app.right).priority_exclude=="0"
+        assert ColumnRoles.from_catalog(app.left).priority_exclude==""
+        assert "ignoring 0" in app.status.get() and "(ignore 0)" in app.role_info.get()
+    finally:
+        app._close()

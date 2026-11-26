@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "2635496ea8d995b3c147e6c61738808ad1500a0f3d6c4846a799029e5f9042eb",
+  "source_hash": "c8fead5699b8634f9e34e7f356a815a3d79cbc89e78d29f682f2e016220ce85d",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -60,10 +60,14 @@
     "_images/gui-catalogs-light.png",
     "_images/gui-fields-dark.png",
     "_static/basic.css",
+    "_static/catapack-logo-dark.svg",
+    "_static/catapack-logo-light.svg",
+    "_static/catapack-mark.svg",
     "_static/coordinate-workflow.svg",
     "_static/debug.css",
     "_static/doctools.js",
     "_static/documentation_options.js",
+    "_static/favicon.png",
     "_static/file.png",
     "_static/gui-catalogs-dark.png",
     "_static/gui-catalogs-light.png",

@@ -64,18 +64,20 @@ def test_sidebar_scroll_focus_and_theme_do_not_change_plot(app):
     assert app.catalog_layout.inspector.canvas.cget("background") == app.colors["bg"]
 
 
-def test_import_controls_remain_reachable_with_values_preserved(app):
-    app.root.geometry("1050x700"); app.tabs.select(app.catalog_tab); app.root.update()
-    sidebar = app.catalog_layout.inspector
-    app.fields["right_selector"].set("catalog")
-    def walk(widget):
-        for child in widget.winfo_children():
-            yield child
-            yield from walk(child)
-    epoch = next(w for w in walk(sidebar.body) if isinstance(w, ttk.Entry)
-                 and w.cget("textvariable") == str(app.fields["right_selector"]))
-    sidebar.reveal(epoch); app.root.update()
-    top = epoch.winfo_rooty()-sidebar.canvas.winfo_rooty()
-    assert 0 <= top and top+epoch.winfo_height() <= sidebar.canvas.winfo_height()
-    assert app.fields["right_selector"].get() == "catalog"
-    assert all(w.winfo_viewable() for w in sidebar.footer.winfo_children())
+def test_import_window_controls_remain_reachable_with_values_preserved(app, tmp_path):
+    for name in ("a.csv", "b.csv"):
+        (tmp_path/name).write_text("x,y,mag\n1,2,15\n3,4,16\n", encoding="utf-8")
+    app.root.geometry("1050x700"); app.root.deiconify(); app.root.update()
+    app.left = app.right = None  # new session: the first file becomes the reference
+    dialog = app.open_import([tmp_path/"a.csv", tmp_path/"b.csv"]); app.root.update()
+    try:
+        assert dialog.tree.get_children() == ("0", "1")
+        assert [dialog.tree.item(i, "values")[0] for i in ("0", "1")] == ["reference", "comparison"]
+        assert dialog.values["x"].get() == "x" and dialog.values["magnitude"].get() == "mag"
+        dialog.tree.selection_set("1"); app.root.update()
+        dialog.selector.set("catalog"); app.root.update()
+        assert dialog.files[1]["selector"] == "catalog"
+        assert dialog.import_button.winfo_viewable()
+        assert all(w.winfo_viewable() for w in app.catalog_layout.inspector.footer.winfo_children())
+    finally:
+        dialog.window.destroy(); app.root.withdraw()

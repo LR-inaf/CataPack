@@ -1,19 +1,35 @@
 # Importing catalogs and assigning roles
 
-## Import settings
+## The import window
 
-The **Reference** defines the system into which Comparison is registered. For
-pixel-to-sky work place the astrometrized catalog in Reference. Import does not
-require IDs, RA/Dec, X/Y or magnitudes. The two previews show at most 150 rows;
+**Add catalogs…** (Catalogs step, *Add…* in the sidebar, or *File → Add catalogs…*,
+Ctrl+O) opens one import window for any number of files. In a new session the
+**first file becomes the reference**, the system into which every comparison is
+registered: for pixel-to-sky work put the astrometrized catalog first (use *Move
+up / Move down*). Later imports add comparisons to the current reference. Import
+does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
 scientific operations and exports are not restricted to the preview.
 
 | Control | Meaning | Starting choice |
 |---|---|---|
-| File / Browse | Input catalog, preserved on disk | Choose each input |
-| Profile | Preset describing how bytes become a table | `auto` for ordinary files |
-| HDU / dataset | Which table inside FITS/HDF5 to read | Blank for CSV/TSV/text/Parquet |
-| Import setup / preview | Bounded sample, separator and header review | Use for unfamiliar text |
-| Load catalogs | Read the inputs and enable Column roles | After checking the layout |
+| Files: Add files… / Remove / Move | Inputs and their order, preserved on disk | Reference first |
+| Profile | Preset describing how bytes become a table (selected file) | `auto` for ordinary files |
+| HDU / dataset | Which table inside FITS/HDF5 to read (selected file) | Blank for CSV/TSV/text/Parquet |
+| Setup / preview… | Bounded sample, separator and header review | Use for unfamiliar text |
+| Column roles | Roles of the selected file, prefilled from its own columns | Review each file |
+| Start from | Copy roles from another file of the import or a loaded catalog | Detected, or a similar catalog |
+| Copy from previous file / Apply to all files | Reuse roles across files of the same format | Same-format batches |
+
+Select a file to see and edit its own roles; edits are kept per file. Columns that a
+file does not have are left blank when roles are copied. Files whose columns do not
+fit their roles keep their detected roles and are listed
+after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+the sidebar to **make it the reference** (all alignments, matches and WCS solutions
+are cleared, since they are relative to the reference), edit its roles, export it or
+remove it. **Remove** (sidebar button or menu) acts on the selected catalog: removing
+the reference makes the first comparison the reference (results are cleared after
+confirmation); removing the last comparison keeps the reference so that other
+comparisons can be added.
 
 Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
 Parquet and supported HDF5 datasets/column groups. File extension alone is not a
@@ -56,19 +72,46 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | X and Y / unit | Native registration or native matching | Both axes must use compatible units and conventions |
 | Spatial reference | Automatic and manual fitting | Sky uses TAN arcsec; XY uses native columns; None leaves fitting unconfigured |
 | Magnitude / uncertainty | Photometric combination | Primary measurement and its error in magnitude units |
-| Sampling priority | Geometric initialization | Smaller values rank first; not a full-data filtering rule |
-| Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank excludes no finite sentinel |
+| Sampling priority | Geometric initialization | Smaller values rank first; blank uses the magnitude; not a full-data filtering rule |
+| Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as `0`; `none` keeps every value |
+| Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
 remain separate rows; source-row identity distinguishes them. Generated row indices
 are local to an input, so equal row numbers in different catalogs are not evidence
 of a correspondence. Non-finite priorities are unavailable to initialization.
-Exclude a finite sentinel such as `0` only when the catalog documents it as missing;
-zero may be a valid magnitude. Priority exclusion does not erase photometric values
+When the sampling priority is blank, the magnitude ranks the initialization sample,
+so the brightest stars of both catalogs are compared: without a ranking the spatial
+sample favours field edges, which rarely overlap when the catalogs differ in size or
+depth (for example a Gaia reference covering part of an HST field). On **Apply column
+roles**, exact values such as `0` or `99.999` repeated in many rows of the ranking column
+are pre-filled in *Ignore priority values* and reported; edit them, or type `none` when
+such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.
 
 The display plane in Fields & pairs changes the visualization, **not these roles**.
 Additional Combination catalogs can also receive roles here after loading.
+
+## Several comparison catalogs
+
+A session holds one reference and any number of comparison catalogs. Every
+comparison is aligned and matched **directly to the reference** (a star topology);
+CataPack does not chain comparisons or merge them into a cumulative master list.
+
+- Import several at once in the import window, or add more later the same way;
+  *Copy from previous file*, *Apply to all files* and *Start from* reuse roles across
+  files of the same format or from a catalog already loaded.
+- The sidebar list marks the reference with ★ and shows, for each comparison,
+  `A` (aligned) and `M` (matched), or `failed` after a Run all error. Hover over a
+  row for its full name, state and last error. Selecting a comparison makes it the
+  target of Fields, Alignment, Matching, Residuals and pair photometry; its results
+  and manual control pairs are kept when you switch.
+- Catalogs of the same format rarely need separate role work: assign the roles of
+  one comparison, then **Apply to all compatible comparisons** copies its ID, sky,
+  X/Y, photometry and band roles to every other comparison with those columns.
+  Incompatible catalogs are listed; select them to assign roles individually.
+  Added catalogs receive the selected comparison's roles automatically when their
+  columns allow it.
 
 ![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
 
@@ -87,7 +130,7 @@ Use `hdu="CATALOG"` for a FITS table or `dataset="/stars"` for HDF5. Use
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the [API reference](api.rst).
 
-**Export reference / comparison** writes all original loaded rows and applied role
+**Export catalog…** (right-click in the sidebar, or *File → Export*) writes all original loaded rows and applied role
 metadata. It does not export the fitted transformation. CSV/TSV exports include a
 CataPack metadata sidecar: keep it next to the table and use `read_export` for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving

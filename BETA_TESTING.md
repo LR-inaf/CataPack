@@ -29,14 +29,16 @@ Install from the directory containing the downloaded wheel, or substitute its ac
 path. The wheel needs no CataPack compiler, but pip may download binary runtime
 dependencies. The GUI requires the Python distributor's Tkinter/Tcl/Tk; on
 Debian/Ubuntu install `python3-tk`. No Sphinx installation is needed for the manual.
-Python 3.10–3.14 is covered by the configured verification matrix; report the actual
-OS/Python combination you tested rather than assuming every job passed.
+Python 3.10–3.14 is configured in the verification workflow, but no remote run has
+completed yet: only Windows with Python 3.12 has been verified. Reports from other
+operating systems, Python versions and pandas 2.x are especially valuable; always
+state the actual combination you tested.
 
 ## First useful checks
 
-- In the GUI choose **Documentation**, follow **Getting started**, download the
+- In the GUI choose **Help → Getting started**, download the
   synthetic script/notebook, and complete the 100-source example.
-- Try your own supported input formats; verify Import preview, Profile/HDU selection,
+- Try your own supported input formats with **File → Add catalogs…**; verify Setup / preview, Profile/HDU selection,
   column-role assignment and generated IDs for catalogs without an ID column.
 - Test pixel→pixel and pixel→sky registration; run Matching afterward with Auto.
 - Inspect residuals, select matching rows to highlight pairs and export results.

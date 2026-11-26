@@ -3,13 +3,21 @@ from dataclasses import asdict
 import tkinter as tk
 from tkinter import ttk
 from .catalog import SkyColumns
-from .gui_roles import ColumnRoles
+import numpy as np
+from .gui_roles import ColumnRoles, suggest_sentinels, format_values
 from .gui_help import hint, field_help
+from .gui_session import copy_roles
 
 
-def apply_roles(app,mappings):
-    """Validate every catalog atomically before clearing stale analysis."""
+def apply_roles(app,mappings,*,copy_to_all=False,notes=()):
+    """Validate every catalog atomically before clearing stale analysis.
+
+    copy_to_all also applies the selected comparison's roles to every other
+    session comparison whose columns allow it ("copy + exceptions").
+    """
     catalogs={"left":app.left,"right":app.right,**{"extra:"+a:c for a,c in app.combinations.extra_catalogs.items()}}
+    app._stash_active()
+    others=[(i,e.catalog) for i,e in enumerate(app.comparisons) if i!=app.active] if copy_to_all else []
     def operation():
         updated={}
         for key,cat in catalogs.items():
@@ -20,12 +28,24 @@ def apply_roles(app,mappings):
                 if roles["spatial"]=="Sky" and new.sky is None:
                     roles["spatial"]="XY" if roles["x"] and roles["y"] else "None"
             updated[key]=ColumnRoles(**roles).apply(new)
-        return updated
-    def accept(updated):
-        app._accept_catalogs([updated["left"],updated["right"]])
+        copied,skipped={},[]
+        for index,cat in others:
+            try:copied[index]=copy_roles(updated["right"],cat)
+            except (ValueError,KeyError) as exc:skipped.append((index,str(exc)))
+        return updated,copied,skipped
+    def accept(value):
+        updated,copied,skipped=value
+        app._roles_applied(updated["left"],updated["right"],copied)
         app.combinations.extra_catalogs={k[6:]:c for k,c in updated.items() if k.startswith("extra:")}
         app.combinations.update_references();app.column_editor.refresh()
-        app.status.set("Column roles applied to matching, automatic/manual alignment and photometry. Previous results cleared.")
+        message="Column roles applied to matching, automatic/manual alignment and photometry. Previous results cleared."
+        if copy_to_all:
+            message=f"Roles applied to {len(copied)+1} comparison catalog(s). Previous results of changed catalogs cleared."
+            if skipped:
+                names=[f"{app.comparisons[i].name} ({error})" for i,error in skipped]
+                message+=" Not compatible, assign individually: "+"; ".join(names[:4])+(" …" if len(names)>4 else "")
+        if notes:message+=" "+"; ".join(notes)+"."
+        app.status.set(message)
     app._start("Applying column roles…",operation,accept)
 
 
@@ -33,7 +53,7 @@ class ColumnRoleEditor:
     def __init__(self,app,parent):
         self.app=app;self.frame=ttk.Frame(parent);self.frame.pack(fill="both",expand=True)
         self.fields={};self.widgets=[]
-        intro=ttk.Label(self.frame,text="Load catalogs first. Assign their columns here once for every analysis tab.",wraplength=280)
+        intro=ttk.Label(self.frame,text="Assign the columns of the reference and of the selected comparison once for every workflow step. Add catalogs… imports more files.",wraplength=280)
         intro.pack(anchor="w",pady=(5,8))
         hint(intro,"Import preserves tables without requiring IDs or coordinates. After loading, assign roles from the columns actually read. Applying changes clears previous results.",app)
         self.notebook=ttk.Notebook(self.frame);self.notebook.pack(fill="x")
@@ -41,6 +61,9 @@ class ColumnRoleEditor:
         ttk.Label(self.frame,textvariable=self.error,wraplength=280).pack(fill="x",pady=5)
         self.apply_button=app._button(self.frame,"Apply column roles",self.apply,style="Accent.TButton")
         self.apply_button.pack(fill="x",pady=5)
+        self.copy_button=app._button(self.frame,"Apply to all compatible comparisons",lambda:self.apply(copy_to_all=True))
+        self.copy_button.pack(fill="x",pady=(0,5))
+        hint(self.copy_button,"Apply these roles, then copy the Comparison page roles (ID, sky, X/Y, photometry, band) to every other comparison that has the same columns. Catalogs with different columns are listed in the status bar; select them in the sidebar to assign roles individually.",app)
         self.refresh()
 
     def refresh(self):
@@ -68,7 +91,7 @@ class ColumnRoleEditor:
                     ("Spatial reference",[("Use for alignment","spatial"),("Right ascension","ra"),("Declination","dec"),
                        ("RA unit","ra_unit"),("Dec unit","dec_unit"),("Position epoch","epoch"),
                        ("Native X column","x"),("Native Y column","y"),("Native plane unit","unit")]),
-                    ("Photometry",[("Magnitude","magnitude"),("Uncertainty (optional)","error"),("Sampling priority (optional)","priority"),("Ignore priority values","priority_exclude")])]
+                    ("Photometry",[("Magnitude","magnitude"),("Uncertainty (optional)","error"),("Sampling priority (optional)","priority"),("Ignore priority values","priority_exclude"),("Band / system label","band")])]
             for title,items in groups:
                 box=ttk.LabelFrame(page,text=title,padding=5);box.pack(fill="x",pady=3)
                 hint(box,{"Identity":"Choose an exact external identifier, or keep the generated local row index. IDs can repeat; rows remain independently identifiable.",
@@ -79,7 +102,7 @@ class ColumnRoleEditor:
                     caption=ttk.Label(row,text=label,wraplength=115,width=17);caption.grid(row=0,column=0,sticky="w",padx=(0,4))
                     choices=(["None","Sky","XY"] if name=="spatial" else
                              list(dict.fromkeys([values[name],"deg","hourangle","rad","arcsec"])) if name.endswith("_unit") else ["",*names])
-                    widget=(ttk.Entry(row,textvariable=self.fields[key][name],width=1) if name in ("epoch","unit","priority_exclude") else
+                    widget=(ttk.Entry(row,textvariable=self.fields[key][name],width=1) if name in ("epoch","unit","priority_exclude","band") else
                             ttk.Combobox(row,textvariable=self.fields[key][name],values=choices,state="readonly",width=1))
                     widget.grid(row=0,column=1,sticky="ew");self.widgets.append(widget)
                     description=field_help({"id_column":"id","magnitude":"mag"}.get(name,name))
@@ -92,10 +115,11 @@ class ColumnRoleEditor:
 
     def set_busy(self,busy):
         loaded=self.app.left is not None and self.app.right is not None
-        state=(busy,loaded)
+        state=(busy,loaded,len(getattr(self.app,"comparisons",[])))
         if getattr(self,"_busy_state",None)==state:return
         self._busy_state=state
         self.apply_button.state(["disabled"] if busy or not loaded else ["!disabled"])
+        self.copy_button.state(["disabled"] if busy or not loaded or len(getattr(self.app,"comparisons",[]))<2 else ["!disabled"])
         for widget in self.widgets:
             widget.configure(state="disabled" if busy else "readonly" if isinstance(widget,ttk.Combobox) else "normal")
 
@@ -104,19 +128,30 @@ class ColumnRoleEditor:
         if hasattr(self.app,"combinations"):cats+=list(self.app.combinations.extra_catalogs.values())
         return tuple((id(c),repr(c.sky),c.id_column,repr(c.metadata.get("gui_column_roles"))) if c is not None else None for c in cats)
 
-    def apply(self):
+    def apply(self,copy_to_all=False):
         if self.app.busy:return
-        mappings={}
+        mappings,notes={},[]
+        catalogs={"left":self.app.left,"right":self.app.right,
+                  **{"extra:"+a:c for a,c in getattr(self.app,"combinations",None).extra_catalogs.items()}} if hasattr(self.app,"combinations") else {"left":self.app.left,"right":self.app.right}
         try:
             for key,fields in self.fields.items():
                 values={k:v.get().strip() for k,v in fields.items()}
+                ranking=values["priority"] or values["magnitude"]
+                cat=catalogs.get(key)
+                if ranking and not values["priority_exclude"] and cat is not None and ranking in cat.table:
+                    found=suggest_sentinels(cat.table[ranking].to_numpy(float,na_value=np.nan))
+                    if found:
+                        # Visible, editable pre-fill; type "none" to keep every value.
+                        values["priority_exclude"]=format_values(found)
+                        fields["priority_exclude"].set(values["priority_exclude"])
+                        notes.append(f"{ranking}: ignoring {values['priority_exclude']} for initialization sampling (repeated missing-value marker; type none to keep it)")
                 if bool(values["ra"])!=bool(values["dec"]):raise ValueError("Select both RA and Dec, or leave both blank.")
                 if values["ra"] and values["ra"]==values["dec"]:raise ValueError("RA and Dec must be distinct columns.")
                 sky=SkyColumns(values["ra"],values["dec"],"icrs",ra_unit=values["ra_unit"],dec_unit=values["dec_unit"],epoch=values["epoch"] or None) if values["ra"] else None
                 mappings[key]={"id_column":values["id_column"] or None,"sky":sky,
                                "roles":{k:values[k] for k in ColumnRoles.__dataclass_fields__}}
         except ValueError as exc:self.error.set(str(exc));return
-        apply_roles(self.app,mappings)
+        apply_roles(self.app,mappings,copy_to_all=copy_to_all,notes=notes)
 
 
 def choose_columns(app):
