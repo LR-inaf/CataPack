@@ -65,7 +65,11 @@ def test_parent_hover_cannot_cover_child_help(tk_root,monkeypatch):
     tip=parent.tooltip
     monkeypatch.setattr(parent,'winfo_containing',lambda *_:child)
     try:
-        tip.delay=1;tip.schedule();pump(tk_root,.03)
+        tip.delay=1;tip.schedule()
+        # Wait for the timer to fire (a fixed short pause was flaky under suite load).
+        deadline=time.monotonic()+2
+        while tip.job is not None and time.monotonic()<deadline:
+            pump(tk_root,.01)
         assert tip.window is None
         assert tip.job is None
     finally:

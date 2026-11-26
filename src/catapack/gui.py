@@ -1375,7 +1375,7 @@ class CataPackApp:
         self._start("Combining photometry…", lambda: combine_matched_photometry(self.result, **options), accept)
 
     def combine_by_band(self):
-        if not self._guard(self.left is not None, "Load catalogs first."): return
+        if not self._guard(self.left is not None, "Add catalogs first (File → Add catalogs…)."): return
         try:
             space, min_count = self.fields["space"].get(), int(self.fields["min_count"].get())
             sigma = float(self.fields["sigma"].get()) if self.fields["sigma"].get().strip() else None

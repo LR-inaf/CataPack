@@ -709,7 +709,7 @@ class CatalogWorkspace:
             except (OSError, ValueError) as exc: self.app.status.set(str(exc))
 
     def load_pairs(self):
-        if self.app.left is None or self.app.right is None: self.app.status.set("Load catalogs first."); return
+        if self.app.left is None or self.app.right is None: self.app.status.set("Add catalogs first (File → Add catalogs…)."); return
         path = filedialog.askopenfilename(parent=self.app.root, filetypes=[("CataPack control pairs", "*.json")])
         if path:
             try:

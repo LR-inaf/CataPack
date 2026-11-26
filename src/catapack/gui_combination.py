@@ -283,7 +283,7 @@ class CombinationWorkspace:
             # rebuild a loaded association table against unrelated current catalogs.
             return recipe, lambda: bound, options
         if self.app.left is None or self.app.right is None:
-            raise CombinationError("Load catalogs first, or open a complete recipe.")
+            raise CombinationError("Add catalogs first, or open a complete recipe.")
         mode, join = self.link_mode.get(), self.join.get()
         session = self.session_aliases()
         cats, links, skipped = {"a": self.app.left}, {}, []

@@ -53,7 +53,7 @@ class ColumnRoleEditor:
     def __init__(self,app,parent):
         self.app=app;self.frame=ttk.Frame(parent);self.frame.pack(fill="both",expand=True)
         self.fields={};self.widgets=[]
-        intro=ttk.Label(self.frame,text="Load catalogs first. Assign their columns here once for every analysis tab.",wraplength=280)
+        intro=ttk.Label(self.frame,text="Assign the columns of the reference and of the selected comparison once for every workflow step. Add catalogs… imports more files.",wraplength=280)
         intro.pack(anchor="w",pady=(5,8))
         hint(intro,"Import preserves tables without requiring IDs or coordinates. After loading, assign roles from the columns actually read. Applying changes clears previous results.",app)
         self.notebook=ttk.Notebook(self.frame);self.notebook.pack(fill="x")
