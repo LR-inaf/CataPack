@@ -25,6 +25,7 @@ from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_ro
 from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
 
 
+MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
 CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")]
 
 
@@ -85,6 +86,7 @@ class CataPackApp:
                               ("Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry")):
             self.tabs.add(tab, text=label)
         self.fields, self.actions, self.column_boxes = {}, [], []
+        self.field_defaults = {}
         self.import_options, self.import_paths = {}, {}
         self.role_info = tk.StringVar(value="Column roles are assigned in Catalogs after loading.")
         self._catalog_ui(paths)
@@ -173,6 +175,7 @@ class CataPackApp:
         hint(caption, field_help(name), self)
         variable = tk.StringVar(value=default)
         self.fields[name] = variable
+        self.field_defaults[name] = default
         widget = ttk.Entry(box, textvariable=variable, width=width) if choices is None else ttk.Combobox(box, textvariable=variable, values=choices, width=width, state="readonly")
         widget.pack(fill="x")
         hint(widget, field_help(name), self)
@@ -371,7 +374,7 @@ class CataPackApp:
         controls = ttk.Frame(self.match_tab); controls.pack(fill="x")
         self.match_mode=tk.StringVar(value="Auto")
         self.match_unit=tk.StringVar(value="arcsec")
-        self.match_radii={"arcsec":"0.3","pixel":"1.0"}
+        self.match_radii=dict(MATCH_RADII)
         self.match_context=tk.StringVar(value="Automatic: original ICRS positions, or the registered plane after alignment.")
         box=ttk.Frame(controls);box.pack(side="left",padx=(0,14))
         label=ttk.Label(box,text="Coordinate frame");label.pack(anchor="w",pady=(0,4))
@@ -388,6 +391,9 @@ class CataPackApp:
         every.pack(side="left", padx=(8, 0), pady=(20, 0))
         hint(every, "Match every comparison catalog to the reference with this frame, radius and policy. Auto uses each catalog's own alignment when it has one. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
         self._button(controls, "Export results…", self.export_matches).pack(side="left", padx=10, pady=(20, 0))
+        reset = self._button(controls, "Reset fields", self.reset_matching_fields)
+        reset.pack(side="left", pady=(20, 0))
+        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel) and policy (unique). Results are kept.", self)
         ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate", wraplength=1040).pack(anchor="w", pady=(14, 8))
         ttk.Label(self.match_tab,textvariable=self.match_context,wraplength=1040).pack(anchor="w",pady=(0,5))
         self.match_info = tk.StringVar(value="Ambiguous candidates remain available. Matching does not impose photometric band constraints.")
@@ -420,6 +426,9 @@ class CataPackApp:
         self._button(row, "Save model…", self.export_model).pack(side="left", padx=10)
         self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left")
         self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left", padx=8)
+        reset = self._button(row, "Reset fields", self.reset_alignment_fields)
+        reset.pack(side="left")
+        hint(reset, "Restore the default tolerance, degree, sample size, initialization and outlier rejection. Results and column roles are kept.", self)
         self.align_info = tk.StringVar(value="Requires sufficient overlap and an initial geometry close to a similarity. Results include residuals and convergence.")
         alignment_summary = ttk.Label(self.align_tab, textvariable=self.align_info, wraplength=1040)
         alignment_summary.pack(anchor="w")
@@ -854,6 +863,29 @@ class CataPackApp:
             descriptions.append(("Reference: " if side=="left" else "Comparison: ")+roles.description(cat))
             if side=="left": self.tan.set(roles.spatial=="Sky")
         self.role_info.set("\n".join(descriptions))
+
+    ALIGNMENT_FIELDS = ("tolerance", "degree", "sample", "strategy", "rejection")
+
+    def reset_alignment_fields(self):
+        """Restore the Alignment settings to their defaults (results and roles are kept)."""
+        for key in self.ALIGNMENT_FIELDS:
+            self.fields[key].set(self.field_defaults[key])
+        self.status.set("Alignment settings restored to their defaults.")
+
+    def reset_matching_fields(self):
+        """Restore the Matching frame, per-unit radii and policy to their defaults (results are kept)."""
+        self.match_mode.set("Auto")
+        self.match_radii = dict(MATCH_RADII)
+        self.fields["policy"].set(self.field_defaults["policy"])
+        mode, unit = self.matching_frame()
+        default = MATCH_RADII.get(unit)
+        if default is None:
+            try: default = f"{(.3*u.arcsec).to_value(u.Unit(unit)):g}"
+            except (ValueError, u.UnitConversionError): default = "1.0"
+        self.fields["radius"].set(default)
+        self.match_unit.set(unit)
+        self.refresh_match_frame()
+        self.status.set("Matching settings restored to their defaults.")
 
     def matching_frame(self):
         mode=self.match_mode.get()

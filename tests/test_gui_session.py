@@ -219,3 +219,20 @@ def test_make_reference_swaps_and_clears_relative_results(session, monkeypatch):
     assert all(e.alignment is None and e.result is None for e in app.comparisons) and app.alignment is None
     menu_rows = app.catalog_list.tree.get_children()
     assert menu_rows[0] == "ref" and app.catalog_list.tree.item("c1", "text").endswith("ref")
+
+
+def test_reset_fields_restore_defaults_and_keep_results(session):
+    app, _ = session
+    app.align_catalogs(); wait(app)
+    alignment = app.alignment
+    for key, value in (("tolerance", "5"), ("degree", "3"), ("sample", "20"), ("strategy", "local"), ("rejection", "ransac")):
+        app.fields[key].set(value)
+    app.reset_alignment_fields()
+    assert [app.fields[k].get() for k in ("tolerance", "degree", "sample", "strategy", "rejection")] == ["0.2", "1", "80", "triangles", "clip"]
+    assert app.alignment is alignment
+    app.match_mode.set("Native plane"); app.refresh_match_frame()
+    app.fields["radius"].set("7"); app.fields["policy"].set("all")
+    app.reset_matching_fields()
+    assert app.match_mode.get() == "Auto" and app.fields["policy"].get() == "unique"
+    assert app.match_unit.get() == "pixel" and app.fields["radius"].get() == "1.0"  # Auto → aligned pixel plane
+    assert app.match_radii == {"arcsec": "0.3", "pixel": "1.0"} and app.alignment is alignment
