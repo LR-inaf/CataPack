@@ -8,7 +8,13 @@ PALETTES = {
               "muted": "#9ab0c9", "accent": "#397dc2", "line": "#33465d", "left": "#60c4ef", "right": "#f5b66a", "selected": "#ee7195"},
     "Light": {"bg": "#eef3f9", "panel": "#ffffff", "surface": "#e2eaf4", "fg": "#172b42",
                "muted": "#526b86", "accent": "#245e96", "line": "#c4d1e0", "left": "#0077a8", "right": "#bb6811", "selected": "#bf315b"},
+    # Palette: Blue Slate #59747B, Charcoal Blue #3D4051 / #333F4C, Dusty Grape #5D5E76,
+    # Shadow Grey #1F1F2D. Text and plot colours are derived tints (contrast >= 4.5:1).
+    "Midnight Sky Blues": {"bg": "#1f1f2d", "panel": "#333f4c", "surface": "#3d4051", "fg": "#e8eaf0",
+                           "muted": "#a9b0bf", "accent": "#59747b", "line": "#5d5e76", "left": "#8ec3cc",
+                           "right": "#e2c08d", "selected": "#ef9aae"},
 }
+THEMES = tuple(PALETTES)
 
 
 def read_preferences(path):

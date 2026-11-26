@@ -144,12 +144,14 @@ class CatalogList:
                 return
             font = app.ui.fonts["CataPackBody"]
             width = max(40, int(self.tree.column("#0", "width"))-app.ui.px(12))
-            fit = lambda text: elide_middle(text, width, font.measure)
+            bold = app.ui.fonts["CataPackStepActive"]
+            fit = lambda text, active=False: elide_middle(text, width, (bold if active else font).measure)
             self.tree.insert("", "end", iid="ref", text=fit(f"★ {app.reference_name or 'Reference'}"),
                              values=("ref",), tags=("reference",))
             for index, entry in enumerate(app.comparisons):
                 tags = (("failed",) if entry.error else ()) + (("active",) if index == app.active else ())
-                self.tree.insert("", "end", iid=f"c{index}", text=fit(entry.name), values=(entry.status(),), tags=tags)
+                self.tree.insert("", "end", iid=f"c{index}", text=fit(entry.name, index == app.active),
+                                 values=(entry.status(),), tags=tags)
             self.count.set(f"{len(app.comparisons)+1}")
             if app.comparisons:
                 self.tree.selection_set(f"c{app.active}"); self.tree.see(f"c{app.active}")

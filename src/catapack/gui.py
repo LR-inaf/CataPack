@@ -14,7 +14,7 @@ from astropy import units as u
 
 from . import (__version__, Catalog, CancelledError, SkyColumns, align, combine_matched_photometry,
                crossmatch, crossmatch_planar, project_sky, read_catalog, transform, write_catalog)
-from .gui_theme import apply_theme, read_preferences, write_preferences, normalize_theme
+from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences, normalize_theme
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
 from .gui_plots import CatalogWorkspace, ResidualWorkspace
 from .gui_combination import CombinationWorkspace
@@ -39,7 +39,7 @@ class CataPackApp:
         root.geometry(f"{min(px(1280), root.winfo_screenwidth()-px(60))}x{min(px(760), root.winfo_screenheight()-px(110))}")
         root.minsize(min(px(1050), root.winfo_screenwidth()-px(40)), min(px(700), root.winfo_screenheight()-px(80)))
         saved_theme = normalize_theme(self.preferences.get("theme", "Dark"))
-        self.theme_name = tk.StringVar(value=saved_theme if saved_theme in ("Dark", "Light") else "Dark")
+        self.theme_name = tk.StringVar(value=saved_theme if saved_theme in THEMES else "Dark")
         self.colors = apply_theme(root, self.theme_name.get(), self.ui)
         self.ui.on_change(self._scale_changed)
         self.left = self.right = self.result = self.alignment = self.photometry = None
@@ -1311,7 +1311,7 @@ class CataPackApp:
         view.add_cascade(label="Go to step", menu=steps)
         view.add_separator()
         theme = tk.Menu(view, tearoff=False)
-        for name in ("Dark", "Light"):
+        for name in THEMES:
             theme.add_radiobutton(label=name, value=name, variable=self.theme_name, command=self.change_theme)
         view.add_cascade(label="Theme", menu=theme)
         size = tk.Menu(view, tearoff=False)

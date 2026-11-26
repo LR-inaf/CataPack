@@ -96,3 +96,21 @@ def test_logo_assets_are_packaged_and_used(app):
     small = app._brand_image.width()
     app.ui.refresh(app.ui.dpi*2)
     assert app._brand_image.width() > small
+
+
+def test_midnight_sky_blues_theme_is_selectable_and_saved(app, tmp_path):
+    import json
+    from tkinter import ttk
+    from catapack.gui_theme import THEMES, PALETTES
+    assert THEMES == ("Dark", "Light", "Midnight Sky Blues")
+    view = app.menus["view"]
+    theme_menu = app.root.nametowidget(view.entrycget(view.index("Theme"), "menu"))
+    labels = [theme_menu.entrycget(i, "label") for i in range(theme_menu.index("end")+1)]
+    assert labels == list(THEMES)
+    app.theme_name.set("Midnight Sky Blues"); app.change_theme(); app.root.update_idletasks()
+    palette = PALETTES["Midnight Sky Blues"]
+    assert app.colors == palette
+    assert ttk.Style(app.root).lookup("Sidebar.TFrame", "background") == palette["panel"]
+    assert app.workspace.figure.get_facecolor()[:3] == pytest.approx(tuple(int(palette["bg"][i:i+2], 16)/255 for i in (1, 3, 5)))
+    assert json.loads((tmp_path/"ui.json").read_text(encoding="utf-8"))["theme"] == "Midnight Sky Blues"
+    app.theme_name.set("Dark"); app.change_theme()
