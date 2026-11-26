@@ -1,9 +1,19 @@
 # Probabilistic, provider-agnostic matching (design, before implementation)
 
-Status: proposed for the auto-tuning PR, revised after an independent statistical
-review. A fixed radius with `unique`/`greedy`/`all` remains available and remains
-the default; this adds an optional acceptance mode set by **Matching → Optimal
-parameters**.
+Status: model and diagnostics implemented (`catapack.probabilistic`:
+`counterparts_planar`, `counterparts_sky`, `ProbabilisticMatch`); acceptance mode in
+matching and the GUI follow. A fixed radius with `unique`/`greedy`/`all` remains
+available and remains the default; this adds an optional acceptance mode set by
+**Matching → Optimal parameters**.
+
+Implementation choices that refine this note: the cross-density is floored at 10% of
+the global value, not at the global value (a full floor would inflate the chance term
+in the sparse outskirts of a cluster field); ν is chosen from a grid (30 … 1.5) by
+likelihood, only with ≥ 300 likely counterparts and a gain Δ log L > 2; the search
+radius is 6 core scales, extended to the 99% radius of a fitted heavy tail (≤ 15 core
+scales); `sigma_used` is the core scale (σ for a Gaussian). Not yet implemented:
+the magnitude-dependent chance term q(m)/n(m), the companion excess, the global
+assignment option, Jacobian propagation of native comparison errors and the disk path.
 
 ## Requirement: no dependence on a data provider
 

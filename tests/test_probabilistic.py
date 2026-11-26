@@ -1,0 +1,180 @@
+"""Probabilistic counterpart model: calibration, acceptance at a false-match fraction, null test."""
+import numpy as np
+import pytest
+
+from catapack import MatchError, TangentPlane
+from catapack.probabilistic import Footprint, PlanarGeometry, cross_density, counterparts_planar, counterparts_sky, position_covariance
+
+
+def field(rng, *, n=3000, fraction=.7, extra=4000, sigma=.05, size=100., cluster=False):
+    """Reference positions; comparison = noisy counterparts of a fraction + unrelated sources."""
+    def positions(count):
+        if not cluster:
+            return rng.uniform(0, size, (count, 2))
+        return np.vstack([np.clip(rng.normal(size/2, size/12, (count//2, 2)), 0, size),
+                          rng.uniform(0, size, (count-count//2, 2))])
+    reference = positions(n)
+    has = rng.random(n) < fraction
+    comparison = np.vstack([reference[has]+rng.normal(0, sigma, (has.sum(), 2)), positions(extra)])
+    truth = np.full(n, -1); truth[np.flatnonzero(has)] = np.arange(has.sum())
+    return reference, comparison, truth
+
+
+def realised_false(result, mask, truth):
+    accepted = result.candidates[mask]
+    return int((truth[accepted.reference_index.to_numpy()] != accepted.comparison_index.to_numpy()).sum())
+
+
+@pytest.mark.parametrize("cluster", [False, True])
+def test_model_recovers_sigma_and_prior_and_controls_false_matches(cluster):
+    rng = np.random.default_rng(1 if not cluster else 2)
+    reference, comparison, truth = field(rng, cluster=cluster)
+    result = counterparts_planar(reference, comparison, radius=1.)
+    assert result.calibrated and not result.warnings
+    assert result.sigma == pytest.approx(.05, rel=.05)
+    assert result.model.prior == pytest.approx((truth >= 0).mean(), abs=.02)
+    assert result.radius == pytest.approx(6*result.model.tau.max(), rel=.02)  # set before the final refit
+    for alpha in (.01, .05):
+        mask, threshold, expected = result.accept(alpha)
+        assert expected <= alpha*mask.sum()+1e-9 and 0 < threshold <= 1
+        wrong = realised_false(result, mask, truth)
+        assert abs(wrong-expected) < 4*np.sqrt(expected)+3  # within simulation noise of the model's expectation
+    curve = result.acceptance_curve()
+    assert curve.accepted.is_monotonic_increasing and list(curve) == ["alpha", "accepted", "expected_false", "threshold"]
+    histogram = result.histogram(12)
+    model = histogram.expected_true+histogram.expected_chance
+    assert np.all(np.abs(histogram.observed-model) < 5*np.sqrt(model)+10)
+    null = result.null_test(.01)
+    assert null["model_expected_false"]/3-3 < null["null_accepted"] < 3*null["model_expected_false"]+5
+
+
+def test_one_to_one_and_two_sided_probabilities():
+    rng = np.random.default_rng(3)
+    reference, comparison, _ = field(rng, extra=8000)
+    result = counterparts_planar(reference, comparison, radius=1.)
+    c = result.candidates
+    assigned = c[c.assigned]
+    assert assigned.reference_index.is_unique and assigned.comparison_index.is_unique
+    claimed = c.groupby("comparison_index").probability_two_sided.sum()
+    assert claimed.max() <= 1+1e-6 and c.groupby("comparison_index").probability.sum().max() > 1.2
+    assert c.groupby("reference_index").probability_two_sided.sum().max() <= 1+1e-9
+    assert set(c) >= {"dx", "dy", "distance", "sigma_used", "normalized_distance", "log_lr", "probability"}
+
+
+def test_unrelated_catalogs_give_no_acceptances():
+    rng = np.random.default_rng(4)
+    result = counterparts_planar(rng.uniform(0, 100, (3000, 2)), rng.uniform(0, 100, (3000, 2)), radius=1., sigma=.05)
+    mask, _, _ = result.accept(.01)
+    assert mask.sum() == 0 and not result.calibrated and "not calibrated" in result.warnings[0]
+
+
+def test_declared_errors_are_recalibrated_when_wrong():
+    rng = np.random.default_rng(5)
+    reference = rng.uniform(0, 100, (4000, 2)); has = rng.random(4000) < .7
+    s_ref, s_cmp = rng.uniform(.01, .04, 4000), rng.uniform(.02, .08, has.sum())
+    true = np.sqrt(s_ref[has]**2+s_cmp**2)
+    comparison = np.vstack([reference[has]+rng.normal(0, 1, (has.sum(), 2))*true[:, None], rng.uniform(0, 100, (4000, 2))])
+    declared = np.r_[s_cmp, np.full(4000, .03)]/2  # comparison errors declared too small by ×2
+    truth = np.full(4000, -1); truth[np.flatnonzero(has)] = np.arange(has.sum())
+    result = counterparts_planar(reference, comparison, radius=1., reference_cov=position_covariance("circular", s_ref),
+                          comparison_cov=position_covariance("circular", declared))
+    assert result.model.scale > 1.3
+    mask, _, expected = result.accept(.01)
+    assert abs(realised_false(result, mask, truth)-expected) < 4*np.sqrt(expected)+3
+
+
+def test_sigma_follows_comparison_magnitude_without_declared_errors():
+    rng = np.random.default_rng(6)
+    reference = rng.uniform(0, 100, (6000, 2)); has = rng.random(6000) < .7
+    magnitude = rng.uniform(16, 24, has.sum())
+    sigma = np.sqrt(.01**2+.01**2*10**(.4*(magnitude-20)))
+    comparison = np.vstack([reference[has]+rng.normal(0, 1, (has.sum(), 2))*sigma[:, None], rng.uniform(0, 100, (3000, 2))])
+    result = counterparts_planar(reference, comparison, radius=2., comparison_mag=np.r_[magnitude, rng.uniform(16, 24, 3000)])
+    tau = result.model.tau
+    assert len(tau) >= 4 and np.all(np.diff(tau) > 0) and tau[0] == pytest.approx(.0103, rel=.15)
+
+
+def test_partial_overlap_prior_counts_only_the_footprint():
+    rng = np.random.default_rng(7)
+    reference = rng.uniform(0, 100, (4000, 2)); has = rng.random(4000) < .7; inside = reference[:, 0] > 60
+    comparison = np.vstack([reference[has & inside]+rng.normal(0, .05, ((has & inside).sum(), 2)),
+                            rng.uniform([60, 0], [100, 100], (1500, 2))])
+    result = counterparts_planar(reference, comparison, radius=1.)
+    assert result.model.prior == pytest.approx(has[inside].mean(), abs=.03)
+    assert abs(result.in_footprint.sum()-inside.sum()) < .03*inside.sum()
+
+
+def test_sky_offsets_are_local_arcsec_at_high_declination():
+    rng = np.random.default_rng(8)
+    plane = TangentPlane(6., -72.)
+    xy = rng.uniform(-60, 60, (4000, 2)); has = rng.random(4000) < .6
+    comparison = np.vstack([xy[has]+rng.normal(0, .03, (has.sum(), 2)), rng.uniform(-60, 60, (3000, 2))])
+    result = counterparts_sky(plane.unproject(xy), plane.unproject(comparison), radius_arcsec=.5)
+    assert result.unit == "arcsec" and result.sigma == pytest.approx(.03, rel=.07)
+    likely = result.candidates[result.candidates.probability > .99]
+    simulated = comparison[likely.comparison_index]-xy[likely.reference_index]  # arcsec in the central plane
+    np.testing.assert_allclose(likely[["dx", "dy"]].to_numpy(), simulated, atol=1e-4)  # local (east, north)
+
+
+def test_position_covariance_forms():
+    np.testing.assert_allclose(position_covariance("circular", [2.])[0], [4, 4, 0])
+    np.testing.assert_allclose(position_covariance("radial_rms", [np.sqrt(2)])[0], [1, 1, 0])
+    radius = np.sqrt(-2*np.log(.05))  # 95% radius of a unit 2-D Gaussian
+    np.testing.assert_allclose(position_covariance("confidence", [radius], percent=95)[0], [1, 1, 0])
+    np.testing.assert_allclose(position_covariance("ellipse", [2.], [1.], [90.])[0], [4, 1, 0], atol=1e-12)  # major axis east
+    np.testing.assert_allclose(position_covariance("axis", [1.], [1.], ra="time_seconds", dec_deg=[60.])[0], [56.25, 1, 0])
+    np.testing.assert_allclose(position_covariance("axis", [1.], [2.], [.5], unit_factor=1000)[0], [1e6, 4e6, 1e6])
+    assert np.isnan(position_covariance("circular", [0.])[0]).all()
+    with pytest.raises(MatchError):
+        position_covariance("axis", [1.], [1.], ra="angle")
+
+
+def test_footprint_and_density_follow_edges():
+    rng = np.random.default_rng(9)
+    comparison = rng.uniform(0, 100, (20000, 2))
+    footprint = Footprint(comparison)
+    assert footprint.area == pytest.approx(1e4, rel=.02)
+    assert footprint.inside(np.array([[50., 50.], [150., 50.]])).tolist() == [True, False]
+    edge = np.array([[0., 50.], [50., 50.]])
+    density, _, overall = cross_density(PlanarGeometry(edge, comparison, "px"))
+    assert overall == pytest.approx(2., rel=.02)
+    assert density[0] == pytest.approx(2., rel=.3) and density[1] == pytest.approx(2., rel=.3)
+
+
+def test_heavy_tails_are_fitted_and_extend_the_search():
+    rng = np.random.default_rng(11)
+    reference = rng.uniform(0, 100, (5000, 2)); has = rng.random(5000) < .7
+    weight = rng.chisquare(3, has.sum())/3  # Student-t with ν = 3 as a Gaussian scale mixture
+    comparison = np.vstack([reference[has]+rng.normal(0, .03, (has.sum(), 2))/np.sqrt(weight)[:, None],
+                            rng.uniform(0, 100, (5000, 2))])
+    truth = np.full(5000, -1); truth[np.flatnonzero(has)] = np.arange(has.sum())
+    result = counterparts_planar(reference, comparison, radius=1.)
+    assert result.model.nu == 3 and result.summary()["tail_nu"] == 3
+    assert result.sigma == pytest.approx(.03, rel=.07) and result.radius > 6*result.sigma
+    mask, _, expected = result.accept(.01)
+    assert realised_false(result, mask, truth) < expected+4*np.sqrt(expected)+3
+    gaussian = counterparts_planar(reference, comparison, radius=1., tails="gaussian")
+    assert np.isinf(gaussian.model.nu) and gaussian.sigma > 1.2*result.sigma
+
+
+@pytest.mark.integration
+def test_ngc6749_gaia_hst_registered_plane():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    gaia, hst = root/"NGC6749_GAIAHUB_REWIND_CORR.csv", root/"NGC6749.CAT.v1"
+    if not gaia.exists() or not hst.exists():
+        pytest.skip("NGC 6749 catalogs are not distributed with CataPack.")
+    from catapack import SkyColumns, project_sky, read_catalog, register_catalogs
+    reference = read_catalog(gaia).with_columns(sky=SkyColumns("ra", "dec", "icrs"))
+    comparison = read_catalog(hst)
+    g = reference.table["gmag"].to_numpy(float, na_value=np.nan)
+    m = comparison.table["m6061c(6)"].to_numpy(float, na_value=np.nan); m[m == 0] = np.nan
+    registered = register_catalogs(comparison, reference, moving_columns=("x(3)", "y(4)"), reference_sky=True,
+                                   tolerance=.2, moving_priority=m, reference_priority=g, auto_align=True)
+    result = counterparts_planar(project_sky(reference)[0], registered.catalog.table[["x_aligned", "y_aligned"]].to_numpy(float),
+                          radius=.1, unit="arcsec")
+    assert result.calibrated and np.isfinite(result.model.nu) and .001 < result.sigma < .006
+    mask, _, expected = result.accept(.01)
+    assert mask.sum() > 2400 and expected <= .01*mask.sum()
+    null = result.null_test(.01)
+    assert null["null_accepted"] < 3*expected+5

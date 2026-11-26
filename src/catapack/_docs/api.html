@@ -610,6 +610,181 @@ returned RegistrationResult carries the AlignmentAdvice in <code class="docutils
 </dd></dl>
 
 </section>
+<section id="probabilisticmatch">
+<h2>ProbabilisticMatch<a class="headerlink" href="#probabilisticmatch" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">ProbabilisticMatch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">candidates</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">density</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">in_footprint</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overall_density</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">calibrated</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">iterations</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">loglik</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">warnings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_geometry=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_context=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch" title="Link to this definition">¶</a></dt>
+<dd><p>Fitted counterpart model, candidate posteriors and diagnostics.</p>
+<p><code class="docutils literal notranslate"><span class="pre">candidates</span></code> columns: reference_index, comparison_index, dx, dy (comparison
+− reference, plane unit), distance, sigma_used (equivalent per-axis σ),
+normalized_distance (Mahalanobis), log_lr, probability (one-sided posterior
+P(k|i)), probability_two_sided (after competition on the comparison side),
+assigned (one-to-one by descending two-sided probability).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>candidates</strong> (<em>DataFrame</em>)</p></li>
+<li><p><strong>model</strong> (<em>CounterpartModel</em>)</p></li>
+<li><p><strong>unit</strong> (<em>str</em>)</p></li>
+<li><p><strong>radius</strong> (<em>float</em>)</p></li>
+<li><p><strong>density</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>in_footprint</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>overall_density</strong> (<em>float</em>)</p></li>
+<li><p><strong>calibrated</strong> (<em>bool</em>)</p></li>
+<li><p><strong>iterations</strong> (<em>int</em>)</p></li>
+<li><p><strong>loglik</strong> (<em>float</em>)</p></li>
+<li><p><strong>warnings</strong> (<em>list</em>)</p></li>
+<li><p><strong>_geometry</strong> (<em>object</em>)</p></li>
+<li><p><strong>_context</strong> (<em>dict</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.candidates">
+<span class="sig-name descname"><span class="pre">candidates</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">DataFrame</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.candidates" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.model">
+<span class="sig-name descname"><span class="pre">model</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">CounterpartModel</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.model" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.unit">
+<span class="sig-name descname"><span class="pre">unit</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.unit" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.radius">
+<span class="sig-name descname"><span class="pre">radius</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.radius" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.density">
+<span class="sig-name descname"><span class="pre">density</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.density" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.in_footprint">
+<span class="sig-name descname"><span class="pre">in_footprint</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.in_footprint" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.overall_density">
+<span class="sig-name descname"><span class="pre">overall_density</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.overall_density" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.calibrated">
+<span class="sig-name descname"><span class="pre">calibrated</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.calibrated" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.iterations">
+<span class="sig-name descname"><span class="pre">iterations</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.iterations" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.loglik">
+<span class="sig-name descname"><span class="pre">loglik</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.loglik" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.warnings">
+<span class="sig-name descname"><span class="pre">warnings</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.ProbabilisticMatch.warnings" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.accept">
+<span class="sig-name descname"><span class="pre">accept</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.accept" title="Link to this definition">¶</a></dt>
+<dd><p>Accept the largest set of assigned pairs whose expected false fraction is ≤ alpha.</p>
+<p>Returns a boolean mask over <code class="docutils literal notranslate"><span class="pre">candidates</span></code>, the posterior threshold and the
+expected number of false matches Σ(1 − P) among the accepted pairs.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.acceptance_curve">
+<span class="sig-name descname"><span class="pre">acceptance_curve</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alphas</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">(0.001,</span> <span class="pre">0.003,</span> <span class="pre">0.01,</span> <span class="pre">0.03,</span> <span class="pre">0.1)</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.acceptance_curve" title="Link to this definition">¶</a></dt>
+<dd><p>Accepted pairs and expected false matches for several alpha values.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.sigma">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">sigma</span></span><a class="headerlink" href="#catapack.ProbabilisticMatch.sigma" title="Link to this definition">¶</a></dt>
+<dd><p>Core scale of the same-object offsets per axis (σ for a Gaussian; median over likely pairs).</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.expected_counterparts">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">expected_counterparts</span></span><a class="headerlink" href="#catapack.ProbabilisticMatch.expected_counterparts" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.histogram">
+<span class="sig-name descname"><span class="pre">histogram</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">bins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">40</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.histogram" title="Link to this definition">¶</a></dt>
+<dd><p>Observed normalized distances with the fitted same-object and chance components.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.null_test">
+<span class="sig-name descname"><span class="pre">null_test</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">shifts</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">8</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.null_test" title="Link to this definition">¶</a></dt>
+<dd><p>Accept pairs after shifting the comparison catalog by several search radii.</p>
+<p>No true counterpart survives the shift, so every pair accepted there is a
+chance acceptance under the fitted model. The mean count, rescaled to the
+reference sources that are free to be matched by chance, is reported next
+to the model's own expectation Σ(1 − P).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.ProbabilisticMatch.summary">
+<span class="sig-name descname"><span class="pre">summary</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.ProbabilisticMatch.summary" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="counterparts-planar">
+<h2>counterparts_planar<a class="headerlink" href="#counterparts-planar" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.counterparts_planar">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">counterparts_planar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reference_xy</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">comparison_xy</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">options</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.counterparts_planar" title="Link to this definition">¶</a></dt>
+<dd><p>Fit the counterpart model on positions in one declared plane (see fit_counterparts).</p>
+</dd></dl>
+
+</section>
+<section id="counterparts-sky">
+<h2>counterparts_sky<a class="headerlink" href="#counterparts-sky" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.counterparts_sky">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">counterparts_sky</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reference_radec</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">comparison_radec</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius_arcsec</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">options</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.counterparts_sky" title="Link to this definition">¶</a></dt>
+<dd><p>Fit the counterpart model on ICRS degrees; offsets and σ are in arcsec (east, north).</p>
+</dd></dl>
+
+</section>
+<section id="position-covariance">
+<h2>position_covariance<a class="headerlink" href="#position-covariance" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.position_covariance">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">position_covariance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">form</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">values</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit_factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ra</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'cos_dec'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">percent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.position_covariance" title="Link to this definition">¶</a></dt>
+<dd><p>Convert declared positional uncertainties to per-row covariances (xx, yy, xy).</p>
+<p>Forms and their values:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;axis&quot;</span></code>: σx, σy and optionally ρ (per-axis standard deviations, correlation);</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;circular&quot;</span></code>: σ on both axes;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;radial_rms&quot;</span></code>: σ_r, the radial RMS (σ = σ_r/√2);</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;confidence&quot;</span></code>: r, the radius containing <code class="docutils literal notranslate"><span class="pre">percent</span></code> % of a 2-D Gaussian;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;ellipse&quot;</span></code>: a, b, PA (1σ semi-axes; position angle in degrees from +y,
+north, towards +x, east).</p></li>
+</ul>
+<p>unit_factor converts the values to the matching-plane unit. For sky offsets
+(x = east, y = north) <code class="docutils literal notranslate"><span class="pre">ra</span></code> declares the first value of &quot;axis&quot;: &quot;cos_dec&quot;
+(σ(α cos δ)), &quot;angle&quot; (σ(α), multiplied by cos δ) or &quot;time_seconds&quot; (σ(α) in
+seconds of time: ×15 cos δ); the latter two need dec_deg. Non-finite or
+non-positive rows become NaN (the empirical model is used for them).</p>
+</dd></dl>
+
+</section>
 <section id="alignmentadvice">
 <h2>AlignmentAdvice<a class="headerlink" href="#alignmentadvice" title="Link to this heading">¶</a></h2>
 <dl class="py class">
@@ -2209,6 +2384,42 @@ dataset writer when collecting the complete output would exceed available RAM.</
 </li>
 <li><a class="reference internal" href="#register-catalogs">register_catalogs</a><ul>
 <li><a class="reference internal" href="#catapack.register_catalogs"><code class="docutils literal notranslate"><span class="pre">register_catalogs()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#probabilisticmatch">ProbabilisticMatch</a><ul>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.candidates"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.candidates</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.model"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.model</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.unit"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.unit</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.radius"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.radius</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.density"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.density</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.in_footprint"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.in_footprint</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.overall_density"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.overall_density</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.calibrated"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.calibrated</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.iterations"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.iterations</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.loglik"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.loglik</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.warnings"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.warnings</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.accept"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.accept()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.acceptance_curve"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.acceptance_curve()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.sigma"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.sigma</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.expected_counterparts"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.expected_counterparts</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.histogram"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.histogram()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.null_test"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.null_test()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.ProbabilisticMatch.summary"><code class="docutils literal notranslate"><span class="pre">ProbabilisticMatch.summary()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#counterparts-planar">counterparts_planar</a><ul>
+<li><a class="reference internal" href="#catapack.counterparts_planar"><code class="docutils literal notranslate"><span class="pre">counterparts_planar()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#counterparts-sky">counterparts_sky</a><ul>
+<li><a class="reference internal" href="#catapack.counterparts_sky"><code class="docutils literal notranslate"><span class="pre">counterparts_sky()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#position-covariance">position_covariance</a><ul>
+<li><a class="reference internal" href="#catapack.position_covariance"><code class="docutils literal notranslate"><span class="pre">position_covariance()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#alignmentadvice">AlignmentAdvice</a><ul>

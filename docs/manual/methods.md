@@ -66,6 +66,52 @@ radius search. They do not change the geometry or fit a model. ICP instead refin
 an existing approximate transformation by alternating nearby-pair selection and
 fit; without a good initial estimate it can converge to the wrong association.
 
+## Probabilistic counterparts
+
+A fixed radius accepts every neighbor inside it, true or not. The probabilistic
+model instead gives each candidate a posterior probability of being the same
+source, so that the matches can be accepted at a stated fraction of expected false
+matches. Only positions are required; it works for catalogs from any instrument.
+
+For a reference source *i* and a comparison candidate *k* at offset **d**:
+
+- **Same object:** **d** follows a bivariate Student-t with scale matrix
+  Σ = s²(Σ_ref + Σ_cmp) + τ²I and ν degrees of freedom (a Gaussian when ν = ∞),
+  truncated to the search radius. Σ_ref and Σ_cmp are optional declared positional
+  covariances, in any form (per-axis, circular, radial RMS, confidence radius,
+  error ellipse; RA errors in angle, α cos δ or seconds of time). Without them,
+  τ is fitted from the candidates, per quantile bin of the comparison magnitude
+  when magnitudes are supplied. With them, their scale s and a systematic τ are
+  fitted, so wrong declared errors are recalibrated rather than trusted.
+- **Chance neighbor:** a Poisson process with the local density of the comparison
+  catalog around the reference source: a k-nearest-neighbor estimate (k = 30)
+  corrected for the part of the neighborhood outside the comparison footprint
+  (an occupancy grid with enclosed holes filled), floored at 10% of the global
+  density.
+- **Posterior** (Sutherland & Saunders; NWAY): with likelihood ratio LR = f/ρ and
+  the prior π, the fraction of reference sources inside the comparison footprint
+  that have a counterpart,
+  P(k | i) = π LR_ik / [(1 − π) + π Σ_l LR_il].
+
+π, τ (or s and the systematic term) are fitted by EM on the candidates. Student-t
+tails are tried (ν from 30 down to 1.5) only when there are at least 300 likely
+counterparts, and kept only when the likelihood improves clearly; heavy tails are
+common between real catalogs (blends, centroid outliers, residual proper
+motions). The search radius is six core scales, extended to contain 99% of a
+fitted heavy tail (at most 15 core scales). With fewer than 30 likely
+counterparts nothing is calibrated: the supplied σ is used and the result says so.
+
+**Acceptance.** Posteriors are first normalized on the comparison side, so that no
+comparison source is claimed more than once in expectation, and pairs are assigned
+one to one by decreasing probability. Then the largest set of assigned pairs whose
+expected false fraction Σ(1 − P)/N does not exceed α is accepted (a Bayesian false
+discovery rate). **Null test:** the comparison catalog is shifted by three search
+radii in eight directions and matched again with the fitted model; every pair
+accepted there is a chance acceptance, independently of the model's own Σ(1 − P).
+
+Matching is directional: the reference is the catalog whose sources receive a
+counterpart or none. Positions are compared as supplied (no epoch propagation).
+
 ## Statistics and scientific caution
 
 Component RMS is `sqrt(mean(Δx²))` or `sqrt(mean(Δy²))`; it includes a mean offset.

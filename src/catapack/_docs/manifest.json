@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "f17804a277e6f150c9dd83c94930a6b971a1781bee7b6dc45e3e6b664efad6a9",
+  "source_hash": "2d168330f0e6359a1b183de0938ea8d9358837dfcbe51c3ea672e7b81207de05",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -14,6 +14,10 @@
     "solve_wcs",
     "RegistrationResult",
     "register_catalogs",
+    "ProbabilisticMatch",
+    "counterparts_planar",
+    "counterparts_sky",
+    "position_covariance",
     "AlignmentAdvice",
     "DegreeStudy",
     "DistortionMap",

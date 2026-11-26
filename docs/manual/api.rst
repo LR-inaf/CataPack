@@ -77,6 +77,28 @@ register_catalogs
 
 .. autofunction:: catapack.register_catalogs
 
+ProbabilisticMatch
+------------------
+
+.. autoclass:: catapack.ProbabilisticMatch
+   :members:
+   :undoc-members:
+
+counterparts_planar
+-------------------
+
+.. autofunction:: catapack.counterparts_planar
+
+counterparts_sky
+----------------
+
+.. autofunction:: catapack.counterparts_sky
+
+position_covariance
+-------------------
+
+.. autofunction:: catapack.position_covariance
+
 AlignmentAdvice
 ---------------
 
