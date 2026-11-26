@@ -23,7 +23,10 @@ Files whose columns do not fit the roles keep their detected roles and are liste
 after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
 the sidebar to **make it the reference** (all alignments, matches and WCS solutions
 are cleared, since they are relative to the reference), edit its roles, export it or
-remove it.
+remove it. **Remove** (sidebar button or menu) acts on the selected catalog: removing
+the reference makes the first comparison the reference (results are cleared after
+confirmation); removing the last comparison keeps the reference so that other
+comparisons can be added.
 
 Supported table formats include CSV, TSV, delimited/whitespace text, FITS tables,
 Parquet and supported HDF5 datasets/column groups. File extension alone is not a

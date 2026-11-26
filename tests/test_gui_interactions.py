@@ -299,3 +299,25 @@ def test_unexpected_callback_errors_are_logged_and_shown(app, tmp_path):
         if isinstance(handler, logging.FileHandler):
             gui_log.log.removeHandler(handler); handler.close()
     gui_log._log_file = None
+
+
+def test_remove_acts_on_the_selected_catalog(app, monkeypatch):
+    """Regression: Remove refused with one comparison and ignored a selected reference."""
+    from tkinter import messagebox
+    monkeypatch.setattr(messagebox, "askokcancel", lambda *a, **k: True)
+    make = lambda: xy_catalog(np.arange(10.).reshape(5, 2))
+    app._accept_catalogs([make(), make()], names=["ref", "one"])
+    app.remove_catalog()  # the only comparison
+    assert app.reference_name == "ref" and app.comparisons == [] and app.right is None
+    app.import_loaded([("two.csv", {}, make())])
+    assert [e.name for e in app.comparisons] == ["two.csv"] and app.right is app.comparisons[0].catalog
+    app._accept_catalogs([make(), make(), make()], names=["ref", "one", "two"])
+    app.catalog_list.tree.selection_set("ref"); app.root.update()
+    assert app.catalog_list.tree.selection() == ("ref",)
+    app.remove_catalog()
+    assert app.reference_name == "one" and [e.name for e in app.comparisons] == ["two"]
+    app.catalog_list.tree.selection_set("c0"); app.root.update()
+    app.remove_catalog()
+    assert app.comparisons == [] and app.left is not None
+    app.remove_catalog("ref")
+    assert app.left is None and app.catalog_list.tree.get_children() == ()

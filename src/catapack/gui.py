@@ -316,8 +316,12 @@ class CataPackApp:
             for name, source, catalog in zip(names, sources, catalogs):
                 unique = unique_name(name, taken); taken.add(unique)
                 self.comparisons.append(CatalogEntry(unique, catalog, source))
-            self.catalog_list.refresh(); self._update_catalog_info()
-            self.combinations.update_references(); self.column_editor.set_busy(self.busy)
+            if self.right is None:  # reference-only session: the first addition becomes the selected comparison
+                self.active, self.right = 0, self.comparisons[0].catalog
+                self._install_session(clear=False)
+            else:
+                self.catalog_list.refresh(); self._update_catalog_info()
+                self.combinations.update_references(); self.column_editor.set_busy(self.busy)
             message = f"Added {len(catalogs)} comparison catalog{'s' if len(catalogs) != 1 else ''}."
         if notes:
             message += " " + "; ".join(list(notes)[:4]) + (" …" if len(notes) > 4 else "") + "."
@@ -710,18 +714,94 @@ class CataPackApp:
         self._start("Adding catalogs…", operation, accept)
 
     def remove_comparison(self):
-        if not self._guard(len(self.comparisons) > 1, "Keep at least one comparison catalog in the session."): return
-        if self.busy: return
-        removed = self.comparisons.pop(self.active)
-        self.active = min(self.active, len(self.comparisons)-1)
-        entry = self.comparisons[self.active]
-        self.right = entry.catalog
-        for name in STATE:
-            setattr(self, name, getattr(entry, name))
-        self.photometry = None
-        self._restore_views(entry)
+        """Remove the catalog selected in the sidebar (kept name for the API)."""
+        return self.remove_catalog()
+
+    def remove_catalog(self, row=None, *, confirm=True):
+        """Remove the selected sidebar catalog: "ref" or "c<index>".
+
+        Removing the reference promotes the first comparison (results relative to
+        the old reference are cleared); removing the last comparison leaves a
+        reference-only session to which comparisons can be added again.
+        """
+        if self.busy or self.left is None:
+            return
+        if row is None:
+            selected = self.catalog_list.tree.selection()
+            row = selected[0] if selected else (f"c{self.active}" if self.comparisons else "ref")
+        self._stash_active()
+        if row == "ref":
+            if confirm and not messagebox.askokcancel("Remove reference", (
+                    f"Remove the reference {self.reference_name} from the session?\n\n" +
+                    (f"{self.comparisons[0].name} becomes the reference; alignments, matches and WCS solutions "
+                     "are cleared for every comparison." if self.comparisons else
+                     "The session becomes empty.")), parent=self.root):
+                return
+            removed = self.reference_name
+            if not self.comparisons:
+                self._clear_session()
+            else:
+                promoted = self.comparisons.pop(0)
+                self.reference_name, self.reference_source, self.left = promoted.name, promoted.source, promoted.catalog
+                if self.comparisons:
+                    self.active, self.right = 0, self.comparisons[0].catalog
+                    self._install_session(clear=True)
+                else:
+                    self._reference_only()
+            self.status.set(f"Removed {removed}." + (f" {self.reference_name} is now the reference." if self.left is not None else ""))
+            return
+        index = int(row[1:])
+        if not 0 <= index < len(self.comparisons):
+            return
+        removed = self.comparisons.pop(index)
+        if not self.comparisons:
+            self._reference_only()
+        else:
+            if index < self.active or self.active >= len(self.comparisons):
+                self.active = max(0, self.active-1) if index < self.active else len(self.comparisons)-1
+            entry = self.comparisons[self.active]
+            self.right = entry.catalog
+            for name in STATE:
+                setattr(self, name, getattr(entry, name))
+            self.photometry = None
+            self._restore_views(entry)
         self.combinations.update_references()
-        self.status.set(f"Removed {removed.name} from the session.")
+        self.status.set(f"Removed {removed.name} from the session." +
+                        (" Add comparison catalogs to continue (Add…)." if not self.comparisons else ""))
+
+    def _reset_views(self):
+        self.selected_pair = None
+        self.match_rows, self.alignment_rows = {}, {}
+        for name in STATE:
+            setattr(self, name, None)
+        self.photometry = None
+        for table in (self.match_table, self.align_table, self.photo_table):
+            table.delete(*table.get_children())
+        self.refresh_catalog_previews()
+        self.sync_role_bindings()
+        self.column_editor.refresh()
+        self.workspace.catalog_key = self.workspace.current_key()
+        self.workspace.render(empty=True)
+        self.residuals.data = None
+        self.residuals.render(empty=True)
+        self.combinations.use_current()
+        self.catalog_list.refresh()
+
+    def _reference_only(self):
+        """Session with a reference and no comparison yet (after removing the last one)."""
+        self.comparisons, self.active, self.right = [], 0, None
+        self._reset_views()
+        self.catalog_info.set(f"Reference: {len(self.left):,} sources · no comparison catalog. Use Add… to add comparisons.")
+        self.match_info.set("Add a comparison catalog first.")
+        self.align_info.set("Add a comparison catalog first.")
+
+    def _clear_session(self):
+        self.left = self.right = None
+        self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
+        self._reset_views()
+        self.catalog_setup.tab(self.roles_page, state="disabled")
+        self.catalog_setup.select(self.import_page)
+        self.catalog_info.set("CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
 
     def _roles_applied(self, left, right, copied=None):
         """Install re-roled catalogs, clearing only the results they invalidate."""
@@ -1295,7 +1375,7 @@ class CataPackApp:
         if self.busy: return
         if hasattr(self, "workspace") and self.tabs.select() == str(self.visual_tab):
             # A failed render must not discard manual controls; reset only for new catalogs.
-            if self.left is not None and self.workspace.catalog_key != self.workspace.current_key(): self.workspace.reset_catalogs()
+            if self.left is not None and self.right is not None and self.workspace.catalog_key != self.workspace.current_key(): self.workspace.reset_catalogs()
             else: self.workspace.render()
         if hasattr(self, "combinations") and self.tabs.select() == str(self.combination_tab):
             self.combinations.update_references()

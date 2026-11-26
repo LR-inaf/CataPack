@@ -127,7 +127,7 @@ class CatalogList:
         hint(add, "Open the import window to add catalogs (several files at once, with their column roles; Start from can copy the roles of a loaded catalog).", app)
         remove = app._button(buttons, "Remove", app.remove_comparison, width=1)
         remove.pack(side="left", fill="x", expand=True, padx=(3, 0))
-        hint(remove, "Remove the selected comparison and its results from the session. The reference and at least one comparison remain.", app)
+        hint(remove, "Remove the selected catalog and its results from the session. Removing the reference makes the first comparison the reference; removing the last comparison keeps the reference so you can add others.", app)
         self._updating = False
         self.refresh()
 
@@ -138,6 +138,7 @@ class CatalogList:
             self.tree.delete(*self.tree.get_children())
             self.tree.tag_configure("failed", foreground=app.colors["selected"])
             self.tree.tag_configure("reference", foreground=app.colors["muted"])
+            self.tree.tag_configure("active", font="CataPackStepActive")
             if app.left is None:
                 self.count.set("")
                 return
@@ -147,8 +148,8 @@ class CatalogList:
             self.tree.insert("", "end", iid="ref", text=fit(f"★ {app.reference_name or 'Reference'}"),
                              values=("ref",), tags=("reference",))
             for index, entry in enumerate(app.comparisons):
-                self.tree.insert("", "end", iid=f"c{index}", text=fit(entry.name), values=(entry.status(),),
-                                 tags=("failed",) if entry.error else ())
+                tags = (("failed",) if entry.error else ()) + (("active",) if index == app.active else ())
+                self.tree.insert("", "end", iid=f"c{index}", text=fit(entry.name), values=(entry.status(),), tags=tags)
             self.count.set(f"{len(app.comparisons)+1}")
             if app.comparisons:
                 self.tree.selection_set(f"c{app.active}"); self.tree.see(f"c{app.active}")
@@ -165,6 +166,8 @@ class CatalogList:
         if row == "ref":
             menu.add_command(label="Column roles…", command=lambda: app.edit_roles("left"))
             menu.add_command(label="Export catalog…", command=lambda: app.export_catalog("left"))
+            menu.add_separator()
+            menu.add_command(label="Remove from session", command=lambda: app.remove_catalog("ref"))
         else:
             index = int(row[1:])
             if index != app.active:
@@ -174,8 +177,7 @@ class CatalogList:
             menu.add_command(label="Column roles…", command=lambda: app.edit_roles("right"))
             menu.add_command(label="Export catalog…", command=lambda: app.export_catalog("right"))
             menu.add_separator()
-            menu.add_command(label="Remove from session", command=app.remove_comparison,
-                             state="normal" if len(app.comparisons) > 1 else "disabled")
+            menu.add_command(label="Remove from session", command=lambda: app.remove_catalog(f"c{index}"))
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -212,8 +214,8 @@ class CatalogList:
         if not selected:
             return
         if selected[0] == "ref":
-            # The reference is not an analysis target; keep the comparison highlighted.
-            self.refresh()
+            # The reference is not an analysis target: keep it selected for Remove /
+            # the context menu; the active comparison stays marked in bold.
             return
         index = int(selected[0][1:])
         if index != self.app.active:
