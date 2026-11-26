@@ -146,6 +146,67 @@ def chance_pairs(moving_xy, reference_xy, tolerance, *, cells=None):
 
 
 @dataclass
+class DistortionMap:
+    """Departure of paired positions from the best affine model, averaged in cells.
+
+    vectors are binned means of affine(moving) − reference at cell centres in the
+    reference plane (cells with at least min_count pairs); stderr is their
+    standard error per axis. A coherent pattern well above stderr is a smooth
+    distortion (or differential motion) that a higher degree can absorb.
+    """
+    centers: np.ndarray
+    vectors: np.ndarray
+    stderr: np.ndarray
+    counts: np.ndarray
+    affine_rms: float
+    unit: str
+    cells: int
+
+    @property
+    def significance(self):
+        """Largest binned departure divided by its standard error."""
+        if not len(self.vectors):
+            return 0.
+        se = np.maximum(np.linalg.norm(self.stderr, axis=1), np.finfo(float).tiny)
+        return float(np.max(np.linalg.norm(self.vectors, axis=1)/se))
+
+    def table(self):
+        return pd.DataFrame({"x": self.centers[:, 0], "y": self.centers[:, 1], "dx": self.vectors[:, 0],
+                             "dy": self.vectors[:, 1], "se_x": self.stderr[:, 0], "se_y": self.stderr[:, 1],
+                             "pairs": self.counts})
+
+
+def distortion_map(moving, reference, *, cells=None, min_count=5, unit="pixel"):
+    """Fit an affine model to paired positions and bin its residuals across the field.
+
+    moving/reference are paired N×2 arrays (model input and reference plane). The
+    grid adapts to the number of pairs (about 20 per cell, 3–24 cells per side).
+    """
+    moving, reference = _points(moving), _points(reference)
+    if moving.shape != reference.shape or len(moving) < 6:
+        raise AlignmentError("A distortion map needs at least six paired positions.")
+    residual = fit_transform(moving, reference, degree=1, clip=False).model.apply(moving)-reference
+    if cells is None:
+        cells = int(np.clip(np.sqrt(len(moving)/20), 3, 24))
+    low, span = reference.min(axis=0), np.maximum(np.ptp(reference, axis=0), np.finfo(float).tiny)
+    cell = np.minimum(((reference-low)/span*cells).astype(int), cells-1)
+    key = cell[:, 0]*cells+cell[:, 1]
+    centers, vectors, stderr, counts = [], [], [], []
+    for k in np.unique(key):
+        inside = key == k
+        n = int(inside.sum())
+        if n < min_count:
+            continue
+        centers.append(reference[inside].mean(axis=0))
+        vectors.append(residual[inside].mean(axis=0))
+        stderr.append(residual[inside].std(axis=0, ddof=1)/np.sqrt(n))
+        counts.append(n)
+    shape = lambda values: np.asarray(values, float).reshape(-1, 2)
+    return DistortionMap(shape(centers), shape(vectors), shape(stderr), np.asarray(counts, int),
+                         float(np.sqrt(np.mean(np.sum(residual**2, axis=1)))), unit, cells)
+
+
+@dataclass
 class AlignmentAdvice:
     """Settings chosen by Auto-align and the evidence behind them."""
     settings: dict

@@ -91,10 +91,22 @@ DegreeStudy
    :members:
    :undoc-members:
 
+DistortionMap
+-------------
+
+.. autoclass:: catapack.DistortionMap
+   :members:
+   :undoc-members:
+
 auto_align
 ----------
 
 .. autofunction:: catapack.auto_align
+
+distortion_map
+--------------
+
+.. autofunction:: catapack.distortion_map
 
 select_degree
 -------------

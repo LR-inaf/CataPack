@@ -262,6 +262,8 @@
 </li>
         <li><a href="api.html#catapack.RegistrationResult.advice">advice (catapack.RegistrationResult attribute)</a>
 </li>
+        <li><a href="api.html#catapack.DistortionMap.affine_rms">affine_rms (catapack.DistortionMap attribute)</a>
+</li>
         <li><a href="api.html#catapack.align">align() (in module catapack)</a>
 </li>
         <li><a href="api.html#catapack.align_from_pairs">align_from_pairs() (in module catapack)</a>
@@ -270,10 +272,10 @@
 </li>
         <li><a href="api.html#catapack.AlignmentAdvice">AlignmentAdvice (class in catapack)</a>
 </li>
-        <li><a href="api.html#catapack.AlignmentError">AlignmentError (class in catapack)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.AlignmentError">AlignmentError (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.AlignmentResult">AlignmentResult (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.PlateTransform.apply">apply() (catapack.PlateTransform method)</a>
@@ -320,7 +322,11 @@
 </li>
         <li><a href="api.html#catapack.CataPackError">CataPackError (class in catapack)</a>
 </li>
+        <li><a href="api.html#catapack.DistortionMap.cells">cells (catapack.DistortionMap attribute)</a>
+</li>
         <li><a href="api.html#catapack.PlateTransform.center">center (catapack.PlateTransform attribute)</a>
+</li>
+        <li><a href="api.html#catapack.DistortionMap.centers">centers (catapack.DistortionMap attribute)</a>
 </li>
         <li><a href="api.html#catapack.DegreeStudy.chosen">chosen (catapack.DegreeStudy attribute)</a>
 </li>
@@ -358,6 +364,8 @@
 </li>
         <li><a href="api.html#catapack.Catalog.coordinates_deg">coordinates_deg() (catapack.Catalog method)</a>
 </li>
+        <li><a href="api.html#catapack.DistortionMap.counts">counts (catapack.DistortionMap attribute)</a>
+</li>
         <li><a href="api.html#catapack.DiskCatalog.create">create() (catapack.DiskCatalog class method)</a>
 </li>
         <li><a href="api.html#catapack.crossmatch">crossmatch() (in module catapack)</a>
@@ -392,10 +400,10 @@
 </li>
         <li><a href="api.html#catapack.AlignmentResult.diagnostics">diagnostics (catapack.AlignmentResult attribute)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.DiskMatchResult.directory">directory (catapack.DiskMatchResult attribute)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.DiskAssociations">DiskAssociations (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.DiskCatalog">DiskCatalog (class in catapack)</a>
@@ -407,6 +415,10 @@
         <li><a href="api.html#catapack.MatchResult.distance_column">distance_column (catapack.MatchResult property)</a>
 </li>
         <li><a href="api.html#catapack.MatchResult.distance_unit">distance_unit (catapack.MatchResult property)</a>
+</li>
+        <li><a href="api.html#catapack.distortion_map">distortion_map() (in module catapack)</a>
+</li>
+        <li><a href="api.html#catapack.DistortionMap">DistortionMap (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.PlateTransform.domain">domain (catapack.PlateTransform attribute)</a>
 </li>
@@ -594,6 +606,8 @@
           <li><a href="api.html#catapack.RegistrationResult.moving_columns">(catapack.RegistrationResult attribute)</a>
 </li>
         </ul></li>
+        <li><a href="api.html#catapack.AlignmentResult.moving_xy">moving_xy (catapack.AlignmentResult attribute)</a>
+</li>
     </ul></td>
   </tr></table>
 </section>
@@ -742,6 +756,8 @@
 </li>
         <li><a href="api.html#catapack.AlignmentAdvice.sigma">sigma (catapack.AlignmentAdvice attribute)</a>
 </li>
+        <li><a href="api.html#catapack.DistortionMap.significance">significance (catapack.DistortionMap property)</a>
+</li>
         <li><a href="api.html#catapack.Catalog.sky">sky (catapack.Catalog attribute)</a>
 
         <ul>
@@ -759,6 +775,8 @@
         <li><a href="api.html#catapack.Catalog.source_rows">source_rows (catapack.Catalog attribute)</a>
 </li>
         <li><a href="api.html#catapack.CombinationRecipe.statistics">statistics (catapack.CombinationRecipe attribute)</a>
+</li>
+        <li><a href="api.html#catapack.DistortionMap.stderr">stderr (catapack.DistortionMap attribute)</a>
 </li>
         <li><a href="api.html#catapack.CombinationResult.summary">summary (catapack.CombinationResult attribute)</a>
 </li>
@@ -797,13 +815,17 @@
 </li>
         </ul></li>
         <li><a href="api.html#catapack.DegreeStudy.table">table() (catapack.DegreeStudy method)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.DistortionMap.table">(catapack.DistortionMap method)</a>
 </li>
+        </ul></li>
         <li><a href="api.html#catapack.Catalog.take">take() (catapack.Catalog method)</a>
-</li>
-        <li><a href="api.html#catapack.TangentPlane">TangentPlane (class in catapack)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.TangentPlane">TangentPlane (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.CombinationRecipe.to_dict">to_dict() (catapack.CombinationRecipe method)</a>
 
         <ul>
@@ -831,13 +853,15 @@
         <li><a href="api.html#catapack.DegreeStudy.unit">unit (catapack.DegreeStudy attribute)</a>
 
         <ul>
+          <li><a href="api.html#catapack.DistortionMap.unit">(catapack.DistortionMap attribute)</a>
+</li>
           <li><a href="api.html#catapack.PlateTransform.unit">(catapack.PlateTransform attribute)</a>
 </li>
         </ul></li>
-        <li><a href="api.html#catapack.MatchResult.unmatched_left">unmatched_left (catapack.MatchResult attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.MatchResult.unmatched_left">unmatched_left (catapack.MatchResult attribute)</a>
+</li>
         <li><a href="api.html#catapack.MatchResult.unmatched_right">unmatched_right (catapack.MatchResult attribute)</a>
 </li>
         <li><a href="api.html#catapack.TangentPlane.unproject">unproject() (catapack.TangentPlane method)</a>
@@ -853,6 +877,10 @@
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.AstrometricSolution.validation">validation (catapack.AstrometricSolution attribute)</a>
+</li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.DistortionMap.vectors">vectors (catapack.DistortionMap attribute)</a>
 </li>
     </ul></td>
   </tr></table>

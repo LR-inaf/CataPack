@@ -53,10 +53,10 @@ def test_tan_and_native_sky_controller_and_single_residual_views(tk_root, tmp_pa
         assert app.workspace.comparison_aligned
         np.testing.assert_allclose(app.workspace.plot_points["right"], reference, atol=1e-8)
         residual = app.residuals
-        for kind in residual.PLOTS:
+        for kind in residual.PAIR_PLOTS:
             residual.plot_kind.set(kind); residual.render(); app.root.update()
             assert len(residual.axes) == 1
-            assert len(residual.figure.axes) == (2 if kind == residual.PLOTS[0] else 1)
+            assert len(residual.figure.axes) == 1 and (residual.colorbar is not None) == (kind == residual.PLOTS[0])
             assert len(residual.navigation.axes) == 1
             assert len(residual.data[1]) == 80
             assert np.max(np.abs(residual.data[1])) < 1e-6

@@ -60,7 +60,7 @@ def test_table_selection_links_real_rows_bypasses_caps_and_survives_views(app):
     assert a not in workspace.rendered["left"]
     baseline = residual.data[1].copy()
     assert len(baseline) == 4001
-    for kind in residual.PLOTS:
+    for kind in residual.PAIR_PLOTS:
         residual.plot_kind.set(kind); residual.render(); app.root.update()
         assert residual.selection_artists
         assert "repeat" in residual.selection_artists[-1].get_text()
@@ -88,7 +88,8 @@ def test_residual_group_stays_centered_through_colorbars_and_resize(app):
             residual.aspect.set(aspect)
             for kind in (residual.PLOTS[0], residual.PLOTS[1], residual.PLOTS[2], residual.PLOTS[0], residual.PLOTS[0]):
                 residual.plot_kind.set(kind); residual.render(); app.root.update()
-                boxes = [ax.get_position() for ax in residual.figure.axes]
+                axes = residual.figure.axes + ([residual.colorbar.ax] if residual.colorbar else [])
+                boxes = [ax.get_position() for ax in axes]
                 center = (min(b.x0 for b in boxes)+max(b.x1 for b in boxes))/2
                 assert abs(center-.5) < .07, (size, aspect, kind, center)
                 assert len(boxes) == (2 if kind == residual.PLOTS[0] else 1)
@@ -154,7 +155,7 @@ def test_candidate_only_result_has_highlight_but_no_fake_statistics(tk_root, tmp
         app.match(); finish(app)
         assert len(app.result.matches) == 0
         app.match_table.selection_set(app.match_table.get_children()[0]); app.root.update()
-        for kind in app.residuals.PLOTS:
+        for kind in app.residuals.PAIR_PLOTS:
             app.residuals.plot_kind.set(kind); app.residuals.render(); app.root.update()
             assert app.residuals.data is not None
             assert len(app.residuals.data[1]) == 0

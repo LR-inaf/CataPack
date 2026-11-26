@@ -88,7 +88,7 @@ def test_gui_registered_match_without_moving_sky_and_downstream(tk_root,tmp_path
         app.combinations.specs=CombinationRecipe.from_catacomb("a.mag",names=["reference_mag"]).columns
         recipe,build,options=app.combinations.capture();assert len(build())==50
         app.residuals.source.set("Matching")
-        for kind in app.residuals.PLOTS:
+        for kind in app.residuals.PAIR_PLOTS:
             app.residuals.plot_kind.set(kind);app.residuals.render()
             assert app.residuals.data is not None and app.residuals.data[2]==app.match_unit.get()
         app.match_table.selection_set(app.match_table.get_children()[0]);app._inspect_table_pair("Matching")

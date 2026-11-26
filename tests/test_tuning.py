@@ -83,3 +83,60 @@ def test_chance_estimate_is_not_inflated_for_sparse_catalogs():
     xy = rng.uniform(-18, 18, (100, 2))
     expected = 100*100/36**2*np.pi*.5**2
     assert chance_pairs(xy, xy, .5) == pytest.approx(expected, rel=.35)
+
+
+def test_distortion_map_shows_a_coherent_pattern_only_for_distorted_fields():
+    from catapack import align, distortion_map
+    rng = np.random.default_rng(8)
+    for cubic, distorted in ((.001, True), (0., False)):
+        moving, reference, _, _, true = field(rng, cubic=cubic, spurious=0)
+        ref = reference[reference[:, 0] > 250]
+        dmap = distortion_map(moving[:true], ref, unit="pixel")
+        assert dmap.cells == int(np.clip(np.sqrt(true/20), 3, 24)) and dmap.counts.min() >= 5
+        assert (dmap.significance > 20) is distorted
+        assert list(dmap.table()) == ["x", "y", "dx", "dy", "se_x", "se_y", "pairs"]
+    result = align(moving, reference, tolerance=2., degree=1, max_stars=80, max_trials=3000)
+    assert result.moving_xy is not None and np.array_equal(result.moving_xy, moving)
+    with pytest.raises(AlignmentError, match="six"):
+        distortion_map(moving[:3], ref[:3])
+
+
+def test_residual_step_shows_distortion_map_and_degree_study(tk_root, tmp_path):
+    import time
+    import tkinter as tk
+    import pandas as pd
+    from catapack import Catalog
+    from catapack.gui import CataPackApp
+    from catapack.gui_roles import ColumnRoles
+    rng = np.random.default_rng(9)
+    moving, reference, mp, rp, _ = field(rng, cubic=.001, n=1200)
+    def make(xy, mag):
+        frame = pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "mag": mag})
+        return ColumnRoles("XY", "x", "y", "pixel", "mag", "", "mag", "", "").apply(Catalog.from_dataframe(frame))
+    root = tk.Toplevel(tk_root); root.withdraw()
+    app = CataPackApp(root, settings_path=tmp_path/"ui.json")
+    def wait():
+        until = time.monotonic()+180
+        while app.busy and time.monotonic() < until:
+            app.root.update(); time.sleep(.01)
+        assert not app.busy and app.last_error is None, app.last_error
+    try:
+        app._accept_catalogs([make(reference, rp), make(moving, mp)], names=["ref", "cmp"])
+        app.fields["tolerance"].set("2")
+        residuals = app.residuals
+        app.align_catalogs(auto=True); wait()
+        residuals.plot_kind.set(residuals.PLOTS[5]); residuals.render()
+        assert "degree 3 chosen by Auto-align" in residuals.info.get()
+        app.fields["degree"].set("1"); app.fields["tolerance"].set("2"); app.fields["sample"].set("80")
+        app.align_catalogs(); wait()
+        assert app.alignment.model.degree == 1 and "auto_align" not in app.alignment.diagnostics
+        residuals.plot_kind.set(residuals.PLOTS[5]); residuals.render()
+        assert "degree 3 suggested by spatial cross-validation" in residuals.info.get()
+        assert "current model degree 1" in residuals.info.get()
+        residuals.plot_kind.set(residuals.PLOTS[4]); residuals.render()
+        assert "affine RMS" in residuals.info.get() and residuals.colorbar is not None
+        assert "disabled" in residuals.gain_entry.state()  # arrows are scaled to the cell size
+        residuals.source.set("Matching"); residuals.render()
+        assert residuals.info.get().startswith("Unavailable:")
+    finally:
+        app._close()

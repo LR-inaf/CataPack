@@ -334,6 +334,8 @@ class AlignmentResult:
     ``pairs`` contains positional row indices and model-minus-reference residuals
     in model units. Convergence reports stable iterative assignments, not external
     astrometric validation. ``summary()`` summarizes fitted-pair statistics.
+    ``moving_xy`` holds the model-input positions of every moving row (pairs index
+    into it), so diagnostics such as ``tuning.distortion_map`` can refit the pairs.
     """
     fit: FitResult
     pairs: pd.DataFrame
@@ -341,6 +343,7 @@ class AlignmentResult:
     converged: bool
     initialization: str = "triangles"
     diagnostics: dict = field(default_factory=dict)
+    moving_xy: np.ndarray | None = field(default=None, repr=False)
 
     @property
     def model(self):
@@ -467,7 +470,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
                           "distance": np.linalg.norm(residuals, axis=1)})
     if progress:
         progress(trials, trials)
-    return AlignmentResult(fitted, pairs, trials, converged, initialization, diagnostics)
+    return AlignmentResult(fitted, pairs, trials, converged, initialization, diagnostics, moving)
 
 
 def _initialize_triangles(moving, reference, *, tolerance, max_stars, max_trials,

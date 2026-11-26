@@ -21,12 +21,12 @@ from .gui_help import hint
 from .gui_roles import ColumnRoles
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import display_number, pair_caption, selection_box, clear_artists, reveal_points
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 from matplotlib.figure import Figure
 
 from .alignment import MAX_DEGREE, AlignmentError, TangentPlane
 from .catalog import Catalog, SkyColumns
 from .manual import ControlPairs, align_from_pairs
+from .tuning import DEFAULT_MAX_DEGREE, distortion_map, select_degree
 
 
 @dataclass
@@ -82,10 +82,15 @@ def make_view(catalog, mode, *, columns=("x", "y"), unit="pixel", plane=None):
     return CatalogView(projected.copy(), projected, "ξ [arcsec]", "η [arcsec]", "arcsec", mode, plane)
 
 
+def side_colorbar(figure, ax, mappable):
+    """Colour bar attached to the axes: it follows an equal aspect and stays inside the layout."""
+    return figure.colorbar(mappable, cax=ax.inset_axes([1.02, 0, .035, 1]))
+
+
 def draw_theme(figure, canvas, colors, scale=1.):
     """Apply colors and the user text size (``scale``) to every axes of a figure."""
     figure.set_facecolor(colors["bg"])
-    for ax in figure.axes:
+    for ax in [*figure.axes, *(child for parent in figure.axes for child in parent.child_axes)]:
         ax.set_facecolor(colors["panel"])
         ax.tick_params(colors=colors["muted"], labelsize=8.5*scale)
         ax.xaxis.label.set_color(colors["fg"]); ax.yaxis.label.set_color(colors["fg"])
@@ -669,6 +674,7 @@ class CatalogWorkspace:
                                       cancel=self.app.cancel_event.is_set)
             result.pairs["reference_index"] = rv[result.pairs.reference_index]
             result.pairs["moving_index"] = mv[result.pairs.moving_index]
+            result.moving_xy = right_view.fit
             result.model.reference_plane = left_view.plane
             frame = self.app.right.table.copy()
             if {"x_aligned", "y_aligned", "ra_aligned", "dec_aligned"} & set(frame):
@@ -759,7 +765,10 @@ class CatalogWorkspace:
 
 
 class ResidualWorkspace:
-    PLOTS = ("Residual vectors", "Residual distribution", "Histograms", "Residuals across the field")
+    PLOTS = ("Residual vectors", "Residual distribution", "Histograms", "Residuals across the field",
+             "Distortion map (affine residuals)", "Degree study (held-out RMS)")
+    GAIN_PLOTS = (PLOTS[0],)
+    PAIR_PLOTS, STUDY_PLOTS = PLOTS[:4], PLOTS[4:]
 
     def __init__(self, app, parent):
         self.app, self.parent = app, parent
@@ -774,15 +783,17 @@ class ResidualWorkspace:
         source.pack(side="left", padx=8); source.bind("<<ComboboxSelected>>", lambda _: self.render())
         hint(source, "Alignment shows the fitted-pair residuals. Matching shows residuals for the independently accepted search pairs: registered-plane differences after alignment, native-plane differences or original-sky offsets, depending on the chosen matching frame. Units follow the result.", app)
         ttk.Label(controls, text="Plot").pack(side="left", padx=(8, 0))
-        plot = ttk.Combobox(controls, textvariable=self.plot_kind, values=self.PLOTS, state="readonly", width=28)
+        plot = ttk.Combobox(controls, textvariable=self.plot_kind, values=self.PLOTS, state="readonly", width=34)
         plot.pack(side="left", padx=8); plot.bind("<<ComboboxSelected>>", lambda _: self.render())
-        hint(plot, "Choose one diagnostic at full size: field vectors, residual scatter, histograms or residual magnitude across the field. Statistics use all finite accepted pairs.", app)
+        hint(plot, "Choose one diagnostic at full size: field vectors, residual scatter, histograms or residual magnitude across the field. Statistics use all finite accepted pairs. "
+             "Distortion map and Degree study describe the alignment: the first shows, cell by cell, how the pairs depart from the best affine model (the distortion a higher degree absorbs); "
+             "the second shows the held-out accuracy of each polynomial degree on the same pairs.", app)
         app._button(controls, "Export plot...", self.export).pack(side="right")
         settings = ttk.Frame(parent); settings.pack(fill="x", pady=(0, 6))
         ttk.Label(settings, text="Arrows x").pack(side="left", padx=(0, 4))
         self.gain_entry = ttk.Entry(settings, textvariable=self.gain, width=7); self.gain_entry.pack(side="left")
         self.gain_entry.bind("<Return>", lambda _: self.render())
-        hint(self.gain_entry, "Amplify vector lengths for visibility. Available for Residual vectors only; numerical residuals and statistics are unchanged.", app)
+        hint(self.gain_entry, "Amplify vector lengths for visibility. Available for Residual vectors only (Distortion map scales its arrows to the cell size); numerical residuals and statistics are unchanged.", app)
         ttk.Label(settings, text="Aspect").pack(side="left", padx=(12, 4))
         aspect = ttk.Combobox(settings, textvariable=self.aspect, values=["auto", "equal"], state="readonly", width=7)
         aspect.pack(side="left"); aspect.bind("<<ComboboxSelected>>", lambda _: self.set_aspect())
@@ -801,6 +812,7 @@ class ResidualWorkspace:
         ttk.Label(frame, text=GESTURES, style="Subtitle.TLabel", wraplength=1000).pack(anchor="w")
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.data, self.colorbar = None, None
+        self._study_cache = None
         self.selection_artists, self.selection_points = [], []
         self.pair_rows = np.empty((0, 2), dtype=int)
         self.navigation = MouseNavigation(self.canvas, self.axes, enabled=lambda: not app.busy)
@@ -836,13 +848,15 @@ class ResidualWorkspace:
         self.selection_points = []
         ax = self.axes[0]; ax.set_axes_locator(None); ax.set_anchor("C"); ax.clear()
         kind = self.plot_kind.get()
-        self.gain_entry.state(["!disabled"] if kind == self.PLOTS[0] else ["disabled"])
+        self.gain_entry.state(["!disabled"] if kind in self.GAIN_PLOTS else ["disabled"])
         if empty:
             self.data = None
             if not self.info.get().startswith("Unavailable:"):
                 self.info.set("No residuals available.")
             ax.text(.5, .5, "Residuals are not available yet", transform=ax.transAxes, ha="center", fontsize=self.app.ui.pt(10))
             self.navigation.rebuild(); self.theme_changed(); return
+        if kind in self.STUDY_PLOTS:
+            self._render_study(kind); return
         try:
             positions, delta, unit, description = self._data()
             if kind not in self.PLOTS: raise ValueError("Select a residual plot.")
@@ -879,9 +893,7 @@ class ResidualWorkspace:
             indices = np.linspace(0, len(delta)-1, min(2000, len(delta)), dtype=int)
             arrows = ax.quiver(*positions[indices].T, *(delta[indices]*gain).T, norm[indices],
                               angles="xy", scale_units="xy", scale=1, cmap="viridis", width=.003)
-            divider = make_axes_locatable(ax)
-            color_axes = divider.append_axes("right", size="4%", pad=.14)
-            self.colorbar = self.figure.colorbar(arrows, cax=color_axes)
+            self.colorbar = side_colorbar(self.figure, ax, arrows)
             self.colorbar.set_label(f"|delta| [{unit}]", fontsize=self.app.ui.pt(9))
             ax.set_title(f"Residual vectors x{gain:g} (cap 2,000)")
             ax.set_xlabel(f"Reference X [{unit}]"); ax.set_ylabel(f"Reference Y [{unit}]")
@@ -904,6 +916,107 @@ class ResidualWorkspace:
         self.set_aspect()
         self.navigation.rebuild(); self.theme_changed(); self.reveal_selection()
 
+    def _alignment_pairs_xy(self):
+        """Paired comparison (model input) and reference positions of the current alignment."""
+        if self.source.get() not in ("Alignment", "Allineamento"):
+            raise AlignmentError("Distortion map and Degree study describe an alignment: choose Source → Alignment.")
+        result = self.app.alignment
+        if result is None or self.app.alignment_reference_xy is None:
+            raise AlignmentError("Run automatic or manual alignment first.")
+        if result.moving_xy is None:
+            raise AlignmentError("This alignment does not carry its comparison positions; run it again.")
+        mi, ri = result.pairs.moving_index.to_numpy(), result.pairs.reference_index.to_numpy()
+        moving, reference = result.moving_xy[mi], self.app.alignment_reference_xy[ri]
+        good = np.isfinite(moving).all(axis=1) & np.isfinite(reference).all(axis=1)
+        return moving[good], reference[good], result.model.unit
+
+    def _degree_study(self, moving, reference, unit):
+        """Degree-study rows: Auto-align's own, or computed once from this alignment's pairs."""
+        result = self.app.alignment
+        auto = result.diagnostics.get("auto_align")
+        if auto:
+            return auto["degree_study"], auto["degree"], "chosen by Auto-align"
+        if self._study_cache is not None and self._study_cache[0] is result:
+            return self._study_cache[1]
+        try:
+            top = int(self.app.fields["auto_max_degree"].get())
+        except (KeyError, ValueError):
+            top = DEFAULT_MAX_DEGREE
+        everywhere = result.moving_xy[np.isfinite(result.moving_xy).all(axis=1)]
+        study = select_degree(moving, reference, max_degree=min(max(top, 1), MAX_DEGREE), extent=everywhere, unit=unit)
+        value = (study.rows, study.chosen, "suggested by spatial cross-validation")
+        self._study_cache = (result, value)
+        return value
+
+    def _render_study(self, kind):
+        ax, colors = self.axes[0], self.app.colors
+        try:
+            moving, reference, unit = self._alignment_pairs_xy()
+            if kind == self.PLOTS[4]:
+                dmap = distortion_map(moving, reference, unit=unit)
+            else:
+                rows, chosen, origin = self._degree_study(moving, reference, unit)
+        except (ValueError, KeyError, AlignmentError) as exc:
+            self.app.status.set(str(exc)); self.info.set(f"Unavailable: {exc}")
+            self.render(empty=True); return
+        self.data = (reference, np.zeros_like(reference), unit)
+        self.pair_rows = np.empty((0, 2), dtype=int)
+        model = self.app.alignment.model
+        fitted_rms = float(np.sqrt(np.mean(self.app.alignment.pairs.distance.to_numpy(float)**2)))
+        if kind == self.PLOTS[4]:
+            ax.scatter(*reference.T, s=2, alpha=.15, color=colors["muted"], rasterized=True)
+            if len(dmap.vectors):
+                size = np.linalg.norm(dmap.vectors, axis=1)
+                # The longest arrow spans most of a cell, whatever the distortion amplitude.
+                cell = float(np.min(np.ptp(reference, axis=0)))/dmap.cells
+                gain = .9*cell/size.max() if size.max() > 0 else 1.
+                arrows = ax.quiver(*dmap.centers.T, *(dmap.vectors*gain).T, size, angles="xy", scale_units="xy",
+                                   scale=1, cmap="viridis", width=.004)
+                self.colorbar = side_colorbar(self.figure, ax, arrows)
+                self.colorbar.set_label(f"|mean departure| [{unit}]", fontsize=self.app.ui.pt(9))
+                largest = (f"largest cell mean {display_number(size.max(), unit)} {unit} "
+                           f"({dmap.significance:.1f}× its standard error)")
+            else:
+                ax.text(.5, .5, "Too few pairs per cell", transform=ax.transAxes, ha="center", color=colors["muted"])
+                largest, gain = "no cell has enough pairs", 1.
+            magnified = f"{gain:,.0f}" if gain >= 100 else f"{gain:.3g}"
+            ax.set_title(f"Departure from an affine model x{magnified} · cell means ({dmap.cells}×{dmap.cells} grid, ≥5 pairs)")
+            ax.set_xlabel(f"Reference X [{unit}]"); ax.set_ylabel(f"Reference Y [{unit}]")
+            self.info.set(f"N={len(moving):,} pairs · affine RMS {display_number(dmap.affine_rms, unit)} {unit} · "
+                          f"current degree-{model.degree} RMS {display_number(fitted_rms, unit)} {unit} · {largest}")
+            self.info_label.tooltip.text = ("Arrows are cell means of affine(comparison) − reference. A coherent pattern well above "
+                                            "its standard error is a smooth distortion (or a differential proper motion) that a "
+                                            "higher degree absorbs; arrows like noise mean the affine model already describes the field.")
+        else:
+            usable = [r for r in rows if r.get("eligible") and "heldout_rms" in r]
+            degrees = [r["degree"] for r in usable]
+            ax.errorbar(degrees, [r["heldout_rms"] for r in usable], yerr=[r["heldout_se"] for r in usable],
+                        marker="o", capsize=3, color=colors["left"], label="Held-out RMS (spatial folds)")
+            ax.plot(degrees, [r["train_rms"] for r in usable], marker=".", linestyle="--", color=colors["right"],
+                    label="Training RMS (all pairs)")
+            ax.axvline(chosen, color=colors["selected"], linestyle=":", linewidth=2, label=f"Suggested degree {chosen}")
+            if model.degree != chosen:
+                ax.axvline(model.degree, color=colors["muted"], linestyle="-.", label=f"Current model degree {model.degree}")
+            values = [r["heldout_rms"] for r in usable]+[r["train_rms"] for r in usable]
+            if values and min(values) > 0 and max(values)/min(values) > 20:
+                ax.set_yscale("log")
+            ax.set_xticks(range(1, max(r["degree"] for r in rows)+1))
+            ax.set_xlabel("Polynomial degree"); ax.set_ylabel(f"RMS [{unit}]")
+            ax.set_title("Degree study: accuracy on pairs left out of the fit")
+            ax.legend(facecolor=colors["panel"], edgecolor=colors["line"], labelcolor=colors["fg"])
+            best = next(r for r in usable if r["degree"] == chosen)
+            skipped = [r["degree"] for r in rows if not r.get("eligible")]
+            self.info.set(f"N={len(moving):,} pairs · degree {chosen} {origin}: held-out RMS "
+                          f"{display_number(best['heldout_rms'], unit)} {unit} · current model degree {model.degree}"
+                          + (f" · degrees {min(skipped)}–{max(skipped)} skipped: too few pairs per term" if skipped else "")
+                          + (f" · departs from affine by up to {display_number(best['departure_max'], unit)} {unit} over the catalog"
+                             if chosen > 1 else ""))
+            self.info_label.tooltip.text = ("Held-out RMS: each degree is fitted on three quarters of the pairs (spatial folds) "
+                                            "and tested on the rest. The suggestion is the lowest degree within one standard error "
+                                            "of the best. Training RMS always decreases with degree and does not measure accuracy.")
+        self.set_aspect()
+        self.navigation.rebuild(); self.theme_changed()
+
     def set_aspect(self):
         if self.aspect.get() not in ("auto", "equal"):
             self.app.status.set("Aspect must be auto or equal."); return
@@ -915,7 +1028,7 @@ class ResidualWorkspace:
         clear_artists(self.selection_artists)
         self.selection_points = []
         pair = self.app.selected_pair
-        if pair is None or self.data is None:
+        if pair is None or self.data is None or self.plot_kind.get() in self.STUDY_PLOTS:
             return
         ax, colors = self.axes[0], self.app.colors
         limits = (ax.get_xlim(), ax.get_ylim())

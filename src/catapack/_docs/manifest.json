@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "fc812200cde2a85ce6de6d2a60b559d5001481867d84099d64627c1f6737f50d",
+  "source_hash": "f17804a277e6f150c9dd83c94930a6b971a1781bee7b6dc45e3e6b664efad6a9",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -16,7 +16,9 @@
     "register_catalogs",
     "AlignmentAdvice",
     "DegreeStudy",
+    "DistortionMap",
     "auto_align",
+    "distortion_map",
     "select_degree",
     "Catalog",
     "SkyColumns",

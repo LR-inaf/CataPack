@@ -720,6 +720,78 @@ and how far the model departs from the affine one over the catalog extent
 </dd></dl>
 
 </section>
+<section id="distortionmap">
+<h2>DistortionMap<a class="headerlink" href="#distortionmap" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.DistortionMap">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">DistortionMap</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">centers</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vectors</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stderr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">counts</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">affine_rms</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cells</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DistortionMap" title="Link to this definition">¶</a></dt>
+<dd><p>Departure of paired positions from the best affine model, averaged in cells.</p>
+<p>vectors are binned means of affine(moving) − reference at cell centres in the
+reference plane (cells with at least min_count pairs); stderr is their
+standard error per axis. A coherent pattern well above stderr is a smooth
+distortion (or differential motion) that a higher degree can absorb.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>centers</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>vectors</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>stderr</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>counts</strong> (<em>ndarray</em>)</p></li>
+<li><p><strong>affine_rms</strong> (<em>float</em>)</p></li>
+<li><p><strong>unit</strong> (<em>str</em>)</p></li>
+<li><p><strong>cells</strong> (<em>int</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.centers">
+<span class="sig-name descname"><span class="pre">centers</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.DistortionMap.centers" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.vectors">
+<span class="sig-name descname"><span class="pre">vectors</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.DistortionMap.vectors" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.stderr">
+<span class="sig-name descname"><span class="pre">stderr</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.DistortionMap.stderr" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.counts">
+<span class="sig-name descname"><span class="pre">counts</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span></em><a class="headerlink" href="#catapack.DistortionMap.counts" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.affine_rms">
+<span class="sig-name descname"><span class="pre">affine_rms</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.DistortionMap.affine_rms" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.unit">
+<span class="sig-name descname"><span class="pre">unit</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.DistortionMap.unit" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DistortionMap.cells">
+<span class="sig-name descname"><span class="pre">cells</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#catapack.DistortionMap.cells" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.DistortionMap.significance">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">significance</span></span><a class="headerlink" href="#catapack.DistortionMap.significance" title="Link to this definition">¶</a></dt>
+<dd><p>Largest binned departure divided by its standard error.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.DistortionMap.table">
+<span class="sig-name descname"><span class="pre">table</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DistortionMap.table" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
 <section id="auto-align">
 <h2>auto_align<a class="headerlink" href="#auto-align" title="Link to this heading">¶</a></h2>
 <dl class="py function">
@@ -730,6 +802,17 @@ and how far the model departs from the affine one over the catalog extent
 fine: it only needs to contain the true pairs of the affine registration).
 initial_pairs (moving_index, reference_index), e.g. unique sky matches, replace
 the triangle ladder in pass 1; the chance test still applies.</p>
+</dd></dl>
+
+</section>
+<section id="distortion-map">
+<h2>distortion_map<a class="headerlink" href="#distortion-map" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.distortion_map">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">distortion_map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">cells</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_count</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.distortion_map" title="Link to this definition">¶</a></dt>
+<dd><p>Fit an affine model to paired positions and bin its residuals across the field.</p>
+<p>moving/reference are paired N×2 arrays (model input and reference plane). The
+grid adapts to the number of pairs (about 20 per cell, 3–24 cells per side).</p>
 </dd></dl>
 
 </section>
@@ -1291,11 +1374,13 @@ Batching bounds queries, not the whole catalog or spatial index.</p>
 <h2>AlignmentResult<a class="headerlink" href="#alignmentresult" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.AlignmentResult">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">AlignmentResult</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pairs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trials</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converged</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initialization='triangles'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">diagnostics=&lt;factory&gt;</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AlignmentResult" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">AlignmentResult</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">fit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pairs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trials</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">converged</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initialization='triangles'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">diagnostics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_xy=None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AlignmentResult" title="Link to this definition">¶</a></dt>
 <dd><p>Refined transform, moving/reference pair table and discovery diagnostics.</p>
 <p><code class="docutils literal notranslate"><span class="pre">pairs</span></code> contains positional row indices and model-minus-reference residuals
 in model units. Convergence reports stable iterative assignments, not external
-astrometric validation. <code class="docutils literal notranslate"><span class="pre">summary()</span></code> summarizes fitted-pair statistics.</p>
+astrometric validation. <code class="docutils literal notranslate"><span class="pre">summary()</span></code> summarizes fitted-pair statistics.
+<code class="docutils literal notranslate"><span class="pre">moving_xy</span></code> holds the model-input positions of every moving row (pairs index
+into it), so diagnostics such as <code class="docutils literal notranslate"><span class="pre">tuning.distortion_map</span></code> can refit the pairs.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1305,6 +1390,7 @@ astrometric validation. <code class="docutils literal notranslate"><span class="
 <li><p><strong>converged</strong> (<em>bool</em>)</p></li>
 <li><p><strong>initialization</strong> (<em>str</em>)</p></li>
 <li><p><strong>diagnostics</strong> (<em>dict</em>)</p></li>
+<li><p><strong>moving_xy</strong> (<em>ndarray</em><em> | </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -1336,6 +1422,11 @@ astrometric validation. <code class="docutils literal notranslate"><span class="
 <dl class="py attribute">
 <dt class="sig sig-object py" id="catapack.AlignmentResult.diagnostics">
 <span class="sig-name descname"><span class="pre">diagnostics</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.AlignmentResult.diagnostics" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AlignmentResult.moving_xy">
+<span class="sig-name descname"><span class="pre">moving_xy</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">ndarray</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.AlignmentResult.moving_xy" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py property">
@@ -2145,8 +2236,27 @@ dataset writer when collecting the complete output would exceed available RAM.</
 </li>
 </ul>
 </li>
+<li><a class="reference internal" href="#distortionmap">DistortionMap</a><ul>
+<li><a class="reference internal" href="#catapack.DistortionMap"><code class="docutils literal notranslate"><span class="pre">DistortionMap</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.DistortionMap.centers"><code class="docutils literal notranslate"><span class="pre">DistortionMap.centers</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.vectors"><code class="docutils literal notranslate"><span class="pre">DistortionMap.vectors</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.stderr"><code class="docutils literal notranslate"><span class="pre">DistortionMap.stderr</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.counts"><code class="docutils literal notranslate"><span class="pre">DistortionMap.counts</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.affine_rms"><code class="docutils literal notranslate"><span class="pre">DistortionMap.affine_rms</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.unit"><code class="docutils literal notranslate"><span class="pre">DistortionMap.unit</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.cells"><code class="docutils literal notranslate"><span class="pre">DistortionMap.cells</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.significance"><code class="docutils literal notranslate"><span class="pre">DistortionMap.significance</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DistortionMap.table"><code class="docutils literal notranslate"><span class="pre">DistortionMap.table()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li><a class="reference internal" href="#auto-align">auto_align</a><ul>
 <li><a class="reference internal" href="#catapack.auto_align"><code class="docutils literal notranslate"><span class="pre">auto_align()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#distortion-map">distortion_map</a><ul>
+<li><a class="reference internal" href="#catapack.distortion_map"><code class="docutils literal notranslate"><span class="pre">distortion_map()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#select-degree">select_degree</a><ul>
@@ -2281,6 +2391,7 @@ dataset writer when collecting the complete output would exceed available RAM.</
 <li><a class="reference internal" href="#catapack.AlignmentResult.converged"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.converged</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AlignmentResult.initialization"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.initialization</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AlignmentResult.diagnostics"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.diagnostics</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AlignmentResult.moving_xy"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.moving_xy</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AlignmentResult.model"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.model</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AlignmentResult.summary"><code class="docutils literal notranslate"><span class="pre">AlignmentResult.summary()</span></code></a></li>
 </ul>
