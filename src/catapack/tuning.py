@@ -118,14 +118,18 @@ def select_degree(moving, reference, *, max_degree=DEFAULT_MAX_DEGREE, min_pairs
     return DegreeStudy(rows, chosen["degree"], reason, unit, heldout_sets[chosen["degree"]])
 
 
-def chance_pairs(moving_xy, reference_xy, tolerance, *, cells=32):
+def chance_pairs(moving_xy, reference_xy, tolerance, *, cells=None):
     """Expected number of one-to-one pairs within tolerance produced by chance alone.
 
-    The reference footprint is an occupancy grid (cells×cells over its bounding
-    box, cells holding at least one source), so irregular or partial fields do not
-    dilute the density as a plain bounding box would.
+    The reference footprint is an occupancy grid over its bounding box (cells
+    holding at least one source), so irregular or partial fields do not dilute the
+    density as a plain bounding box would. The grid adapts to the catalog size
+    (about five sources per cell, 2–32 cells per side): a grid too fine for a
+    sparse catalog would leave most cells empty and overestimate the density.
     """
     reference_xy, moving_xy = _points(reference_xy), np.asarray(moving_xy, float)
+    if cells is None:
+        cells = int(np.clip(np.sqrt(len(reference_xy)/5), 2, 32))
     low, span = reference_xy.min(axis=0), np.maximum(np.ptp(reference_xy, axis=0), np.finfo(float).tiny)
     def cell_of(xy):
         return np.floor((xy-low)/span*cells).astype(int)
@@ -160,25 +164,32 @@ class AlignmentAdvice:
 
 def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=None, reference_priority=None,
                max_degree=DEFAULT_MAX_DEGREE, min_pairs_per_term=10, min_matches=6, random_state=0,
-               workers=1, cancel=None, extent=None):
+               workers=1, cancel=None, extent=None, initial_pairs=None):
     """Two-pass alignment with data-driven settings; returns (AlignmentResult, AlignmentAdvice).
 
     tolerance is the initial search radius in reference-plane units (generous is
     fine: it only needs to contain the true pairs of the affine registration).
+    initial_pairs (moving_index, reference_index), e.g. unique sky matches, replace
+    the triangle ladder in pass 1; the chance test still applies.
     """
     moving, reference = _points(moving), _points(reference)
     if not np.isfinite(tolerance) or tolerance <= 0:
         raise AlignmentError("Auto-align needs a positive initial tolerance.")
     attempts, first = [], None
-    for strategy, stars, trials in LADDER:
+    ladder = (("supplied pairs", 0, 0),) if initial_pairs is not None else LADDER
+    for strategy, stars, trials in ladder:
         if cancel and cancel():
             raise CancelledError("Auto-align cancelled.")
         record = {"strategy": strategy, "max_stars": stars, "max_trials": trials}
         try:
-            result = align(moving, reference, tolerance=tolerance, degree=1, max_stars=stars, max_trials=trials,
-                           strategy=strategy, rejection="clip", moving_priority=moving_priority,
-                           reference_priority=reference_priority, min_matches=min_matches, unit=unit,
-                           random_state=random_state, cancel=cancel, workers=workers)
+            if initial_pairs is not None:
+                result = align(moving, reference, tolerance=tolerance, degree=1, initial_pairs=initial_pairs,
+                               rejection="clip", min_matches=min_matches, unit=unit, cancel=cancel, workers=workers)
+            else:
+                result = align(moving, reference, tolerance=tolerance, degree=1, max_stars=stars, max_trials=trials,
+                               strategy=strategy, rejection="clip", moving_priority=moving_priority,
+                               reference_priority=reference_priority, min_matches=min_matches, unit=unit,
+                               random_state=random_state, cancel=cancel, workers=workers)
         except AlignmentError as exc:
             attempts.append({**record, "success": False, "error": str(exc)}); continue
         found = len(result.pairs)

@@ -236,3 +236,23 @@ def test_reset_fields_restore_defaults_and_keep_results(session):
     assert app.match_mode.get() == "Auto" and app.fields["policy"].get() == "unique"
     assert app.match_unit.get() == "pixel" and app.fields["radius"].get() == "1.0"  # Auto → aligned pixel plane
     assert app.match_radii == {"arcsec": "0.3", "pixel": "1.0"} and app.alignment is alignment
+
+
+def test_auto_align_writes_and_restores_per_catalog_settings(session):
+    app, _ = session
+    app.fields["tolerance"].set("5")
+    app.align_catalogs(auto=True); wait(app, 120)
+    assert app.last_error is None and app.alignment.diagnostics["auto_align"]["settings"]["degree"] == 1
+    chosen = float(app.fields["tolerance"].get())
+    assert chosen < 1 and float(app.fields["initial_tolerance"].get()) == 5
+    assert app.align_info.get().startswith("Auto-align: degree 1")
+    app.reset_alignment_fields()
+    assert app.fields["initial_tolerance"].get() == "" and app.fields["auto_max_degree"].get() == "7"
+    app.fields["tolerance"].set("5")
+    app.align_all(auto=True); wait(app, 240)
+    done = [e for e in app.comparisons if e.alignment is not None]
+    assert [e.name for e in done] == ["f1", "f2", "f3"] and app.comparisons[3].error
+    assert all("auto_align" in e.alignment.diagnostics for e in done)
+    app.fields["tolerance"].set("9"); app.select_comparison(1)
+    assert float(app.fields["tolerance"].get()) == pytest.approx(app.comparisons[1].alignment.diagnostics["auto_align"]["settings"]["tolerance"], rel=1e-3)
+    assert "Auto-align settings" in app.align_info.get()

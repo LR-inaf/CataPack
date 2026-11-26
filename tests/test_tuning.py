@@ -75,3 +75,11 @@ def test_auto_align_ngc6749_gaia_hst():
                                 unit="arcsec", moving_priority=m, reference_priority=g)
     assert advice.settings["degree"] == 2 and len(result.pairs) > 1500
     assert advice.settings["tolerance"] < .03 and max(advice.sigma) < .005
+
+
+def test_chance_estimate_is_not_inflated_for_sparse_catalogs():
+    """Regression: a fixed fine occupancy grid made 100 uniform stars look 10x denser."""
+    rng = np.random.default_rng(12)
+    xy = rng.uniform(-18, 18, (100, 2))
+    expected = 100*100/36**2*np.pi*.5**2
+    assert chance_pairs(xy, xy, .5) == pytest.approx(expected, rel=.35)

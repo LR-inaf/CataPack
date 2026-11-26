@@ -1,5 +1,5 @@
 """Catalog registration shared by GUI, CLI and scientific Python clients."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import numpy as np
 from astropy import units as u
 from .alignment import align, transform, project_sky, AlignmentError
@@ -19,6 +19,7 @@ class RegistrationResult:
     catalog: Catalog
     moving_columns: tuple
     reference_columns: tuple
+    advice: object = field(default=None)
 
     def summary(self):
         """Return the AlignmentResult fitted-pair summary; this is not held-out WCS validation."""
@@ -27,11 +28,16 @@ class RegistrationResult:
 
 def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
                       reference_columns=("x", "y"), reference_sky=False,
-                      sky_seed_radius=None, moving_priority=None, reference_priority=None, **options):
+                      sky_seed_radius=None, moving_priority=None, reference_priority=None,
+                      auto_align=False, max_degree=7, **options):
     """Register moving into reference; sky roles must be explicitly declared.
 
     reference_sky=True projects reference into TAN arcsec. Sky seed matching is
     opt-in via an angular radius; no hidden use of moving sky coordinates occurs.
+    auto_align=True runs the two-pass tuning.auto_align instead of align():
+    options["tolerance"] is then the initial search radius, degree/rejection/
+    sample settings are chosen from the data (up to max_degree), and the
+    returned RegistrationResult carries the AlignmentAdvice in ``advice``.
     """
     moving_columns, reference_columns = tuple(moving_columns), tuple(reference_columns)
     plane = None
@@ -62,9 +68,18 @@ def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
     options.setdefault("unit", "arcsec" if plane else (
         reference.sky.ra_unit if reference_is_sky and reference.sky.ra_unit == reference.sky.dec_unit else
         "native" if reference_is_sky else "pixel"))
-    result = align(mxy, rxy, moving_priority=moving_priority, reference_priority=reference_priority, **options)
+    advice = None
+    if auto_align:
+        from .tuning import auto_align as run_auto
+        result, advice = run_auto(mxy, rxy, tolerance=options["tolerance"], unit=options["unit"],
+                                  moving_priority=moving_priority, reference_priority=reference_priority,
+                                  initial_pairs=options.get("initial_pairs"), max_degree=max_degree,
+                                  min_matches=options.get("min_matches", 6), random_state=options.get("random_state", 0),
+                                  workers=options.get("workers", 1), cancel=options.get("cancel"))
+    else:
+        result = align(mxy, rxy, moving_priority=moving_priority, reference_priority=reference_priority, **options)
     result.model.reference_plane = plane
-    if sky_seed_radius is not None:
+    if sky_seed_radius is not None and not auto_align:
         result.initialization = f"sky matches ({len(seeds):,} seeds, {sky_seed_radius.to_value(u.arcsec):g} arcsec)"
     catalog = transform(moving, result.model, columns=moving_columns)
     if plane or reference_is_sky:
@@ -83,4 +98,4 @@ def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
             catalog.metadata["units"].update(x_aligned=reference.sky.ra_unit, y_aligned=reference.sky.dec_unit)
         if plane:
             catalog.metadata["tangent_plane"] = {"ra_deg": plane.ra_deg, "dec_deg": plane.dec_deg}
-    return RegistrationResult(result, catalog, moving_columns, reference_columns)
+    return RegistrationResult(result, catalog, moving_columns, reference_columns, advice)

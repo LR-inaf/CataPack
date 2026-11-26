@@ -20,16 +20,16 @@ def test_monitor_dpi_change_rescales_the_whole_interface(app):
     ui.refresh(96); app.root.update_idletasks()
     body = ui.fonts["CataPackBody"].metrics("linespace")
     row = int(ttk.Style(app.root).lookup("Treeview", "rowheight"))
-    label = next(w for w in _walk(app.root) if ui._base.get(str(w)) == 1040)
+    label = next(w for w in _walk(app.root) if ui._base.get(str(w)) == 350)  # fixed-width label (wide ones follow their page)
     ui.refresh(144); app.root.update_idletasks()
     assert float(app.root.tk.call("tk", "scaling")) == pytest.approx(2.0, rel=1e-3)
     assert ui.fonts["CataPackBody"].metrics("linespace") > body*1.3
     assert int(ttk.Style(app.root).lookup("Treeview", "rowheight")) > row*1.3
-    assert int(float(str(label.cget("wraplength")))) == round(1040*1.5*ui.text_factor)
+    assert int(float(str(label.cget("wraplength")))) == round(350*1.5*ui.text_factor)
     assert app.workspace.canvas.device_pixel_ratio == pytest.approx(1.5)
     ui.refresh(96); app.root.update_idletasks()
     assert ui.fonts["CataPackBody"].metrics("linespace") == body
-    assert int(float(str(label.cget("wraplength")))) == round(1040*ui.text_factor)
+    assert int(float(str(label.cget("wraplength")))) == round(350*ui.text_factor)
     assert app.workspace.canvas.device_pixel_ratio == pytest.approx(1.0)
 
 

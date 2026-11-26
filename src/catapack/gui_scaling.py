@@ -316,6 +316,19 @@ class UiScale:
             self.root.bind_class(cls, "<Map>", mapped, add="+")
 
 
+def wrap_to_container(label, margin=24):
+    """Make a full-width label wrap at its container's current width."""
+    label._catapack_dynamic_wrap = True
+    master = label.master
+    def resize(event):
+        try:
+            label.configure(wraplength=max(200, event.width-margin))
+        except tk.TclError:
+            pass
+    master.bind("<Configure>", resize, add="+")
+    return label
+
+
 def _owner_for(widget):
     path = str(widget)
     best = None

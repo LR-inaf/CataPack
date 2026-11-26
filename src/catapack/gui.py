@@ -22,6 +22,8 @@ from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
 from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
+from .alignment import MAX_DEGREE
+from .tuning import DEFAULT_MAX_DEGREE
 from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
 
 
@@ -146,6 +148,16 @@ class CataPackApp:
         self._sync_steps()
         self.catalog_list = CatalogList(self, self.sidebar_extra)
         self._build_menu()
+        # Wide explanatory labels follow their page width at every text size.
+        from .gui_scaling import wrap_to_container
+        def walk(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from walk(child)
+        for tab in self.tabs.tabs():
+            for widget in walk(self.root.nametowidget(tab)):
+                if widget.winfo_class() == "TLabel" and int(float(str(widget.cget("wraplength")) or 0)) >= 800:
+                    wrap_to_container(widget)
         from .documentation import bind_documentation
         bind_documentation(root,None,self)
 
@@ -411,23 +423,34 @@ class CataPackApp:
         self._button(self.align_tab, "Edit column roles in Catalogs", self.choose_columns).pack(anchor="w", pady=(0,8))
         row = ttk.Frame(self.align_tab); row.pack(fill="x")
         self.tan = tk.BooleanVar(value=True)
-        for label, key, default in (("Plane tolerance", "tolerance", "0.2"), ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
+        for label, key, default in (("Plane tolerance", "tolerance", "0.2"), ("Initial search tolerance", "initial_tolerance", ""),
+                                    ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
             box, _ = self._entry(row, label, key, default, width=12)
             box.pack(side="left", padx=(0, 12))
-        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=12)
+        box, _ = self._entry(row, "Auto-align up to degree", "auto_max_degree", str(DEFAULT_MAX_DEGREE), width=6,
+                             choices=[str(d) for d in range(1, MAX_DEGREE+1)])
+        box.pack(side="left", padx=(0, 12))
+        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=(12, 6))
         for label, key, default, choices in (("Initialization", "strategy", "triangles", ["triangles", "local", "auto"]),
                                              ("Outlier rejection", "rejection", "clip", ["clip", "ransac"])):
             box, _ = self._entry(row, label, key, default, width=12, choices=choices)
             box.pack(side="left", padx=(0, 8))
-        self._button(row, "Align catalogs", self.align_catalogs, style="Accent.TButton").pack(side="left")
+        auto = self._button(row, "Auto-align", lambda: self.align_catalogs(auto=True), style="Accent.TButton")
+        auto.pack(side="left", pady=(20, 0))
+        hint(auto, "Two passes: find a robust registration (enlarging the star sample if needed), then choose degree, tolerance and outlier rejection from the data and align again. The chosen settings are written into these fields and kept with this comparison. Plane tolerance (or Initial search tolerance) is the generous initial search radius.", self)
+        self._button(row, "Align catalogs", self.align_catalogs).pack(side="left", padx=(8, 0), pady=(20, 0))
+        auto_all = self._button(row, "Auto-align all", lambda: self.align_all(auto=True))
+        auto_all.pack(side="left", padx=(8, 0), pady=(20, 0))
+        hint(auto_all, "Run Auto-align on every comparison catalog with its own column roles; each catalog keeps its own chosen settings. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
         every = self._button(row, "Align all", self.align_all)
-        every.pack(side="left", padx=(8, 0))
+        every.pack(side="left", padx=(8, 0), pady=(20, 0))
         hint(every, "Align every comparison catalog to the reference with these settings and each catalog's own column roles. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
-        self._button(row, "Save model…", self.export_model).pack(side="left", padx=10)
-        self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left")
-        self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left", padx=8)
+        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=(0, 10))
+        self._button(row, "Save model…", self.export_model).pack(side="left")
+        self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left", padx=8)
+        self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left")
         reset = self._button(row, "Reset fields", self.reset_alignment_fields)
-        reset.pack(side="left")
+        reset.pack(side="left", padx=8)
         hint(reset, "Restore the default tolerance, degree, sample size, initialization and outlier rejection. Results and column roles are kept.", self)
         self.align_info = tk.StringVar(value="Requires sufficient overlap and an initial geometry close to a similarity. Results include residuals and convergence.")
         alignment_summary = ttk.Label(self.align_tab, textvariable=self.align_info, wraplength=1040)
@@ -660,6 +683,8 @@ class CataPackApp:
         self.workspace.alignment_reference_spec = entry.alignment_reference_spec
         if self.alignment is not None:
             self._show_alignment(self.alignment, self.transformed)
+            if self._show_auto_settings(self.alignment, announce=False):
+                self.align_info.set(self.align_info.get() + " · Fields show this catalog's Auto-align settings.")
         else:
             self.align_info.set("This comparison is not aligned yet.")
         self.refresh_match_frame()
@@ -864,7 +889,7 @@ class CataPackApp:
             if side=="left": self.tan.set(roles.spatial=="Sky")
         self.role_info.set("\n".join(descriptions))
 
-    ALIGNMENT_FIELDS = ("tolerance", "degree", "sample", "strategy", "rejection")
+    ALIGNMENT_FIELDS = ("tolerance", "initial_tolerance", "degree", "sample", "strategy", "rejection", "auto_max_degree")
 
     def reset_alignment_fields(self):
         """Restore the Alignment settings to their defaults (results and roles are kept)."""
@@ -951,6 +976,7 @@ class CataPackApp:
             self.result,self.photometry=result,None;self.combinations.result=None
             if self.comparisons: self.comparisons[self.active].error=None
             self._show_match(result)
+            self._stash_active()
             self.catalog_list.refresh()
             self.residuals.source.set("Matching");self.workspace.pair_source.set("Matching")
             self.workspace.render()
@@ -984,7 +1010,7 @@ class CataPackApp:
         self.alignment_rows = {item: (int(row.reference_index), int(row.moving_index), True, None)
                                for item, row in zip(items, result.pairs.head(150).itertuples())}
 
-    def align_catalogs(self):
+    def align_catalogs(self, auto=False):
         if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
         from .gui_roles import ColumnRoles
         if not self._guard(all(ColumnRoles.from_catalog(c).spatial != "None" for c in (self.left,self.right)),
@@ -1002,7 +1028,7 @@ class CataPackApp:
             self.choose_columns(); return
         moving_catalog = self.right
         def operation():
-            return self._align_pair(moving_catalog, columns, moving_priority, settings)
+            return self._align_pair(moving_catalog, columns, moving_priority, settings, auto=auto)
         def accept(value):
             result, catalog, reference = value
             specs = None
@@ -1014,7 +1040,28 @@ class CataPackApp:
             except (ValueError, KeyError): pass
             self.accept_alignment(result, catalog, reference, specs=specs,
                                   plot_reference={"mode": "TAN" if use_tan else "Columns", "columns": list(reference_columns), "unit": options["unit"]})
-        self._start("Aligning catalogs…", operation, accept)
+            if auto:
+                self._show_auto_settings(result)
+        self._start("Auto-aligning catalogs…" if auto else "Aligning catalogs…", operation, accept)
+
+    def _show_auto_settings(self, result, *, announce=True):
+        """Write an Auto-align result's chosen settings into the fields and summarise them."""
+        auto = result.diagnostics.get("auto_align") if result is not None else None
+        if not auto:
+            return False
+        chosen, unit = auto["settings"], result.model.unit
+        for key, value in (("tolerance", chosen["tolerance"]), ("initial_tolerance", chosen["initial_tolerance"]),
+                           ("degree", chosen["degree"]), ("sample", chosen["max_stars"] or self.fields["sample"].get()),
+                           ("strategy", chosen["strategy"] if chosen["strategy"] in ("triangles", "local", "auto") else "auto"),
+                           ("rejection", chosen["rejection"])):
+            self.fields[key].set(f"{value:.4g}" if isinstance(value, float) else str(value))
+        if announce:
+            notes = auto["warnings"]
+            self.align_info.set(
+                f"Auto-align: degree {chosen['degree']} · tolerance {chosen['tolerance']:.3g} {unit} "
+                f"(σ ≈ {max(auto['sigma']):.3g}) · initial {chosen['initial_tolerance']:.3g} · {len(result.pairs):,} pairs · "
+                f"{auto['degree_reason']}" + (f" · Notes: {' '.join(notes)}" if notes else ""))
+        return True
 
     def _alignment_settings(self):
         """Snapshot reference-side alignment settings on the Tk thread (ValueError if invalid)."""
@@ -1027,16 +1074,22 @@ class CataPackApp:
                        max_stars=int(self.fields["sample"].get()), unit="arcsec" if use_tan else native_unit,
                        max_trials=3000, cancel=self.cancel_event.is_set,
                        strategy=self.fields["strategy"].get(), rejection=self.fields["rejection"].get())
+        initial = self.fields["initial_tolerance"].get().strip()
+        if initial:
+            options["initial_tolerance"] = float(initial)
         try:
             seed_radius = self.angular_match_radius()
         except ValueError:
             seed_radius = None
-        return {"reference": self.left, "reference_columns": reference_columns, "use_tan": use_tan,
+        return {"reference": self.left, "max_degree": int(self.fields["auto_max_degree"].get()), "reference_columns": reference_columns, "use_tan": use_tan,
                 "reference_is_sky": reference_is_sky, "reference_priority": self.fields["reference_priority"].get(),
                 "seed_radius": seed_radius, "options": options}
 
-    def _align_pair(self, moving, columns, moving_priority, settings):
-        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy)."""
+    def _align_pair(self, moving, columns, moving_priority, settings, auto=False):
+        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy).
+
+        auto=True runs the two-pass Auto-align: the plane (or initial search) tolerance
+        is the initial radius; the chosen settings are in result.diagnostics["auto_align"]."""
         from .gui_roles import ColumnRoles
         from .registration import register_catalogs
         reference = settings["reference"]
@@ -1050,7 +1103,9 @@ class CataPackApp:
             sky_seed_radius=settings["seed_radius"]*u.arcsec if sky_seeded else None,
             moving_priority=ColumnRoles.from_catalog(moving).priority_values(moving, moving_priority) if not sky_seeded else None,
             reference_priority=ColumnRoles.from_catalog(reference).priority_values(reference, settings["reference_priority"]) if not sky_seeded else None,
-            **settings["options"])
+            **(dict(settings["options"], tolerance=settings["options"].get("initial_tolerance", settings["options"]["tolerance"]))
+               if auto else settings["options"]),
+            auto_align=auto, max_degree=settings["max_degree"])
         result, catalog = registered.alignment, registered.catalog
         reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
         if result.model.degree > 1:
@@ -1098,8 +1153,8 @@ class CataPackApp:
                 self.last_error = summary
         self._start(f"{title}…", operation, accept)
 
-    def align_all(self):
-        """Align every comparison to the reference with the current settings."""
+    def align_all(self, auto=False):
+        """Align (or Auto-align) every comparison to the reference with the current settings."""
         from .gui_roles import ColumnRoles
         if not self._guard(self.left is not None and self.comparisons, "Load a reference and comparison catalogs first."): return
         if not self._guard(ColumnRoles.from_catalog(self.left).spatial != "None",
@@ -1115,7 +1170,7 @@ class CataPackApp:
             columns, priority, roles = spatial_columns(entry.catalog)
             if roles.spatial == "None" or not all(columns):
                 raise ValueError("no spatial reference assigned in Column roles")
-            return self._align_pair(entry.catalog, columns, priority, settings)
+            return self._align_pair(entry.catalog, columns, priority, settings, auto=auto)
         def accept_entry(index, entry, value):
             result, catalog, reference_xy = value
             if entry.result is not None and entry.result.config.get("context", {}).get("frame") == "aligned":
@@ -1130,7 +1185,7 @@ class CataPackApp:
                 setattr(self, name, getattr(entry, name))
             self._restore_views(entry)
             self.align_info.set(summary + (f" · selected: {self.align_info.get()}" if entry.alignment is not None else ""))
-        self._run_all("Align all", job, accept_entry, finish)
+        self._run_all("Auto-align all" if auto else "Align all", job, accept_entry, finish)
 
     def match_all(self):
         """Match every comparison to the reference; Auto uses each catalog's own alignment."""
@@ -1269,6 +1324,7 @@ class CataPackApp:
         self.workspace.alignment_reference_spec = plot_reference or (specs or {}).get("left")
         if self.comparisons: self.comparisons[self.active].error = None
         self._show_alignment(result, catalog)
+        self._stash_active()  # the sidebar status reads the session entry
         self.catalog_list.refresh()
         self.residuals.source.set("Alignment")
         self.workspace.pair_source.set("Alignment")

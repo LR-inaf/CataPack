@@ -396,9 +396,20 @@ The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.</p>
 </section>
-<section id="data-driven-settings-python-api">
-<h2>Data-driven settings (Python API)<a class="headerlink" href="#data-driven-settings-python-api" title="Link to this heading">¶</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">catapack.auto_align(moving_xy,</span> <span class="pre">reference_xy,</span> <span class="pre">tolerance=...,</span> <span class="pre">unit=...)</span></code> runs the
+<section id="auto-align-data-driven-settings">
+<h2>Auto-align: data-driven settings<a class="headerlink" href="#auto-align-data-driven-settings" title="Link to this heading">¶</a></h2>
+<p><strong>Auto-align</strong> on the Alignment step chooses the settings from the data instead of
+asking for them. Set a generous <strong>Plane tolerance</strong> (or <strong>Initial search tolerance</strong>,
+used only as the starting radius) and, if needed, <strong>Auto-align up to degree</strong>
+(default 7, at most 9), then press <strong>Auto-align</strong>. When it finishes, the chosen
+tolerance, degree, sample size, initialization and outlier rejection are written
+into the fields, and the summary line reports the degree, tolerance, residual scale,
+pair count and any warnings. Each comparison keeps its own chosen settings: selecting
+another catalog in the sidebar shows that catalog's settings. <strong>Auto-align all</strong> does
+the same for every comparison catalog. <strong>Align catalogs</strong> and <strong>Align all</strong> still use
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run.</p>
+<p>The same procedure is available from Python:
+<code class="docutils literal notranslate"><span class="pre">catapack.auto_align(moving_xy,</span> <span class="pre">reference_xy,</span> <span class="pre">tolerance=...,</span> <span class="pre">unit=...)</span></code> runs the
 two-pass Auto-align and returns the final <code class="docutils literal notranslate"><span class="pre">AlignmentResult</span></code> plus an
 <code class="docutils literal notranslate"><span class="pre">AlignmentAdvice</span></code> with the chosen settings and the evidence behind them:</p>
 <ul class="simple">
@@ -483,7 +494,7 @@ warnings: higher degrees can absorb real signals such as differential proper mot
 <li><a class="reference internal" href="#choose-settings-deliberately">Choose settings deliberately</a></li>
 <li><a class="reference internal" href="#run-and-assess">Run and assess</a></li>
 <li><a class="reference internal" href="#saving-results">Saving results</a></li>
-<li><a class="reference internal" href="#data-driven-settings-python-api">Data-driven settings (Python API)</a></li>
+<li><a class="reference internal" href="#auto-align-data-driven-settings">Auto-align: data-driven settings</a></li>
 </ul>
 </li>
 </ul>

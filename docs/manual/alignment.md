@@ -83,8 +83,20 @@ The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.
 
-## Data-driven settings (Python API)
+## Auto-align: data-driven settings
 
+**Auto-align** on the Alignment step chooses the settings from the data instead of
+asking for them. Set a generous **Plane tolerance** (or **Initial search tolerance**,
+used only as the starting radius) and, if needed, **Auto-align up to degree**
+(default 7, at most 9), then press **Auto-align**. When it finishes, the chosen
+tolerance, degree, sample size, initialization and outlier rejection are written
+into the fields, and the summary line reports the degree, tolerance, residual scale,
+pair count and any warnings. Each comparison keeps its own chosen settings: selecting
+another catalog in the sidebar shows that catalog's settings. **Auto-align all** does
+the same for every comparison catalog. **Align catalogs** and **Align all** still use
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run.
+
+The same procedure is available from Python:
 `catapack.auto_align(moving_xy, reference_xy, tolerance=..., unit=...)` runs the
 two-pass Auto-align and returns the final `AlignmentResult` plus an
 `AlignmentAdvice` with the chosen settings and the evidence behind them:
