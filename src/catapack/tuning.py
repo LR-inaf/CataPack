@@ -43,22 +43,31 @@ class DegreeStudy:
         return pd.DataFrame(self.rows)
 
 
-def spatial_folds(points, *, cells=4, folds=4):
+def spatial_folds(points, *, cells=4, folds=4, offset=0.):
     """Assign points to folds by a cells×cells grid laid out as a Latin square.
 
     Every fold has one cell in each grid row and column, and cells sharing a side
     fall in different folds, so every fold is spread over the whole field and
     held-out errors measure interpolation rather than edge extrapolation.
+    offset (a fraction of a cell) shifts the grid, giving another fold layout.
     """
     xy = _points(points)
     low, span = xy.min(axis=0), np.maximum(np.ptp(xy, axis=0), np.finfo(float).tiny)
-    cell = np.minimum(((xy-low)/span*cells).astype(int), cells-1)
+    cell = np.minimum(np.floor((xy-low)/span*cells+offset).astype(int), cells)
     return (cell[:, 0] + cell[:, 1]) % folds
 
 
 def select_degree(moving, reference, *, max_degree=DEFAULT_MAX_DEGREE, min_pairs_per_term=10,
-                  cells=4, folds=4, extent=None, unit="pixel"):
-    """Choose the lowest degree whose held-out RMS is within one standard error of the best.
+                  cells=4, folds=4, layouts=3, extent=None, unit="pixel"):
+    """Choose the lowest degree that is not clearly worse than the best on stars left out of the fit.
+
+    Every degree is fitted and tested on the same spatial folds, for ``layouts``
+    shifted fold grids, so each star has a held-out error for every degree. A
+    degree is acceptable when its held-out RMS exceeds the best one by no more than
+    one standard error of the *paired* (star-by-star) difference, or by 0.5%; the
+    lowest acceptable degree is chosen. Pairing removes the star-to-star scatter
+    that dominates fold-level errors, so real differences between degrees are seen
+    with a few hundred pairs.
 
     moving/reference are paired N×2 arrays. extent (default: moving) are the
     positions where the model will be applied; departures from the affine model
@@ -72,10 +81,11 @@ def select_degree(moving, reference, *, max_degree=DEFAULT_MAX_DEGREE, min_pairs
     extent = moving if extent is None else _points(extent)
     if len(extent) > 20000:
         extent = extent[np.linspace(0, len(extent)-1, 20000).astype(int)]
-    fold = spatial_folds(moving, cells=cells, folds=folds)
+    fold_sets = [spatial_folds(moving, cells=cells, folds=folds, offset=layout/max(layouts, 1))
+                 for layout in range(max(int(layouts), 1))]
     affine = fit_transform(moving, reference, degree=1, clip=False).model
     affine_extent = affine.apply(extent)
-    rows, heldout_sets = [], {}
+    rows, heldout_sets, star_mse = [], {}, {}
     for degree in range(1, max_degree+1):
         terms = len(_powers(degree))
         training = len(moving)*(folds-1)/folds
@@ -83,22 +93,28 @@ def select_degree(moving, reference, *, max_degree=DEFAULT_MAX_DEGREE, min_pairs
         row = {"degree": degree, "terms": terms, "pairs_per_term": round(len(moving)/terms, 1), "eligible": bool(eligible)}
         if eligible:
             fold_rms, residuals = [], np.full_like(reference, np.nan)
+            squared = np.full((len(fold_sets), len(moving)), np.nan)
             try:
-                for k in range(folds):
-                    train, test = fold != k, fold == k
-                    if not test.any():
-                        continue
-                    model = fit_transform(moving[train], reference[train], degree=degree, clip=False,
-                                          record_domain=False).model
-                    residuals[test] = model.apply(moving[test])-reference[test]
-                    fold_rms.append(np.sqrt(np.mean(np.sum(residuals[test]**2, axis=1))))
+                for layout, fold in enumerate(fold_sets):
+                    for k in range(folds):
+                        train, test = fold != k, fold == k
+                        if not test.any() or train.sum() < len(_powers(degree)):
+                            continue
+                        model = fit_transform(moving[train], reference[train], degree=degree, clip=False,
+                                              record_domain=False).model
+                        offset = model.apply(moving[test])-reference[test]
+                        squared[layout, test] = np.sum(offset**2, axis=1)
+                        if layout == 0:
+                            residuals[test] = offset
+                        fold_rms.append(np.sqrt(np.mean(squared[layout, test])))
                 full = fit_transform(moving, reference, degree=degree, clip=False)
             except AlignmentError:
                 row["eligible"] = False
                 rows.append(row); continue
             departure = np.linalg.norm(full.model.apply(extent)-affine_extent, axis=1)
+            star_mse[degree] = np.nanmean(squared, axis=0)
             row.update(train_rms=float(np.sqrt(np.mean(np.sum(full.residuals**2, axis=1)))),
-                       heldout_rms=float(np.sqrt(np.nanmean(np.sum(residuals**2, axis=1)))),
+                       heldout_rms=float(np.sqrt(np.nanmean(star_mse[degree]))),
                        heldout_se=float(np.std(fold_rms, ddof=1)/np.sqrt(len(fold_rms))) if len(fold_rms) > 1 else 0.,
                        departure_p99=float(np.quantile(departure, .99)), departure_max=float(departure.max()),
                        outside_domain=float(full.model.outside_domain(extent).mean()))
@@ -108,11 +124,25 @@ def select_degree(moving, reference, *, max_degree=DEFAULT_MAX_DEGREE, min_pairs
     if not candidates:
         raise AlignmentError("Too few pairs for any polynomial degree.")
     best = min(candidates, key=lambda r: r["heldout_rms"])
-    limit = best["heldout_rms"]+best["heldout_se"]
-    chosen = min((r for r in candidates if r["heldout_rms"] <= limit), key=lambda r: r["degree"])
+    for r in candidates:
+        delta = star_mse[r["degree"]]-star_mse[best["degree"]]
+        delta = delta[np.isfinite(delta)]
+        se = float(np.std(delta, ddof=1)/np.sqrt(len(delta))) if len(delta) > 1 else 0.
+        # Standard error of the difference of RMS values (delta method on the mean squared errors).
+        r["paired_delta"] = r["heldout_rms"]-best["heldout_rms"]
+        r["paired_se"] = se/(2*best["heldout_rms"]) if best["heldout_rms"] > 0 else 0.
+        r["acceptable"] = bool(r["paired_delta"] <= max(r["paired_se"], .005*best["heldout_rms"]))
+    chosen = min((r for r in candidates if r["acceptable"]), key=lambda r: r["degree"])
     capped = [r["degree"] for r in rows if not r["eligible"]]
-    reason = (f"degree {chosen['degree']}: held-out RMS {chosen['heldout_rms']:.4g} {unit} is within one standard "
-              f"error of the best ({best['heldout_rms']:.4g} ± {best['heldout_se']:.2g} at degree {best['degree']})")
+    if chosen is best:
+        reason = f"degree {chosen['degree']}: lowest held-out RMS ({chosen['heldout_rms']:.4g} {unit})"
+    else:
+        reason = (f"degree {chosen['degree']}: held-out RMS {chosen['heldout_rms']:.4g} {unit}, within "
+                  f"{chosen['paired_delta']:.2g} {unit} (paired standard error {chosen['paired_se']:.2g}) of the best "
+                  f"({best['heldout_rms']:.4g} at degree {best['degree']})")
+    worse = [r["degree"] for r in candidates if not r["acceptable"] and r["degree"] < chosen["degree"]]
+    if worse:
+        reason += f"; lower degrees are significantly worse ({', '.join(map(str, worse))})"
     if capped:
         reason += f"; degrees {min(capped)}–{max(capped)} skipped (fewer than {min_pairs_per_term} pairs per term)"
     return DegreeStudy(rows, chosen["degree"], reason, unit, heldout_sets[chosen["degree"]])

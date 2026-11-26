@@ -157,3 +157,36 @@ def test_chance_test_uses_the_found_separation_scale_in_dense_fields():
     a, b = rng.uniform(0, 100, (20000, 2)), rng.uniform(0, 100, (20000, 2))
     with pytest.raises(AlignmentError, match="chance"):
         auto_align(a, b, tolerance=1., initial_pairs=seeds)  # unrelated: still rejected
+
+
+def test_degree_choice_uses_a_paired_comparison():
+    rng = np.random.default_rng(12)
+    xy = rng.uniform(-1, 1, (300, 2))
+    target = xy+.004*np.column_stack([xy[:, 0]**3-xy[:, 0]*xy[:, 1]**2, xy[:, 1]**3])+rng.normal(0, .0015, xy.shape)
+    study = select_degree(xy, target, max_degree=5)
+    rows = {r["degree"]: r for r in study.rows if r["eligible"]}
+    assert study.chosen == 3 and not rows[2]["acceptable"] and rows[2]["paired_delta"] > 2*rows[2]["paired_se"]
+    assert all({"paired_delta", "paired_se", "acceptable"} <= set(r) for r in rows.values())
+    assert "significantly worse" in study.reason
+
+
+LEGACY_RUN = DATA/"catapack_legacy_output"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not (LEGACY_RUN/"NGC4068gr.nat").exists(), reason="Legacy comparison catalogs are not distributed")
+def test_auto_align_ngc4068_chooses_the_cubic_model():
+    # Legacy comparison: with the unpaired one-standard-error rule Auto-align kept degree 2,
+    # although degree 3 (the hand-chosen legacy degree) was better star by star at about 4σ.
+    import pandas as pd
+    import astropy.units as u
+    from catapack import Catalog, SkyColumns, register_catalogs
+    def read(name, ra="RA", dec="Dec"):
+        header = [l for l in open(LEGACY_RUN/name) if l.startswith("#") and len(l.split()) > 3][0].lstrip("#").split()
+        table = pd.read_csv(LEGACY_RUN/name, sep=r"\s+", comment="#", header=None)
+        table.columns = header[:table.shape[1]]
+        return Catalog.from_dataframe(table[[ra, dec]].rename(columns={ra: "ra", dec: "dec"}), sky=SkyColumns("ra", "dec", "icrs"))
+    reference, comparison = read("NGC4068gr_pan_SDSS.dat"), read("NGC4068gr.nat")
+    registered = register_catalogs(comparison, reference, moving_columns=("ra", "dec"), reference_columns=("ra", "dec"),
+                                   reference_sky=True, sky_seed_radius=1*u.arcsec, tolerance=1., auto_align=True)
+    assert registered.advice.settings["degree"] == 3 and len(registered.alignment.pairs) > 290

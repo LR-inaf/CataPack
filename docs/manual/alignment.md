@@ -109,9 +109,11 @@ two-pass Auto-align and returns the final `AlignmentResult` plus an
   for chance.
   `tolerance` is the initial search radius: generous values are fine.
 - **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
-  pass-1 pairs with four Latin-square spatial folds and keeps the lowest degree whose
-  held-out RMS is within one standard error of the best; degrees with fewer than ten
-  pairs per term are skipped. The study table also reports how far each degree
+  pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
+  grids, so that every star has a held-out error for every degree. It keeps the lowest
+  degree whose held-out RMS exceeds the best by no more than one standard error of the
+  star-by-star (paired) difference, or 0.5%; degrees with fewer than ten pairs per term
+  are skipped. The study table also reports how far each degree
   departs from the affine model over the whole catalog, including outside the
   fitted pairs.
 - **Tolerance**: five times the robust held-out residual scale (never above the

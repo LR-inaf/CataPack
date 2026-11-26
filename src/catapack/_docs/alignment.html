@@ -421,9 +421,11 @@ typical value), so that a generous initial radius in a dense field is not mistak
 for chance.
 <code class="docutils literal notranslate"><span class="pre">tolerance</span></code> is the initial search radius: generous values are fine.</p></li>
 <li><p><strong>Degree</strong>: <code class="docutils literal notranslate"><span class="pre">select_degree</span></code> fits degrees 1 to 7 (<code class="docutils literal notranslate"><span class="pre">max_degree</span></code>, up to 9) on the
-pass-1 pairs with four Latin-square spatial folds and keeps the lowest degree whose
-held-out RMS is within one standard error of the best; degrees with fewer than ten
-pairs per term are skipped. The study table also reports how far each degree
+pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
+grids, so that every star has a held-out error for every degree. It keeps the lowest
+degree whose held-out RMS exceeds the best by no more than one standard error of the
+star-by-star (paired) difference, or 0.5%; degrees with fewer than ten pairs per term
+are skipped. The study table also reports how far each degree
 departs from the affine model over the whole catalog, including outside the
 fitted pairs.</p></li>
 <li><p><strong>Tolerance</strong>: five times the robust held-out residual scale (never above the

@@ -1055,8 +1055,8 @@ class ResidualWorkspace:
                           + (f" · departs from affine by up to {display_number(best['departure_max'], unit)} {unit} over the catalog"
                              if chosen > 1 else ""))
             self.info_label.tooltip.text = ("Held-out RMS: each degree is fitted on three quarters of the pairs (spatial folds) "
-                                            "and tested on the rest. The suggestion is the lowest degree within one standard error "
-                                            "of the best. Training RMS always decreases with degree and does not measure accuracy.")
+                                            "and tested on the rest. The suggestion is the lowest degree not significantly worse than the best "
+                                            "when compared star by star (paired). Training RMS always decreases with degree and does not measure accuracy.")
         self.set_aspect()
         self.navigation.rebuild(); self.theme_changed()
 

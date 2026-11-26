@@ -53,7 +53,9 @@ fitted pairs, so they work for any instrument and any reference.
 - **Degree study** shows, for each degree, the held-out RMS on spatial folds (with
   its standard error) and the training RMS. Training RMS always decreases with the
   degree; only the held-out curve measures accuracy. The suggested degree is the
-  lowest within one standard error of the best. After **Auto-align** the curve is
+  lowest that is not significantly worse than the best when the degrees are compared
+  star by star on the same held-out stars (the error bars shown are fold-level and
+  larger than that paired comparison). After **Auto-align** the curve is
   the one Auto-align used; after a manual or fixed-degree alignment it is computed
   once from that alignment's pairs, up to **Auto-align up to degree**. Degrees with
   fewer than ten pairs per term are skipped.
