@@ -1,0 +1,41 @@
+name: Verify (full, manual)
+# Start from Actions → "Verify (full, manual)" → Run workflow, before a release or a beta
+# distribution. Never automatic: macOS minutes count 10x and Windows 2x in private repositories.
+#   full  : Linux 3.10–3.14 + Windows 3.10/3.14 + manual   (about 40 billed minutes)
+#   macos : macOS with one Python, stopped after 15 minutes (about 40–150 billed minutes)
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: What to verify
+        type: choice
+        options: [full, macos]
+        default: full
+      macos_python:
+        description: Python version for the macOS run
+        type: choice
+        options: ['3.12', '3.14']
+        default: '3.12'
+permissions:
+  contents: read
+concurrency:
+  group: full-${{ github.ref }}-${{ inputs.scope }}
+  cancel-in-progress: true
+jobs:
+  full:
+    if: inputs.scope == 'full'
+    uses: ./.github/workflows/tests.yml
+    with:
+      matrix: >-
+        [{"os": "ubuntu-latest", "python": "3.10"}, {"os": "ubuntu-latest", "python": "3.11"},
+         {"os": "ubuntu-latest", "python": "3.12"}, {"os": "ubuntu-latest", "python": "3.13"},
+         {"os": "ubuntu-latest", "python": "3.14"},
+         {"os": "windows-latest", "python": "3.10"}, {"os": "windows-latest", "python": "3.14"}]
+      timeout: 25
+      documentation: true
+  macos:
+    if: inputs.scope == 'macos'
+    uses: ./.github/workflows/tests.yml
+    with:
+      matrix: '[{"os": "macos-latest", "python": "${{ inputs.macos_python }}"}]'
+      timeout: 15

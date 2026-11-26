@@ -1,80 +1,25 @@
-name: Verify distribution
+name: Verify (quick)
+# Runs on every push to a pull request that is not a draft (about 10 billed minutes):
+# Linux with the oldest (pandas 2 / Astropy 6) and newest Python, plus the offline manual.
+# The complete matrix and macOS run only on demand: see full.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - '*.md'          # README, BETA_TESTING, CREDITS (the manual lives in docs/)
+      - 'analysis/**'
+      - 'LICENSE'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: verify-${{ github.ref }}
   cancel-in-progress: true
-env:
-  # Print where every thread is if one test runs for more than 4 minutes (a hung GUI test
-  # then shows its traceback in the log instead of silently using the job's time).
-  PYTEST_ADDOPTS: -o faulthandler_timeout=240 -rfE --durations=10
 jobs:
-  wheel:
-    # Linux covers every supported Python; Windows the oldest and newest; macOS (10x billed
-    # minutes in private repositories) one Tk 8.6 and one Tk 9 build, experimental until its
-    # GUI event tests are stable.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, python: '3.10', experimental: false}
-          - {os: ubuntu-latest, python: '3.11', experimental: false}
-          - {os: ubuntu-latest, python: '3.12', experimental: false}
-          - {os: ubuntu-latest, python: '3.13', experimental: false}
-          - {os: ubuntu-latest, python: '3.14', experimental: false}
-          - {os: windows-latest, python: '3.10', experimental: false}
-          - {os: windows-latest, python: '3.14', experimental: false}
-          - {os: macos-latest, python: '3.12', experimental: true}
-          - {os: macos-latest, python: '3.14', experimental: true}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    continue-on-error: ${{ matrix.experimental }}
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python }}
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y python3-tk xvfb
-      - run: python -m pip install --upgrade pip build pytest nbformat nbclient ipykernel
-      - run: python -m build
-      - if: matrix.python == '3.10'
-        run: python -c "import glob,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install','-c','constraints/python310.txt',glob.glob('dist/*.whl')[0]])"
-      - if: matrix.python != '3.10'
-        run: python -c "import glob,subprocess,sys; subprocess.check_call([sys.executable,'-m','pip','install',glob.glob('dist/*.whl')[0]])"
-      - run: python -m catapack --help
-      - run: python -m catapack docs --list
-      - run: python -m catapack docs alignment --path
-      - run: python tools/check_installed_manual.py
-      # A desktop-sized virtual screen (xvfb-run's default is 640x480).
-      - if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest -q --basetemp .tmp/ci-tests
-      - if: runner.os == 'Windows'
-        run: python -m pytest -q --basetemp .tmp/ci-tests
-      # macOS: one line per test, so a hang names its test.
-      - if: runner.os == 'macOS'
-        run: python -m pytest -v --basetemp .tmp/ci-tests
-      - if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -c "import tkinter as tk; from catapack.gui import CataPackApp; r=tk.Tk(); app=CataPackApp(r); r.update(); app._close()"
-      - if: runner.os != 'Linux'
-        run: python -c "import tkinter as tk; from catapack.gui import CataPackApp; r=tk.Tk(); app=CataPackApp(r); r.update(); app._close()"
-  documentation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y python3-tk xvfb
-      - run: python -m pip install -e ".[docs]" pytest nbformat nbclient ipykernel
-      - run: python tools/build_manual.py --check
-      - run: python tools/build_manual.py
-      - run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest tests/test_documentation.py -q --basetemp .tmp/docs-ci
-      - run: python tools/check_manual_browser.py
-      - run: python tools/check_manual_notebook.py
+  tests:
+    if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
+    uses: ./.github/workflows/tests.yml
+    with:
+      matrix: '[{"os": "ubuntu-latest", "python": "3.10"}, {"os": "ubuntu-latest", "python": "3.14"}]'
+      timeout: 20
+      documentation: true

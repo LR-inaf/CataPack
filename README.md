@@ -84,13 +84,14 @@ hard process-RAM limits. Validate your associations and WCS before scientific us
 
 Local verification before this beta included 210 tests, executable Python/Jupyter
 tutorials, offline browser search and clean wheel/source installs without Sphinx.
-See [validation details](analysis/VALIDAZIONE_0.12.0.md). The Actions workflow tests
-Linux with Python 3.10–3.14, Windows with 3.10 and 3.14, and macOS (experimental) with
-3.12 and 3.14; Python 3.10 runs with pandas 2 and Astropy 6. The first remote runs found
-pandas 2 incompatibilities (now fixed) and GUI tests that hang on macOS (under
-investigation). Locally, Windows with Python 3.12 and pandas 3 (or pandas 2) passes.
-Treat other OS/Python/pandas combinations as untested until a successful workflow run
-is linked.
+See [validation details](analysis/VALIDAZIONE_0.12.0.md). Continuous integration has
+three levels, to keep billed minutes low: every ready pull request runs Linux with
+Python 3.10 (pandas 2, Astropy 6) and 3.14 plus the manual (`verify.yml`); the complete
+Linux 3.10–3.14 and Windows 3.10/3.14 matrix and a single macOS job run only on demand
+(`full.yml`, Actions → Run workflow). The first remote runs found pandas 2
+incompatibilities (now fixed) and GUI tests that hang on macOS (under investigation).
+Locally, Windows with Python 3.12 and pandas 3 (or pandas 2) passes. Treat other
+OS/Python/pandas combinations as untested until a successful workflow run is linked.
 
 ## Develop from source
 
