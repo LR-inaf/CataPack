@@ -173,15 +173,27 @@ def test_import_window_applies_roles_to_every_file_and_reports_exceptions(tk_roo
         dialog = app.open_import(files[:1]); app.root.update()
         dialog.run(); assert "at least two" in dialog.status.get()
         dialog.add_paths(files[1:]); app.root.update()
+        # Roles are per file: each file shows the roles detected from its own columns.
+        assert dialog.roles_title.get().endswith("odd.csv") and dialog.values["spatial"].get() == "None"
+        dialog.tree.selection_set("0"); app.root.update()
         assert dialog.values["spatial"].get() == "XY" and dialog.values["magnitude"].get() == "mag"
+        dialog.values["band"].set("G")
+        dialog.tree.selection_set("1"); app.root.update()
+        assert dialog.values["band"].get() == "" and dialog.values["x"].get() == "x"  # not carried over
+        dialog.copy_previous()
+        assert dialog.values["band"].get() == "G"
         dialog.values["band"].set("V")
+        dialog.tree.selection_set("0"); app.root.update()
+        assert dialog.values["band"].get() == "G"  # each file keeps its own edits
+        dialog.tree.selection_set("1"); app.root.update()
+        dialog.apply_to_all()
         dialog.run(); wait(app)
         assert app.last_error is None and app.reference_name == "ref.csv"
         assert [e.name for e in app.comparisons] == ["c1.csv", "odd.csv"]
         roles = {e.name: ColumnRoles.from_catalog(e.catalog) for e in app.comparisons}
         assert roles["c1.csv"].band == "V" and roles["c1.csv"].priority_exclude == "0"
         assert roles["odd.csv"].band == "" and "odd.csv" in app.status.get()
-        assert ColumnRoles.from_catalog(app.left).x == "x"
+        assert ColumnRoles.from_catalog(app.left).x == "x" and ColumnRoles.from_catalog(app.left).band == "V"
         # A second import adds comparisons and can start from a loaded catalog's roles.
         more = tmp_path/"c2.csv"; pd.read_csv(files[1]).to_csv(more, index=False)
         dialog = app.open_import([more]); app.root.update()

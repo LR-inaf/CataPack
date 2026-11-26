@@ -289,18 +289,24 @@ scientific operations and exports are not restricted to the preview.</p>
 <td><p>Bounded sample, separator and header review</p></td>
 <td><p>Use for unfamiliar text</p></td>
 </tr>
-<tr class="row-even"><td><p>Start from</p></td>
-<td><p>Prefill roles from the first file, or copy a loaded catalog's roles</p></td>
+<tr class="row-even"><td><p>Column roles</p></td>
+<td><p>Roles of the selected file, prefilled from its own columns</p></td>
+<td><p>Review each file</p></td>
+</tr>
+<tr class="row-odd"><td><p>Start from</p></td>
+<td><p>Copy roles from another file of the import or a loaded catalog</p></td>
 <td><p>Detected, or a similar catalog</p></td>
 </tr>
-<tr class="row-odd"><td><p>Column roles</p></td>
-<td><p>Applied to every imported file whose columns allow them</p></td>
-<td><p>Review before Import</p></td>
+<tr class="row-even"><td><p>Copy from previous file / Apply to all files</p></td>
+<td><p>Reuse roles across files of the same format</p></td>
+<td><p>Same-format batches</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>Files whose columns do not fit the roles keep their detected roles and are listed
+<p>Select a file to see and edit its own roles; edits are kept per file. Columns that a
+file does not have are left blank when roles are copied. Files whose columns do not
+fit their roles keep their detected roles and are listed
 after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
 the sidebar to <strong>make it the reference</strong> (all alignments, matches and WCS solutions
 are cleared, since they are relative to the reference), edit its roles, export it or
@@ -410,7 +416,8 @@ comparison is aligned and matched <strong>directly to the reference</strong> (a 
 CataPack does not chain comparisons or merge them into a cumulative master list.</p>
 <ul class="simple">
 <li><p>Import several at once in the import window, or add more later the same way;
-<em>Start from</em> copies the roles of a catalog already loaded.</p></li>
+<em>Copy from previous file</em>, <em>Apply to all files</em> and <em>Start from</em> reuse roles across
+files of the same format or from a catalog already loaded.</p></li>
 <li><p>The sidebar list marks the reference with ★ and shows, for each comparison,
 <code class="docutils literal notranslate"><span class="pre">A</span></code> (aligned) and <code class="docutils literal notranslate"><span class="pre">M</span></code> (matched), or <code class="docutils literal notranslate"><span class="pre">failed</span></code> after a Run all error. Hover over a
 row for its full name, state and last error. Selecting a comparison makes it the

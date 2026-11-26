@@ -16,10 +16,13 @@ scientific operations and exports are not restricted to the preview.
 | Profile | Preset describing how bytes become a table (selected file) | `auto` for ordinary files |
 | HDU / dataset | Which table inside FITS/HDF5 to read (selected file) | Blank for CSV/TSV/text/Parquet |
 | Setup / preview… | Bounded sample, separator and header review | Use for unfamiliar text |
-| Start from | Prefill roles from the first file, or copy a loaded catalog's roles | Detected, or a similar catalog |
-| Column roles | Applied to every imported file whose columns allow them | Review before Import |
+| Column roles | Roles of the selected file, prefilled from its own columns | Review each file |
+| Start from | Copy roles from another file of the import or a loaded catalog | Detected, or a similar catalog |
+| Copy from previous file / Apply to all files | Reuse roles across files of the same format | Same-format batches |
 
-Files whose columns do not fit the roles keep their detected roles and are listed
+Select a file to see and edit its own roles; edits are kept per file. Columns that a
+file does not have are left blank when roles are copied. Files whose columns do not
+fit their roles keep their detected roles and are listed
 after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
 the sidebar to **make it the reference** (all alignments, matches and WCS solutions
 are cleared, since they are relative to the reference), edit its roles, export it or
@@ -96,7 +99,8 @@ comparison is aligned and matched **directly to the reference** (a star topology
 CataPack does not chain comparisons or merge them into a cumulative master list.
 
 - Import several at once in the import window, or add more later the same way;
-  *Start from* copies the roles of a catalog already loaded.
+  *Copy from previous file*, *Apply to all files* and *Start from* reuse roles across
+  files of the same format or from a catalog already loaded.
 - The sidebar list marks the reference with ★ and shows, for each comparison,
   `A` (aligned) and `M` (matched), or `failed` after a Run all error. Hover over a
   row for its full name, state and last error. Selecting a comparison makes it the
