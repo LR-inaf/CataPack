@@ -766,9 +766,9 @@ class CatalogWorkspace:
 
 class ResidualWorkspace:
     PLOTS = ("Residual vectors", "Residual distribution", "Histograms", "Residuals across the field",
-             "Distortion map (affine residuals)", "Degree study (held-out RMS)")
+             "Distortion map (affine residuals)", "Degree study (held-out RMS)", "Match model (probabilistic)")
     GAIN_PLOTS = (PLOTS[0],)
-    PAIR_PLOTS, STUDY_PLOTS = PLOTS[:4], PLOTS[4:]
+    PAIR_PLOTS, STUDY_PLOTS = PLOTS[:4], PLOTS[4:]  # study plots describe a model, not individual pairs
 
     def __init__(self, app, parent):
         self.app, self.parent = app, parent
@@ -787,7 +787,8 @@ class ResidualWorkspace:
         plot.pack(side="left", padx=8); plot.bind("<<ComboboxSelected>>", lambda _: self.render())
         hint(plot, "Choose one diagnostic at full size: field vectors, residual scatter, histograms or residual magnitude across the field. Statistics use all finite accepted pairs. "
              "Distortion map and Degree study describe the alignment: the first shows, cell by cell, how the pairs depart from the best affine model (the distortion a higher degree absorbs); "
-             "the second shows the held-out accuracy of each polynomial degree on the same pairs.", app)
+             "the second shows the held-out accuracy of each polynomial degree on the same pairs. "
+             "Match model shows the fitted probabilistic model of a match against the candidates' distances.", app)
         app._button(controls, "Export plot...", self.export).pack(side="right")
         settings = ttk.Frame(parent); settings.pack(fill="x", pady=(0, 6))
         ttk.Label(settings, text="Arrows x").pack(side="left", padx=(0, 4))
@@ -948,8 +949,50 @@ class ResidualWorkspace:
         self._study_cache = (result, value)
         return value
 
+    def _render_match_model(self):
+        ax, colors = self.axes[0], self.app.colors
+        result = self.app.result
+        try:
+            if self.source.get() not in ("Matching", "Sky match"):
+                raise AlignmentError("Match model describes a probabilistic match: choose Source → Matching.")
+            if result is None or getattr(result, "model", None) is None:
+                raise AlignmentError("Run matching with the probabilistic policy (or Optimal parameters) first.")
+        except AlignmentError as exc:
+            self.app.status.set(str(exc)); self.info.set(f"Unavailable: {exc}")
+            self.render(empty=True); return
+        model, unit = result.model, result.distance_unit
+        table = model.histogram(30)
+        centers, width = (table.low+table.high)/2, (table.high-table.low).iloc[0]
+        ax.bar(centers, table.observed, width=width*.95, color=colors["left"], alpha=.55, label="Candidates")
+        ax.plot(centers, table.expected_true, color=colors["right"], linewidth=2, label="Fitted: same source")
+        ax.plot(centers, table.expected_chance, color=colors["muted"], linewidth=2, linestyle="--", label="Fitted: chance neighbors")
+        ax.plot(centers, table.expected_true+table.expected_chance, color=colors["selected"], linewidth=1.5, label="Fitted: total")
+        accepted = result.candidates.loc[result.candidates.accepted, "normalized_distance"]
+        if len(accepted):
+            ax.axvline(float(accepted.max()), color=colors["fg"], linestyle=":", linewidth=1,
+                       label="Largest accepted distance")
+        ax.set_xlabel("Normalized distance (offset / σ of true pairs)"); ax.set_ylabel("Candidate pairs")
+        s = model.summary()
+        tails = "Gaussian" if s["tail_nu"] is None else f"Student-t ν = {s['tail_nu']:g}"
+        ax.set_title(f"Match model: σ ≈ {display_number(model.sigma, unit)} {unit}, {tails}, prior {s['prior']:.0%}")
+        ax.legend(facecolor=colors["panel"], edgecolor=colors["line"], labelcolor=colors["fg"])
+        self.data = (np.zeros((0, 2)), np.zeros((0, 2)), unit)
+        self.pair_rows = np.empty((0, 2), dtype=int)
+        c = result.config
+        self.info.set(f"{len(result.candidates):,} candidates · {int(result.candidates.accepted.sum()):,} accepted at "
+                      f"{c['alpha']:.1%} false matches (≈{c['expected_false_matches']:.1f} expected false) · "
+                      f"search radius {display_number(model.radius, unit)} {unit}")
+        self.info_label.tooltip.text = ("Bars: normalized distances of all candidate pairs. Curves: the fitted model, true "
+                                        "pairs concentrated at small distances and chance neighbors growing with the area. "
+                                        "A good fit follows the bars; a large excess at intermediate distances suggests "
+                                        "structure the model does not describe (e.g. blends or proper motions).")
+        self.set_aspect()
+        self.navigation.rebuild(); self.theme_changed()
+
     def _render_study(self, kind):
         ax, colors = self.axes[0], self.app.colors
+        if kind == self.PLOTS[6]:
+            self._render_match_model(); return
         try:
             moving, reference, unit = self._alignment_pairs_xy()
             if kind == self.PLOTS[4]:

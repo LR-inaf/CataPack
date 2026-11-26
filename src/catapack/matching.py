@@ -31,6 +31,10 @@ class MatchResult:
 
     index columns are positions in the passed tables; row columns are original
     zero-based source data rows, stable after Catalog.take(). IDs may repeat.
+    With policy="probabilistic" the left catalog is the reference, candidates carry
+    probability (after comparison-side competition), probability_reference
+    (P(k|i)), log_lr, sigma_used and normalized_distance, and ``model`` holds the
+    fitted ProbabilisticMatch (diagnostics, null test).
     """
 
     left: Catalog
@@ -41,6 +45,7 @@ class MatchResult:
     config: dict
     left_xy: np.ndarray | None = None
     right_xy: np.ndarray | None = None
+    model: object | None = None  # ProbabilisticMatch for policy="probabilistic"
 
     @property
     def distance_column(self):
@@ -111,13 +116,15 @@ def crossmatch(
     right: Catalog,
     *,
     radius: u.Quantity,
-    policy: Literal["unique", "greedy", "all"] = "unique",
+    policy: Literal["unique", "greedy", "all", "probabilistic"] = "unique",
     batch_size: int = 20_000,
     max_candidates: int = 1_000_000,
     invalid: Literal["error", "exclude"] = "error",
     progress: Callable[[int, int], None] | None = None,
     cancel: Callable[[], bool] | None = None,
     workers: int = 1,
+    alpha: float = .01,
+    probabilistic: dict | None = None,
 ) -> MatchResult:
     """Search great-circle neighbors without an all-by-all distance matrix.
 
@@ -125,6 +132,11 @@ def crossmatch(
     ``greedy`` processes increasing separation with source-row tie breaks,
     accepting each row at most once. It is not a global optimum.
     ``all`` accepts all candidates and may return many-to-many relations.
+    ``probabilistic`` fits the counterpart model (catapack.probabilistic) with
+    ``radius`` as the initial search radius and accepts one-to-one pairs at an
+    expected false-match fraction ``alpha`` (left = reference). ``probabilistic``
+    passes options such as sigma, comparison_mag, reference_cov/comparison_cov
+    (arcsec², east/north) or tails to the model.
 
     Both catalogs must declare ICRS coordinates. No frame conversion, proper
     motion propagation, photometric cut or astrometric fitting is performed.
@@ -139,13 +151,29 @@ def crossmatch(
         raise MatchError("radius must have angular units.") from exc
     if not np.isfinite(rad) or not 0 < rad <= np.pi:
         raise MatchError("radius must be finite, positive and at most 180 degrees.")
-    if policy not in ("unique", "greedy", "all") or invalid not in ("error", "exclude"):
+    if policy not in ("unique", "greedy", "all", "probabilistic") or invalid not in ("error", "exclude"):
         raise MatchError("Unknown assignment policy or invalid-coordinate policy.")
     if any(isinstance(v, bool) or not isinstance(v, int) or v < 1 for v in (batch_size, max_candidates)):
         raise MatchError("batch_size and max_candidates must be positive integers.")
     _check_cancel(cancel)
     if isinstance(workers, bool) or not isinstance(workers, int) or workers == 0 or workers < -1:
         raise MatchError("workers must be -1 or a positive integer.")
+    if policy == "probabilistic":
+        sky = []
+        for catalog in (left, right):
+            ra, dec = catalog.coordinates_deg()
+            ok = np.isfinite(ra) & np.isfinite(dec) & (dec >= -90) & (dec <= 90)
+            if invalid == "error" and not ok.all():
+                raise MatchError(f"Invalid coordinates in {catalog.source_id}: {int((~ok).sum())} rows.")
+            sky.append(np.where(ok[:, None], np.column_stack([np.mod(ra, 360.), dec]), np.nan))
+        from .probabilistic import counterparts_sky
+        model = counterparts_sky(sky[0], sky[1], radius_arcsec=float(radius.to_value(u.arcsec)), cancel=cancel,
+                                 workers=workers, max_candidates=max_candidates, **dict(probabilistic or {}))
+        config = {"radius_arcsec": float(model.radius), "requested_radius_arcsec": float(radius.to_value(u.arcsec)),
+                  "policy": policy, "invalid": invalid, "frame": "icrs", "epoch_propagated": False,
+                  "epoch_note": "Positions compared as supplied; no proper motion or epoch correction.",
+                  "left_epoch": left.sky.epoch, "right_epoch": right.sky.epoch}
+        return _probabilistic_result(left, right, model, alpha, config, planar=False)
     coordinates, valid = [], []
     for catalog in (left, right):
         ra, dec = catalog.coordinates_deg()
@@ -239,16 +267,19 @@ def crossmatch(
 
 def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_columns=("x","y"),
                       right_columns=("x","y"),unit="pixel",policy="unique",batch_size=20000,
-                      max_candidates=1_000_000,invalid="error",workers=1,progress=None,cancel=None,context=None):
+                      max_candidates=1_000_000,invalid="error",workers=1,progress=None,cancel=None,context=None,
+                      alpha=.01,probabilistic=None):
     """Match positions already expressed in ONE declared common plane.
 
     radius is numeric in unit. Optional arrays allow registered coordinates while
     results remain bound to original catalogs/row identities. No fit or sky inference.
     Full candidate counts/assignments are global across batches, as in crossmatch.
+    policy="probabilistic" accepts pairs at an expected false-match fraction alpha
+    (left = reference; see crossmatch); covariances are in unit².
     """
     if isinstance(radius,(bool,np.bool_)) or not isinstance(radius,(int,float,np.integer,np.floating)) or not np.isfinite(radius) or radius<=0:
         raise MatchError("Planar radius must be a positive finite number in the declared plane unit.")
-    if policy not in ("unique","greedy","all") or invalid not in ("error","exclude") or not isinstance(unit,str) or not unit.strip():
+    if policy not in ("unique","greedy","all","probabilistic") or invalid not in ("error","exclude") or not isinstance(unit,str) or not unit.strip():
         raise MatchError("Declare a plane unit and valid assignment/coordinate policies.")
     if (any(type(v) is not int or v<1 for v in (batch_size,max_candidates)) or type(workers) is not int or workers==0 or workers < -1):
         raise MatchError("Invalid batch size, candidate limit or workers.")
@@ -262,6 +293,14 @@ def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_column
         points.flags.writeable=False
         coordinates.append(points);valid.append(ok)
     _check_cancel(cancel)
+    if policy=="probabilistic":
+        from .probabilistic import counterparts_planar
+        model=counterparts_planar(coordinates[0],coordinates[1],radius=float(radius),unit=unit,cancel=cancel,
+                                  workers=workers,max_candidates=max_candidates,**dict(probabilistic or {}))
+        config={"metric":"planar","distance_unit":unit,"radius":float(model.radius),"requested_radius":float(radius),
+                "policy":policy,"invalid":invalid,"epoch_propagated":False,"context":dict(context or {}),
+                "left_columns":list(left_columns),"right_columns":list(right_columns)}
+        return _probabilistic_result(left,right,model,alpha,config,planar=True,coordinates=coordinates)
     lv,rv=[points[good] for points,good in zip(coordinates,valid)]
     lm,rm=[np.flatnonzero(good) for good in valid]
     tree=cKDTree(rv) if len(rv) else None
@@ -314,3 +353,48 @@ def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_column
             "context":dict(context or {}),"left_columns":list(left_columns),"right_columns":list(right_columns)}
     return MatchResult(left,right,candidates,unmatched(left,li[accepted],valid[0],lc),unmatched(right,ri[accepted],valid[1],rc),
                        config,*coordinates)
+
+
+def _probabilistic_result(left, right, model, alpha, config, *, planar, coordinates=None):
+    """MatchResult from a fitted ProbabilisticMatch, accepted at the false-match fraction alpha."""
+    mask, threshold, expected = model.accept(alpha)
+    c = model.candidates
+    li, ri = c.reference_index.to_numpy(), c.comparison_index.to_numpy()
+    distance = c.distance.to_numpy()
+    order = np.lexsort((right.source_rows[ri], left.source_rows[li], distance))
+    c, mask, li, ri, distance = c.iloc[order].reset_index(drop=True), mask[order], li[order], ri[order], distance[order]
+    lc, rc = np.bincount(li, minlength=len(left)), np.bincount(ri, minlength=len(right))
+    columns = {"left_index": li, "right_index": ri, "left_row": left.source_rows[li], "right_row": right.source_rows[ri],
+               "left_id": left.table[left.id_column].iloc[li].to_numpy(dtype=str),
+               "right_id": right.table[right.id_column].iloc[ri].to_numpy(dtype=str)}
+    if planar:
+        columns.update({"distance": distance, "residual_x": c.dx.to_numpy(), "residual_y": c.dy.to_numpy(),
+                        "left_x": coordinates[0][li, 0], "left_y": coordinates[0][li, 1],
+                        "right_x": coordinates[1][ri, 0], "right_y": coordinates[1][ri, 1]})
+    else:
+        columns.update({"separation_arcsec": distance, "offset_east_arcsec": c.dx.to_numpy(),
+                        "offset_north_arcsec": c.dy.to_numpy()})
+    columns.update({"probability": c.probability_two_sided.to_numpy(), "probability_reference": c.probability.to_numpy(),
+                    "log_lr": c.log_lr.to_numpy(), "sigma_used": c.sigma_used.to_numpy(),
+                    "normalized_distance": c.normalized_distance.to_numpy(),
+                    "left_candidate_count": lc[li], "right_candidate_count": rc[ri],
+                    "ambiguous": (lc[li] > 1) | (rc[ri] > 1), "accepted": mask,
+                    "reason": np.where(mask, "accepted", np.where(c.assigned.to_numpy(), "below_probability",
+                                                                  "assignment_conflict"))})
+    candidates = pd.DataFrame(columns)
+
+    def unmatched(catalog, found, counts, side):
+        matched = np.zeros(len(catalog), bool); matched[found] = True
+        positions = np.flatnonzero(~matched)
+        valid = model._geometry.ref_ok if side == "left" else model._geometry.cmp_ok
+        reason = np.where(~valid[positions], "invalid_coordinates",
+                          np.where(counts[positions] == 0, "no_candidate", "below_probability"))
+        return pd.DataFrame({"index": positions, "source_row": catalog.source_rows[positions],
+                             "id": catalog.table[catalog.id_column].iloc[positions].to_numpy(dtype=str),
+                             "candidate_count": counts[positions], "reason": reason})
+    config = {**config, "alpha": float(alpha), "expected_false_matches": float(expected),
+              "probability_threshold": float(threshold), "direction": "left is the reference",
+              "probabilistic": model.summary()}
+    return MatchResult(left, right, candidates, unmatched(left, li[mask], lc, "left"),
+                       unmatched(right, ri[mask], rc, "right"), config,
+                       *(coordinates if planar else (None, None)), model=model)

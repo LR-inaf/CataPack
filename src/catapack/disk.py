@@ -211,6 +211,8 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
         except u.UnitConversionError as exc: raise MatchError("radius must have angular units.") from exc
     if not np.isfinite(rad) or rad <= 0 or (_planar is None and rad > np.pi):
         raise MatchError("radius must be positive and at most 180 degrees.")
+    if policy == "probabilistic":
+        raise MatchError("Probabilistic acceptance is available for in-memory matching only.")
     if policy not in ("unique", "greedy", "all") or invalid not in ("error", "exclude"):
         raise MatchError("Unknown assignment or invalid-coordinate policy.")
     if (not np.isfinite(working_memory_mb) or working_memory_mb < 16 or

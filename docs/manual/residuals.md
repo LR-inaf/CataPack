@@ -17,6 +17,7 @@ Choose one **Plot** at a time:
 | Across the field | Residual magnitude versus distance from the sampled field center |
 | Distortion map | Alignment only: how the pairs depart from the best affine model, averaged in cells |
 | Degree study | Alignment only: accuracy of each polynomial degree on pairs left out of the fit |
+| Match model | Probabilistic matching only: the fitted model against the candidates' distances |
 
 **Arrows ×** magnifies drawn vectors only; it does not multiply reported values.
 Vector and scatter layers may be capped or sampled. Summary statistics use all

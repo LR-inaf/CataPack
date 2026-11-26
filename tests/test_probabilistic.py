@@ -178,3 +178,85 @@ def test_ngc6749_gaia_hst_registered_plane():
     assert mask.sum() > 2400 and expected <= .01*mask.sum()
     null = result.null_test(.01)
     assert null["null_accepted"] < 3*expected+5
+
+
+def catalogs(rng, *, sky=False):
+    import pandas as pd
+    from catapack import Catalog, SkyColumns
+    xy = rng.uniform(-60, 60, (3000, 2)); has = rng.random(3000) < .7
+    other = np.vstack([xy[has]+rng.normal(0, .05, (has.sum(), 2)), rng.uniform(-60, 60, (3000, 2))])
+    if not sky:
+        return (Catalog.from_dataframe(pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1]})),
+                Catalog.from_dataframe(pd.DataFrame({"x": other[:, 0], "y": other[:, 1]})), has)
+    plane = TangentPlane(10., 20.)
+    make = lambda values: Catalog.from_dataframe(pd.DataFrame(dict(zip(["ra", "dec"], plane.unproject(values).T))),
+                                                 sky=SkyColumns("ra", "dec", "icrs"))
+    return make(xy), make(other), has
+
+
+def test_crossmatch_probabilistic_policy_sky_and_planar(tmp_path):
+    import json
+    import astropy.units as u
+    from catapack import crossmatch, crossmatch_planar, crossmatch_to_disk
+    rng = np.random.default_rng(12)
+    left, right, has = catalogs(rng, sky=True)
+    result = crossmatch(left, right, radius=1*u.arcsec, policy="probabilistic", alpha=.01)
+    c, config = result.candidates, result.config
+    assert {"probability", "probability_reference", "log_lr", "sigma_used", "offset_east_arcsec"} <= set(c)
+    matches = result.matches
+    assert matches.left_index.is_unique and matches.right_index.is_unique
+    assert config["expected_false_matches"] <= .01*len(matches) and config["radius_arcsec"] < 1
+    assert (matches.probability >= config["probability_threshold"]).all() and abs(len(matches)-1960) < 150
+    assert set(result.unmatched_left.reason) <= {"no_candidate", "below_probability"}
+    assert result.model is not None and config["probabilistic"]["sigma"] == pytest.approx(.05, rel=.07)
+    result.write(tmp_path/"out")
+    assert json.loads((tmp_path/"out"/"manifest.json").read_text())["summary"]["config"]["policy"] == "probabilistic"
+    planar_left, planar_right, _ = catalogs(np.random.default_rng(12))
+    planar = crossmatch_planar(planar_left, planar_right, radius=1., unit="arcsec", policy="probabilistic", alpha=.001)
+    assert planar.config["alpha"] == .001 and planar.summary()["accepted_pairs"] < len(matches)
+    assert {"residual_x", "left_x", "probability"} <= set(planar.candidates)
+    with pytest.raises(MatchError, match="in-memory"):
+        crossmatch_to_disk(left, right, tmp_path/"disk", radius=1*u.arcsec, policy="probabilistic")
+
+
+def test_gui_optimal_parameters_then_probabilistic_match(tk_root, tmp_path):
+    import time
+    import tkinter as tk
+    import pandas as pd
+    from catapack import Catalog
+    from catapack.gui import CataPackApp
+    from catapack.gui_roles import ColumnRoles
+    rng = np.random.default_rng(13)
+    xy = rng.uniform(0, 1000, (2500, 2)); mag = rng.uniform(15, 22, 2500); has = rng.random(2500) < .8
+    angle = np.deg2rad(20); rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    moved = np.vstack([(xy[has]-500)@rotation.T*1.2+rng.normal(0, .05, (has.sum(), 2)), rng.uniform(-700, 700, (1500, 2))])
+    mags = np.r_[mag[has], rng.uniform(15, 22, 1500)]
+    make = lambda p, m: ColumnRoles("XY", "x", "y", "pixel", "mag", "", "mag", "", "").apply(
+        Catalog.from_dataframe(pd.DataFrame({"x": p[:, 0], "y": p[:, 1], "mag": m})))
+    app = CataPackApp(tk.Toplevel(tk_root), settings_path=tmp_path/"ui.json"); app.root.withdraw()
+    def wait():
+        until = time.monotonic()+120
+        while app.busy and time.monotonic() < until:
+            app.root.update(); time.sleep(.01)
+        assert not app.busy and app.last_error is None, app.last_error
+    try:
+        app._accept_catalogs([make(xy, mag), make(moved, mags)], names=["ref", "cmp"])
+        app.fields["tolerance"].set("2"); app.align_catalogs(auto=True); wait()
+        app.fields["radius"].set("3")
+        app.optimal_matching(); wait()
+        assert app.fields["policy"].get() == "probabilistic" and float(app.fields["radius"].get()) < 3
+        assert app.match_info.get().startswith("Optimal parameters (Aligned plane)") and "null test" in app.match_info.get()
+        assert app.result is None  # nothing matched yet
+        app.fields["false_rate"].set("0.5"); app.match(); wait()
+        assert app.result.config["policy"] == "probabilistic" and app.result.config["alpha"] == .005
+        assert "probabilistic at 0.5% false matches" in app.match_info.get()
+        assert abs(int(app.result.candidates.accepted.sum())-has.sum()) < .1*has.sum()
+        residuals = app.residuals
+        residuals.plot_kind.set(residuals.PLOTS[6]); residuals.render()
+        assert "accepted at 0.5% false matches" in residuals.info.get()
+        app.fields["false_rate"].set("150"); app.match()
+        assert "between 0 and 100" in app.status.get()
+        app.reset_matching_fields()
+        assert app.fields["policy"].get() == "unique" and app.fields["false_rate"].get() == "1"
+    finally:
+        app._close()

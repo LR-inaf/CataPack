@@ -304,6 +304,7 @@ class CombinationWorkspace:
         self.skipped = skipped
         cats.update(self.extra_catalogs)
         radius, policy = float(self.app.fields["radius"].get()), self.app.fields["policy"].get()
+        extra = {"alpha": self.app._false_rate()} if policy == "probabilistic" else {}
         angular_radius=self.app.angular_match_radius() if self.extra_catalogs and cats["a"].sky is not None else None
         def build():
             if mode == "Explicit IDs":
@@ -314,7 +315,7 @@ class CombinationWorkspace:
                 if cats["a"].sky is None or cat.sky is None:
                     raise CombinationError(f"Additional catalog {alias} needs a common sky frame or explicit positional links through the Python API; pixel coordinates cannot be treated as RA/Dec.")
                 links[alias] = crossmatch(cats["a"], cat, radius=angular_radius*u.arcsec, policy=policy,
-                                         cancel=self.app.cancel_event.is_set)
+                                         cancel=self.app.cancel_event.is_set, **extra)
             return AssociationSet.from_links(cats, links, reference="a", join=join)
         return recipe, build, options
 

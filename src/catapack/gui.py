@@ -397,7 +397,11 @@ class CataPackApp:
         box,_=self._entry(controls,"Radius","radius","0.3");box.pack(side="left",padx=(0,14))
         self.radius_caption=box.winfo_children()[0]
         self.radius_caption.configure(text="Radius [arcsec]")
-        box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all"]);box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all","probabilistic"]);box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"False matches [%]","false_rate","1",width=8);box.pack(side="left",padx=(0,14))
+        optimal = self._button(controls, "Optimal parameters", self.optimal_matching)
+        optimal.pack(side="left", padx=(0, 8), pady=(20, 0))
+        hint(optimal, "Fit a model of true and chance neighbors to these two catalogs in the current frame: the scatter of true pairs (with heavy tails if needed, and by comparison magnitude when a magnitude is assigned), the local density of unrelated sources and the fraction of reference sources with a counterpart. Sets the search radius and the probabilistic policy, and reports how many pairs are accepted at several false-match levels and a null test on a shifted catalog. Nothing is matched until Find matches.", self)
         self._button(controls, "Find matches", self.match, style="Accent.TButton").pack(side="left", pady=(20, 0))
         every = self._button(controls, "Match all", self.match_all)
         every.pack(side="left", padx=(8, 0), pady=(20, 0))
@@ -405,8 +409,8 @@ class CataPackApp:
         self._button(controls, "Export results…", self.export_matches).pack(side="left", padx=10, pady=(20, 0))
         reset = self._button(controls, "Reset fields", self.reset_matching_fields)
         reset.pack(side="left", pady=(20, 0))
-        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel) and policy (unique). Results are kept.", self)
-        ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate", wraplength=1040).pack(anchor="w", pady=(14, 8))
+        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel), policy (unique) and false matches (1%). Results are kept.", self)
+        ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate · probabilistic: pairs accepted at the stated fraction of false matches", wraplength=1040).pack(anchor="w", pady=(14, 8))
         ttk.Label(self.match_tab,textvariable=self.match_context,wraplength=1040).pack(anchor="w",pady=(0,5))
         self.match_info = tk.StringVar(value="Ambiguous candidates remain available. Matching does not impose photometric band constraints.")
         ttk.Label(self.match_tab, textvariable=self.match_info, wraplength=1040).pack(anchor="w")
@@ -902,6 +906,7 @@ class CataPackApp:
         self.match_mode.set("Auto")
         self.match_radii = dict(MATCH_RADII)
         self.fields["policy"].set(self.field_defaults["policy"])
+        self.fields["false_rate"].set(self.field_defaults["false_rate"])
         mode, unit = self.matching_frame()
         default = MATCH_RADII.get(unit)
         if default is None:
@@ -935,6 +940,56 @@ class CataPackApp:
         self.match_context.set(f"Next search: {mode} · distances in {unit}."+
             (" Requires a current alignment." if mode=="Aligned plane" and self.alignment is None else ""))
 
+    def _false_rate(self):
+        """Expected false-match fraction from the False matches [%] field."""
+        alpha = float(self.fields["false_rate"].get())/100
+        if not 0 < alpha < 1:
+            raise ValueError("False matches must be between 0 and 100%.")
+        return alpha
+
+    @staticmethod
+    def _probabilistic_options(comparison, alignment=None):
+        """Model inputs from the comparison's roles: magnitudes and, after alignment, a starting σ."""
+        from .gui_roles import ColumnRoles
+        options = {}
+        roles = ColumnRoles.from_catalog(comparison)
+        if roles.magnitude and roles.magnitude in comparison.table:
+            magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
+            if np.isfinite(magnitude).sum() >= 50:
+                options["comparison_mag"] = magnitude
+        if alignment is not None and len(alignment.pairs) >= 6:
+            residual = alignment.pairs[["residual_x", "residual_y"]].to_numpy(float)
+            sigma = 1.4826*np.median(np.abs(residual-np.median(residual, axis=0)), axis=0)
+            if np.isfinite(sigma).all() and sigma.max() > 0:
+                options["sigma"] = float(sigma.max())
+        return options
+
+    def optimal_matching(self):
+        """Fit the probabilistic model in the current frame; set radius and policy; report."""
+        if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
+        self.fields["policy"].set("probabilistic")
+        self.match(optimal=True)
+
+    def _report_optimal(self, result):
+        model, unit = result.model, result.distance_unit
+        s = model.summary()
+        curve = model.acceptance_curve((.001, .01, .03))
+        null = model.null_test(result.config["alpha"])
+        self.match_radii[unit] = f"{model.radius:.4g}"
+        self.fields["radius"].set(f"{model.radius:.4g}")
+        tails = "Gaussian" if s["tail_nu"] is None else f"heavy tails (Student-t ν = {s['tail_nu']:g})"
+        by_mag = (" · σ by comparison magnitude " + " / ".join(display_number(v, unit) for v in s["tau_by_magnitude"])
+                  if len(s["tau_by_magnitude"]) > 1 else "")
+        levels = " · ".join(f"{row.alpha:.1%}: {row.accepted:,} pairs (≈{row.expected_false:.1f} false)" for row in curve.itertuples())
+        text = (f"Optimal parameters ({self._match_frame_of(result)[0]}): true-pair scatter σ ≈ {display_number(model.sigma, unit)} {unit}, "
+                f"{tails}{by_mag} · {s['prior']:.0%} of reference sources in the comparison footprint have a counterpart · "
+                f"search radius {display_number(model.radius, unit)} {unit} (set above) · accepted at {levels} · "
+                f"null test at {null['alpha']:.1%}: ≈{null['null_accepted']:.1f} chance pairs (model {null['model_expected_false']:.1f})")
+        if s["warnings"]:
+            text += " · Notes: " + " ".join(s["warnings"])
+        self.match_info.set(text+" · Press Find matches to apply.")
+        self.status.set("Optimal matching parameters set: policy probabilistic and the fitted search radius.")
+
     def angular_match_radius(self):
         """Snapshot an angular search radius on the GUI thread, never reinterpret pixels."""
         try:
@@ -944,11 +999,15 @@ class CataPackApp:
             return float((float(self.fields["radius"].get())*unit).to_value(u.arcsec))
         return float(self.match_radii.get("arcsec",".3"))
 
-    def match(self):
+    def match(self, optimal=False):
         if not self._guard(self.left is not None and self.right is not None,"Load both catalogs first."):return
         self.refresh_match_frame();mode,unit=self.matching_frame()
         try:
             radius,policy=float(self.fields["radius"].get()),self.fields["policy"].get()
+            extra={}
+            if policy=="probabilistic":
+                extra=dict(alpha=self._false_rate(),probabilistic=self._probabilistic_options(
+                    self.right,self.alignment if mode=="Aligned plane" else None))
             if mode=="Original sky":
                 if not self._guard(self.left.sky is not None and self.right.sky is not None,
                     "Original sky requires RA/Dec on both inputs. Align first and use Auto / Aligned plane, or explicitly select an already common Native plane."):return
@@ -970,6 +1029,8 @@ class CataPackApp:
                 options=dict(left_columns=(a.x,a.y),right_columns=(b.x,b.y),context={"frame":"native"})
         except (ValueError,KeyError) as exc:self.status.set(str(exc));return
         def accept(result):
+            if optimal:
+                self._report_optimal(result);return
             self.selected_pair=None;self.residuals.draw_selection()
             for table in (self.match_table,self.align_table):
                 if table.selection():table.selection_remove(*table.selection())
@@ -982,10 +1043,12 @@ class CataPackApp:
             self.workspace.render()
             if self.tabs.select()==str(self.residual_tab):self.residuals.render()
         def operation():
-            if options is None:return crossmatch(self.left,self.right,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set)
+            if options is None:
+                return crossmatch(self.left,self.right,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set,
+                                  **(dict(extra,invalid="exclude") if extra else {}))
             return crossmatch_planar(self.left,self.right,radius=radius,unit=unit,policy=policy,
-                                     invalid="exclude",cancel=self.cancel_event.is_set,**options)
-        self._start("Finding matches…",operation,accept)
+                                     invalid="exclude",cancel=self.cancel_event.is_set,**options,**extra)
+        self._start("Fitting the match model…" if optimal else "Finding matches…",operation,accept)
 
     @staticmethod
     def _match_frame_of(result):
@@ -996,6 +1059,11 @@ class CataPackApp:
         mode, unit = self._match_frame_of(result)
         s=result.summary();key="median_distance" if result.distance_column=="distance" else "median_separation_arcsec"
         self.match_info.set(f"{mode}: {s['candidate_pairs']:,} candidates · {s['accepted_pairs']:,} accepted · {s['ambiguous_candidate_pairs']:,} ambiguous · median {display_number(s[key],unit)} {unit}")
+        if result.config.get("policy")=="probabilistic":
+            c=result.config
+            self.match_info.set(self.match_info.get()+f" · probabilistic at {c['alpha']:.1%} false matches: "
+                f"≈{c['expected_false_matches']:.1f} expected false · P ≥ {c['probability_threshold']:.3f} · "
+                f"σ ≈ {display_number(result.model.sigma,unit)} {unit} · search radius {display_number(c.get('radius',c.get('radius_arcsec')),unit)} {unit}")
         items=self._show(self.match_table,result.candidates,unit=unit)
         self.match_rows={item:(int(row.left_index),int(row.right_index),bool(row.accepted),float(result.candidates[result.distance_column].iloc[i]))
                          for i,(item,row) in enumerate(zip(items,result.candidates.head(150).itertuples()))}
@@ -1195,6 +1263,7 @@ class CataPackApp:
             current_unit = self.match_unit.get()
             radii = {**self.match_radii, current_unit: self.fields["radius"].get()}
             requested, policy = self.match_mode.get(), self.fields["policy"].get()
+            alpha = self._false_rate() if policy == "probabilistic" else None
             reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
         except (ValueError, KeyError) as exc:
             self.status.set(str(exc)); return
@@ -1211,11 +1280,13 @@ class CataPackApp:
             mode = requested
             if mode == "Auto":
                 mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
+            extra = {} if alpha is None else dict(alpha=alpha, probabilistic=self._probabilistic_options(
+                moving, entry.alignment if mode == "Aligned plane" else None))
             if mode == "Original sky":
                 if reference.sky is None or moving.sky is None:
                     raise ValueError("needs RA/Dec on both catalogs, or an alignment")
                 return mode, crossmatch(reference, moving, radius=radius_for("arcsec")*u.arcsec, policy=policy,
-                                        cancel=self.cancel_event.is_set)
+                                        cancel=self.cancel_event.is_set, **(dict(extra, invalid="exclude") if extra else {}))
             if mode == "Aligned plane":
                 if entry.alignment is None or entry.transformed is None or entry.alignment_reference_xy is None:
                     raise ValueError("not aligned yet")
@@ -1226,13 +1297,13 @@ class CataPackApp:
                     right_xy=entry.transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan),
                     left_columns=reference_columns, right_columns=columns,
                     context={"frame": "aligned", "model": entry.alignment.model.to_dict(),
-                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")})
+                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")}, **extra)
             a, b = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(moving)
             if not a.x or not a.y or not b.x or not b.y: raise ValueError("native X/Y not assigned")
             if a.unit != b.unit: raise ValueError("native-plane units differ; register first")
             return mode, crossmatch_planar(reference, moving, radius=radius_for(a.unit), unit=a.unit, policy=policy,
                 invalid="exclude", cancel=self.cancel_event.is_set, left_columns=(a.x, a.y), right_columns=(b.x, b.y),
-                context={"frame": "native"})
+                context={"frame": "native"}, **extra)
         def accept_entry(index, entry, value):
             entry.result = value[1]
         def finish(summary):

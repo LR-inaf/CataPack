@@ -27,11 +27,51 @@ separate from alignment tolerance. Changing it does not refit the model.
   reusing either source. Deterministic, but not a global minimum-cost assignment.
 - **all:** retain every candidate within the radius, including many-to-many links.
   Resolve ambiguity before requesting a one-source-per-input Combination object.
+- **probabilistic:** give every candidate the probability of being the same source
+  and accept one-to-one pairs so that the expected fraction of false matches does
+  not exceed **False matches [%]** (default 1%). The radius is then only the
+  initial search radius. See below.
 
 Run **Find matches**, inspect counts and select rows to highlight specific pairs.
 The table preview is bounded; **Export results** includes all candidates and
 accepted/unmatched data. Rejected candidates provide ambiguity diagnostics and
 must not be mistaken for accepted associations.
+
+## Probabilistic matching and Optimal parameters
+
+A fixed radius is a compromise: too small loses true pairs with larger offsets,
+too large accepts chance neighbors, and the right value changes with the density
+of the field and the brightness of the stars. The probabilistic policy replaces it
+with a model fitted to the two catalogs being matched (see
+[Methods](methods.md#probabilistic-counterparts)): the scatter of true pairs, with
+heavy tails when the data need them and as a function of the comparison magnitude
+when a magnitude column is assigned; the local density of unrelated sources; and the
+fraction of reference sources that have a counterpart. It needs only positions, so
+it works for catalogs from any instrument or survey.
+
+**Optimal parameters** fits this model in the current frame (after alignment,
+usually the aligned plane), writes the fitted search radius into **Radius** and
+selects the probabilistic policy. The line below reports the scatter of true pairs,
+the fraction of reference sources with a counterpart, how many pairs are accepted at
+0.1%, 1% and 3% false matches with the expected number of false ones, and a **null
+test**: the comparison catalog is shifted by several search radii and matched again,
+and the pairs accepted there, which can only be chance coincidences, are compared
+with the model's own expectation. Nothing is matched until **Find matches**.
+
+Matching is directional: the reference is the catalog whose sources each get one
+counterpart or none. Results keep every candidate with `probability` (after the
+competition for the same comparison source), `probability_reference`, `log_lr`,
+`sigma_used` and the normalized distance; unmatched rows with candidates are marked
+`below_probability`. Residuals → **Match model** compares the fitted model with the
+candidates' distances. Probabilistic acceptance is not available for disk-based
+matching of very large catalogs.
+
+```python
+result = crossmatch(reference, comparison, radius=1*u.arcsec,
+                    policy="probabilistic", alpha=0.01)
+result.model.summary()          # fitted σ, tails, prior, search radius
+result.model.null_test(0.01)    # chance acceptances on a shifted catalog
+```
 
 ## Python examples
 
@@ -72,5 +112,5 @@ otherwise its original sky positions. A catalog that cannot be matched in the ch
 frame is reported and the others continue. Radii are remembered separately per
 distance unit, so a session mixing pixel and arcsecond frames uses each stored value.
 
-**Reset fields** restores the default frame (Auto), radii (0.3 arcsec and 1 pixel)
-and policy (`unique`); existing matching results are kept.
+**Reset fields** restores the default frame (Auto), radii (0.3 arcsec and 1 pixel),
+policy (`unique`) and false matches (1%); existing matching results are kept.
