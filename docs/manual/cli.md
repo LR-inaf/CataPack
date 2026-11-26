@@ -43,7 +43,8 @@ usage: catapack match [-h] [--left-id LEFT_ID] [--left-ra LEFT_RA]
                       [--right-format {csv,tsv,whitespace,fits,parquet,hdf5}]
                       [--right-hdu RIGHT_HDU] [--right-dataset RIGHT_DATASET]
                       [--frame {icrs}] [--radius-arcsec RADIUS_ARCSEC]
-                      [--policy {unique,greedy,all}]
+                      [--policy {unique,greedy,all,probabilistic}]
+                      [--false-matches FALSE_MATCHES] [--right-mag RIGHT_MAG]
                       [--max-candidates MAX_CANDIDATES] --output OUTPUT
                       [--overwrite] [--disk]
                       [--working-memory-mb WORKING_MEMORY_MB]
@@ -85,7 +86,16 @@ options:
                         HDF5 table/group path
   --frame {icrs}        Explicit interpretation of both coordinate systems
   --radius-arcsec RADIUS_ARCSEC
-  --policy {unique,greedy,all}
+  --policy {unique,greedy,all,probabilistic}
+                        probabilistic: accept one-to-one pairs at --false-
+                        matches percent (left = reference); the radius is then
+                        the initial search radius
+  --false-matches FALSE_MATCHES
+                        Probabilistic policy: largest expected false-match
+                        fraction, in percent (default 1)
+  --right-mag RIGHT_MAG
+                        Probabilistic policy: comparison magnitude column (σ
+                        is fitted per magnitude)
   --max-candidates MAX_CANDIDATES
   --output OUTPUT
   --overwrite
@@ -213,7 +223,8 @@ usage: catapack align [-h] [--moving-id MOVING_ID] [--moving-profile {hugs}]
                       [--overwrite] [--strategy {triangles,local,auto,icp}]
                       [--rejection {clip,ransac}] [--workers WORKERS] [--disk]
                       [--working-memory-mb WORKING_MEMORY_MB]
-                      [--initial-model INITIAL_MODEL]
+                      [--initial-model INITIAL_MODEL] [--auto]
+                      [--max-degree 1-9]
                       moving reference
 
 positional arguments:
@@ -252,6 +263,10 @@ options:
   --working-memory-mb WORKING_MEMORY_MB
   --initial-model INITIAL_MODEL
                         Saved PlateTransform JSON, required by --strategy icp
+  --auto                Two-pass Auto-align: --tolerance is the initial search
+                        radius; degree, tolerance, sample and rejection are
+                        chosen from the data (in memory only)
+  --max-degree 1-9      Highest degree Auto-align considers (default 7)
 ```
 
 ## solve-wcs

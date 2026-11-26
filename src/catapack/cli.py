@@ -12,6 +12,22 @@ from . import (Catalog, CataPackError, SkyColumns, crossmatch, read_catalog, wri
                align, transform, project_sky, combine_photometry)
 
 
+def _probabilistic_arguments(args, comparison):
+    """alpha and model options for --policy probabilistic (nothing otherwise)."""
+    if args.policy != "probabilistic":
+        if args.right_mag:
+            raise CataPackError("--right-mag applies to --policy probabilistic only.")
+        return {}
+    if not 0 < args.false_matches < 100:
+        raise CataPackError("--false-matches must be a percentage between 0 and 100.")
+    options = {}
+    if args.right_mag:
+        if args.right_mag not in comparison.table:
+            raise CataPackError(f"Unknown comparison magnitude column: {args.right_mag}")
+        options["comparison_mag"] = comparison.table[args.right_mag].to_numpy(float, na_value=np.nan)
+    return {"alpha": args.false_matches/100, "probabilistic": options}
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="catapack", description="CataPack: sky or common-plane catalog matching (no epoch propagation)")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -30,7 +46,12 @@ def build_parser():
         match.add_argument(f"--{side}-dataset", help="HDF5 table/group path")
     match.add_argument("--frame", choices=["icrs"], help="Explicit interpretation of both coordinate systems")
     match.add_argument("--radius-arcsec", type=float)
-    match.add_argument("--policy", choices=["unique", "greedy", "all"], default="unique")
+    match.add_argument("--policy", choices=["unique", "greedy", "all", "probabilistic"], default="unique",
+                       help="probabilistic: accept one-to-one pairs at --false-matches percent (left = reference); "
+                            "the radius is then the initial search radius")
+    match.add_argument("--false-matches", type=float, default=1.,
+                       help="Probabilistic policy: largest expected false-match fraction, in percent (default 1)")
+    match.add_argument("--right-mag", help="Probabilistic policy: comparison magnitude column (σ is fitted per magnitude)")
     match.add_argument("--max-candidates", type=int, default=1_000_000)
     match.add_argument("--output", required=True)
     match.add_argument("--overwrite", action="store_true")
@@ -97,6 +118,11 @@ def build_parser():
     alignment.add_argument("--disk", action="store_true", help="Refine source catalogs in a new disk result directory")
     alignment.add_argument("--working-memory-mb", type=float, default=256)
     alignment.add_argument("--initial-model", help="Saved PlateTransform JSON, required by --strategy icp")
+    alignment.add_argument("--auto", action="store_true",
+                           help="Two-pass Auto-align: --tolerance is the initial search radius; degree, tolerance, "
+                                "sample and rejection are chosen from the data (in memory only)")
+    alignment.add_argument("--max-degree", type=int, default=7, choices=range(1, 10), metavar="1-9",
+                           help="Highest degree Auto-align considers (default 7)")
     wcs = commands.add_parser("solve-wcs", help="Calibrate pixel positions against a supplied ICRS catalog")
     wcs.add_argument("moving"); wcs.add_argument("reference"); wcs.add_argument("output")
     wcs.add_argument("--moving-profile", choices=["hugs"])
@@ -209,6 +235,8 @@ def main(argv=None):
             print(json.dumps(catalog.summary(), indent=2))
             return 0
         if args.command == "align":
+            if args.disk and args.auto:
+                raise CataPackError("Auto-align runs in memory; use it on a sample, then --disk with the chosen settings.")
             if args.disk:
                 from . import open_catalog, register_sources, PlateTransform
                 if args.overwrite: raise CataPackError("Disk results require a new directory; --overwrite is unavailable.")
@@ -246,7 +274,8 @@ def main(argv=None):
                 rejection=args.rejection, workers=args.workers,
                 initial_model=PlateTransform.load(args.initial_model) if args.initial_model else None,
                 moving_priority=moving.table[args.moving_priority].to_numpy(float, na_value=np.nan) if args.moving_priority else None,
-                reference_priority=reference.table[args.reference_priority].to_numpy(float, na_value=np.nan) if args.reference_priority else None)
+                reference_priority=reference.table[args.reference_priority].to_numpy(float, na_value=np.nan) if args.reference_priority else None,
+                auto_align=args.auto, max_degree=args.max_degree)
             result, output = registered.alignment, registered.catalog
             write_catalog(output, args.output, overwrite=args.overwrite)
             result.model.save(args.model, overwrite=args.overwrite)
@@ -270,7 +299,8 @@ def main(argv=None):
                 print(json.dumps(result.summary(),indent=2));return 0
             result=crossmatch_planar(*catalogs,radius=args.radius,unit=args.unit,
                 left_columns=(args.left_x,args.left_y),right_columns=(args.right_x,args.right_y),policy=args.policy,
-                max_candidates=args.max_candidates,workers=args.workers,context={"frame":"native"})
+                max_candidates=args.max_candidates,workers=args.workers,context={"frame":"native"},
+                **_probabilistic_arguments(args,catalogs[1]))
             result.write(args.output,overwrite=args.overwrite);print(json.dumps(result.summary(),indent=2));return 0
         if args.frame is None or args.radius_arcsec is None: raise CataPackError("Sky matching requires --frame icrs and --radius-arcsec. For common X/Y use --plane --radius with explicit units.")
         catalogs = []
@@ -295,7 +325,8 @@ def main(argv=None):
                 max_candidates=args.max_candidates,working_memory_mb=args.working_memory_mb,workers=args.workers)
             print(json.dumps(result.summary(),indent=2));return 0
         result = crossmatch(*catalogs, radius=args.radius_arcsec * u.arcsec,
-                            policy=args.policy, max_candidates=args.max_candidates, workers=args.workers)
+                            policy=args.policy, max_candidates=args.max_candidates, workers=args.workers,
+                            **_probabilistic_arguments(args, catalogs[1]))
         result.write(args.output, overwrite=args.overwrite)
         print(json.dumps(result.summary(), indent=2))
         return 0

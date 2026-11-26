@@ -256,3 +256,17 @@ def test_auto_align_writes_and_restores_per_catalog_settings(session):
     app.fields["tolerance"].set("9"); app.select_comparison(1)
     assert float(app.fields["tolerance"].get()) == pytest.approx(app.comparisons[1].alignment.diagnostics["auto_align"]["settings"]["tolerance"], rel=1e-3)
     assert "Auto-align settings" in app.align_info.get()
+
+
+def test_role_suggestions_are_generic():
+    from catapack.gui_roles import suggest_roles
+    cases = {("RAJ2000", "DEJ2000", "Vmag", "e_Vmag", "Bmag"): ("", "", "RAJ2000", "DEJ2000", "Vmag", "e_Vmag"),
+             ("X_IMAGE", "Y_IMAGE", "MAG_AUTO", "MAGERR_AUTO", "FLAGS"): ("X_IMAGE", "Y_IMAGE", "", "", "MAG_AUTO", "MAGERR_AUTO"),
+             ("ra(1)", "dec(2)", "x(3)", "y(4)", "m6061c(6)"): ("x(3)", "y(4)", "ra(1)", "dec(2)", "", ""),
+             ("ID", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"): ("", "", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"),
+             ("source_id", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"): ("", "", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"),
+             ("xcentroid", "ycentroid", "mag_flag", "magnitude", "sigma_mag"): ("xcentroid", "ycentroid", "", "", "magnitude", "sigma_mag"),
+             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", "")}
+    for columns, expected in cases.items():
+        guess = suggest_roles(columns)
+        assert tuple(guess[k] for k in ("x", "y", "ra", "dec", "magnitude", "error")) == expected, columns

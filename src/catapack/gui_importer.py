@@ -76,15 +76,13 @@ def with_sentinels(catalog):
 
 def detect_roles(columns):
     """Form values guessed from column names (no data needed)."""
-    names = set(columns or ())
-    x, y = ("x", "y") if {"x", "y"} <= names else ("", "")
-    ra = next((c for c in ("ra", "RA", "ra_deg", "RAJ2000") if c in names), "")
-    dec = next((c for c in ("dec", "DEC", "Dec", "dec_deg", "DEJ2000") if c in names), "")
-    mag = next((c for c in ("phot_g_mean_mag", "F606W_mag", "mag", "magnitude", "gmag") if c in names), "")
+    from .gui_roles import suggest_roles
+    guess = suggest_roles(columns)
+    x, y, ra, dec, mag = guess["x"], guess["y"], guess["ra"], guess["dec"], guess["magnitude"]
     sky = bool(ra and dec)
     return {"id_column": "", "spatial": "Sky" if sky else "XY" if x else "None",
             "ra": ra if sky else "", "dec": dec if sky else "", "ra_unit": "deg", "dec_unit": "deg", "epoch": "",
-            "x": x, "y": y, "unit": "pixel", "magnitude": mag, "error": "", "priority": "",
+            "x": x, "y": y, "unit": "pixel", "magnitude": mag, "error": guess["error"] if mag else "", "priority": "",
             "priority_exclude": "", "band": ""}
 
 

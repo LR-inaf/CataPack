@@ -20,6 +20,12 @@ scientific operations and exports are not restricted to the preview.
 | Start from | Copy roles from another file of the import or a loaded catalog | Detected, or a similar catalog |
 | Copy from previous file / Apply to all files | Reuse roles across files of the same format | Same-format batches |
 
+Detected roles are proposals made from column names only, with generic rules rather
+than names of particular surveys or instruments: an x/y pair with the same qualifier
+(`x`, `xpix`, `X_IMAGE`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
+a magnitude word (`mag`, `Vmag`, `MAG_AUTO`, `F606W_mag`) and its error (`e_Vmag`,
+`MAGERR_AUTO`, `F606W_err`). Always review them.
+
 Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
