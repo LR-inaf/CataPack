@@ -396,6 +396,10 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 <td><p>Combine all by band</p></td>
 <td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span> <span class="pre">(Vega)</span></code>; equal labels declare comparable magnitudes</p></td>
 </tr>
+<tr class="row-even"><td><p>Positional uncertainty</p></td>
+<td><p>Optional, probabilistic matching only</p></td>
+<td><p>Form, 1–3 columns, unit; see below</p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -411,6 +415,49 @@ roles</strong>, exact values such as <code class="docutils literal notranslate">
 are pre-filled in <em>Ignore priority values</em> and reported; edit them, or type <code class="docutils literal notranslate"><span class="pre">none</span></code> when
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.</p>
+<p><strong>Positional uncertainty</strong> declares position errors in whatever convention the
+catalog uses, distinct from the magnitude uncertainty:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Form</p></th>
+<th class="head"><p>Columns</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>axis</p></td>
+<td><p>σx, σy[, ρ]</p></td>
+<td><p>Per-axis standard deviations and optional correlation</p></td>
+</tr>
+<tr class="row-odd"><td><p>circular</p></td>
+<td><p>σ</p></td>
+<td><p>The same σ on both axes</p></td>
+</tr>
+<tr class="row-even"><td><p>radial_rms</p></td>
+<td><p>σ_r</p></td>
+<td><p>Radial RMS (σ = σ_r/√2)</p></td>
+</tr>
+<tr class="row-odd"><td><p>confidence</p></td>
+<td><p>r</p></td>
+<td><p>Radius containing <em>Confidence %</em> of the positions</p></td>
+</tr>
+<tr class="row-even"><td><p>ellipse</p></td>
+<td><p>a, b, PA</p></td>
+<td><p>1σ semi-axes; position angle in degrees from north through east</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declare the <strong>Unit</strong> (<code class="docutils literal notranslate"><span class="pre">mas</span></code>, <code class="docutils literal notranslate"><span class="pre">arcsec</span></code>, <code class="docutils literal notranslate"><span class="pre">deg</span></code>, <code class="docutils literal notranslate"><span class="pre">pixel</span></code>, ...). Angular errors are
+east/north on the sky; for the axis form, <strong>RA convention</strong> says whether the first
+column is σ(α cos δ) (<code class="docutils literal notranslate"><span class="pre">cos_dec</span></code>), σ(α) as an angle (<code class="docutils literal notranslate"><span class="pre">angle</span></code>) or in seconds of time
+(<code class="docutils literal notranslate"><span class="pre">time_seconds</span></code>). Errors of a pixel comparison are propagated through the alignment
+into the reference plane. Rows with missing or non-positive values use the scatter
+fitted from the data. Only the probabilistic matching policy uses these roles, and it
+recalibrates them (a common scale and a systematic term), so errors that are too
+small or too large are corrected rather than trusted. Leave Form blank when a
+catalog has no position errors: they are not needed.</p>
 <p>The display plane in Fields &amp; pairs changes the visualization, <strong>not these roles</strong>.
 Additional Combination catalogs can also receive roles here after loading.</p>
 </section>

@@ -47,7 +47,8 @@ with a model fitted to the two catalogs being matched (see
 heavy tails when the data need them and as a function of the comparison magnitude
 when a magnitude column is assigned; the local density of unrelated sources; and the
 fraction of reference sources that have a counterpart. It needs only positions, so
-it works for catalogs from any instrument or survey.
+it works for catalogs from any instrument or survey; positional uncertainties
+declared in Column roles, in any convention, are used and recalibrated when present.
 
 **Optimal parameters** fits this model in the current frame (after alignment,
 usually the aligned plane), writes the fitted search radius into **Radius** and

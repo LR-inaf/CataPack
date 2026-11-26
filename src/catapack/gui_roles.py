@@ -2,7 +2,11 @@
 from dataclasses import dataclass, asdict
 import re
 import numpy as np
+import pandas as pd
 from .errors import CatalogError
+
+# Positional-uncertainty forms and how many columns each takes (see probabilistic.position_covariance).
+POSITION_FORMS = {"": (0,), "axis": (2, 3), "circular": (1,), "radial_rms": (1,), "confidence": (1,), "ellipse": (3,)}
 
 _X = re.compile(r"^x(pix|pixel|image|img|centroid|cen|c|pos|det)?(\d+)?$")
 _RA = {"ra", "radeg", "raj2000", "raicrs", "alpha", "alphaj2000", "rightascension"}
@@ -101,6 +105,14 @@ class ColumnRoles:
     priority: str = ""
     priority_exclude: str = ""
     band: str = ""
+    # Optional positional uncertainties (any provider): form, up to three columns, unit.
+    pos_err_form: str = ""
+    pos_err_a: str = ""
+    pos_err_b: str = ""
+    pos_err_c: str = ""
+    pos_err_unit: str = ""
+    pos_err_percent: str = ""
+    pos_err_ra: str = "cos_dec"
 
     @property
     def sampling(self):
@@ -128,6 +140,7 @@ class ColumnRoles:
         self.excluded_priorities()
         if self.priority_exclude.strip() and self.priority_exclude.strip().lower()!="none" and not self.sampling:
             raise CatalogError("Select a magnitude or sampling priority column before excluding priority values.")
+        self._validate_position_errors(catalog)
         return self
 
     def excluded_priorities(self):
@@ -146,6 +159,55 @@ class ColumnRoles:
         excluded=self.excluded_priorities() if column==self.sampling else []
         if excluded:values[np.isin(values,excluded)]=np.nan
         return values
+
+    def _position_columns(self):
+        return [c for c in (self.pos_err_a, self.pos_err_b, self.pos_err_c) if c]
+
+    def _validate_position_errors(self, catalog):
+        form = self.pos_err_form
+        if form not in POSITION_FORMS:
+            raise CatalogError("Unknown positional-uncertainty form.")
+        if not form:
+            return
+        columns = self._position_columns()
+        if len(columns) not in POSITION_FORMS[form] or [self.pos_err_a, self.pos_err_b, self.pos_err_c][:len(columns)] != columns:
+            raise CatalogError(f"The {form} positional uncertainty needs {' or '.join(map(str, POSITION_FORMS[form]))} "
+                               "columns, filled from the first.")
+        for name in columns:
+            if name not in catalog.table:raise CatalogError(f"Column does not exist: {name}")
+        if not self.pos_err_unit.strip():
+            raise CatalogError("Declare the unit of the positional uncertainties (e.g. mas, arcsec or pixel).")
+        if form == "confidence":
+            try:percent = float(self.pos_err_percent)
+            except ValueError:percent = float("nan")
+            if not 0 < percent < 100:raise CatalogError("A confidence radius needs its percentage, between 0 and 100.")
+        if self.pos_err_ra not in ("cos_dec", "angle", "time_seconds"):
+            raise CatalogError("RA uncertainty convention must be cos_dec, angle or time_seconds.")
+
+    def position_errors(self, catalog, unit, *, dec_deg=None):
+        """Declared positional covariances (xx, yy, xy) in ``unit``, or None without a declaration.
+
+        Angular uncertainties convert to any angular unit (x = east, y = north);
+        others must be declared in ``unit`` itself (e.g. pixel)."""
+        if not self.pos_err_form:
+            return None
+        from astropy import units as u
+        from .probabilistic import position_covariance
+        declared = self.pos_err_unit.strip()
+        if declared == unit:
+            factor, angular = 1., False
+        else:
+            try:
+                factor = float((1*u.Unit(declared)).to_value(u.Unit(unit)))
+            except (ValueError, u.UnitConversionError) as exc:
+                raise CatalogError(f"Positional uncertainties in {declared} cannot be used in a {unit} plane.") from exc
+            angular = True
+        values = [np.array(pd.to_numeric(catalog.table[c], errors="coerce"), dtype=float) for c in self._position_columns()]
+        convention = self.pos_err_ra if angular and self.pos_err_form == "axis" else "cos_dec"
+        if convention != "cos_dec" and dec_deg is None:
+            raise CatalogError("RA uncertainties in angle or time need the declination.")
+        return position_covariance(self.pos_err_form, *values, unit_factor=factor, ra=convention, dec_deg=dec_deg,
+                                   percent=float(self.pos_err_percent) if self.pos_err_form == "confidence" else None)
 
     def apply(self,catalog):
         self.validate(catalog)

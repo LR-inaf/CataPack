@@ -55,7 +55,7 @@ def apply_role_values(catalog, values):
     sky = (SkyColumns(values["ra"], values["dec"], "icrs", ra_unit=values["ra_unit"] or "deg",
                       dec_unit=values["dec_unit"] or "deg", epoch=values["epoch"] or None) if values["ra"] else None)
     updated = catalog.with_columns(id_column=values["id_column"] or None, sky=sky)
-    roles = ColumnRoles(**{k: values[k] for k in ColumnRoles.__dataclass_fields__})
+    roles = ColumnRoles(**{k: values[k] for k in ColumnRoles.__dataclass_fields__ if k in values})
     if roles.spatial == "Sky" and sky is None:
         roles = ColumnRoles(**{**asdict(roles), "spatial": "XY" if roles.x and roles.y else "None"})
     return roles.apply(updated)

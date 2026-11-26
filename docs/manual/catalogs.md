@@ -81,6 +81,7 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | Sampling priority | Geometric initialization | Smaller values rank first; blank uses the magnitude; not a full-data filtering rule |
 | Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as `0`; `none` keeps every value |
 | Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
+| Positional uncertainty | Optional, probabilistic matching only | Form, 1–3 columns, unit; see below |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
 remain separate rows; source-row identity distinguishes them. Generated row indices
@@ -94,6 +95,27 @@ roles**, exact values such as `0` or `99.999` repeated in many rows of the ranki
 are pre-filled in *Ignore priority values* and reported; edit them, or type `none` when
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.
+
+**Positional uncertainty** declares position errors in whatever convention the
+catalog uses, distinct from the magnitude uncertainty:
+
+| Form | Columns | Meaning |
+|---|---|---|
+| axis | σx, σy[, ρ] | Per-axis standard deviations and optional correlation |
+| circular | σ | The same σ on both axes |
+| radial_rms | σ_r | Radial RMS (σ = σ_r/√2) |
+| confidence | r | Radius containing *Confidence %* of the positions |
+| ellipse | a, b, PA | 1σ semi-axes; position angle in degrees from north through east |
+
+Declare the **Unit** (`mas`, `arcsec`, `deg`, `pixel`, ...). Angular errors are
+east/north on the sky; for the axis form, **RA convention** says whether the first
+column is σ(α cos δ) (`cos_dec`), σ(α) as an angle (`angle`) or in seconds of time
+(`time_seconds`). Errors of a pixel comparison are propagated through the alignment
+into the reference plane. Rows with missing or non-positive values use the scatter
+fitted from the data. Only the probabilistic matching policy uses these roles, and it
+recalibrates them (a common scale and a systematic term), so errors that are too
+small or too large are corrected rather than trusted. Leave Form blank when a
+catalog has no position errors: they are not needed.
 
 The display plane in Fields & pairs changes the visualization, **not these roles**.
 Additional Combination catalogs can also receive roles here after loading.

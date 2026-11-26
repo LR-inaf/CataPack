@@ -95,6 +95,27 @@ def position_covariance(form, *values, unit_factor=1., ra="cos_dec", dec_deg=Non
     return cov
 
 
+def propagate_covariance(cov, mapping, xy, *, step=None):
+    """Covariances through a smooth plane mapping: J Σ Jᵀ with a numerical Jacobian at xy.
+
+    cov: N×3 (xx, yy, xy) in the input plane; mapping: callable N×2 → N×2.
+    Rows with NaN stay NaN.
+    """
+    cov, xy = np.asarray(cov, float), np.asarray(xy, float)
+    if step is None:
+        finite = xy[np.isfinite(xy).all(axis=1)]
+        extent = float(np.max(np.ptp(finite, axis=0))) if len(finite) else 0.
+        size = float(np.max(np.abs(finite))) if len(finite) else 1.
+        step = 1e-4*extent if extent > 0 else 1e-6*max(size, 1.)
+    jac = np.empty((len(xy), 2, 2))
+    for k in range(2):
+        offset = np.zeros(2); offset[k] = step
+        jac[:, :, k] = (mapping(xy+offset)-mapping(xy-offset))/(2*step)
+    sigma = np.stack([np.column_stack([cov[:, 0], cov[:, 2]]), np.column_stack([cov[:, 2], cov[:, 1]])], axis=1)
+    out = jac@sigma@np.transpose(jac, (0, 2, 1))
+    return np.column_stack([out[:, 0, 0], out[:, 1, 1], out[:, 0, 1]])
+
+
 # ---------------------------------------------------------------- geometry
 
 class Footprint:

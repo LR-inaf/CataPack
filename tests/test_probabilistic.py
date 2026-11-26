@@ -261,3 +261,68 @@ def test_gui_optimal_parameters_then_probabilistic_match(tk_root, tmp_path):
         assert app.fields["policy"].get() == "unique" and app.fields["false_rate"].get() == "1"
     finally:
         app._close()
+
+
+def test_position_error_roles_validate_and_convert():
+    import pandas as pd
+    from dataclasses import replace
+    from catapack import Catalog, CatalogError
+    from catapack.gui_roles import ColumnRoles
+    catalog = Catalog.from_dataframe(pd.DataFrame({"x": [1., 2.], "y": [3., 4.], "e": [10., 20.], "f": [5., 5.],
+                                                   "pa": [0., 90.]}))
+    roles = ColumnRoles("XY", "x", "y", "pixel", pos_err_form="circular", pos_err_a="e", pos_err_unit="mas")
+    roles.apply(catalog)
+    np.testing.assert_allclose(roles.position_errors(catalog, "arcsec"), [[1e-4, 1e-4, 0], [4e-4, 4e-4, 0]])
+    with pytest.raises(CatalogError, match="cannot be used in a pixel plane"):
+        roles.position_errors(catalog, "pixel")
+    pixel = replace(roles, pos_err_unit="pixel")
+    np.testing.assert_allclose(pixel.position_errors(catalog, "pixel")[0], [100, 100, 0])
+    ellipse = replace(roles, pos_err_form="ellipse", pos_err_b="f", pos_err_c="pa")
+    np.testing.assert_allclose(ellipse.position_errors(catalog, "mas"), [[25, 100, 0], [400, 25, 0]], atol=1e-9)
+    for bad, message in ((replace(roles, pos_err_form="axis"), "needs 2 or 3"),
+                         (replace(roles, pos_err_unit=""), "Declare the unit"),
+                         (replace(roles, pos_err_form="confidence"), "percentage"),
+                         (replace(roles, pos_err_a="missing"), "does not exist"),
+                         (replace(roles, pos_err_form="axis", pos_err_a="", pos_err_b="e", pos_err_c="f"), "filled from the first")):
+        with pytest.raises(CatalogError, match=message):
+            bad.apply(catalog)
+    assert ColumnRoles("XY", "x", "y").position_errors(catalog, "pixel") is None
+
+
+def test_gui_declared_comparison_errors_are_propagated_and_recalibrated(tk_root, tmp_path):
+    import time
+    import tkinter as tk
+    import pandas as pd
+    from catapack import Catalog
+    from catapack.gui import CataPackApp
+    from catapack.gui_roles import ColumnRoles
+    rng = np.random.default_rng(14)
+    xy = rng.uniform(0, 1000, (2500, 2)); mag = rng.uniform(15, 22, 2500); has = rng.random(2500) < .8
+    angle = np.deg2rad(20); rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    sigma = rng.uniform(.03, .12, has.sum())  # comparison pixels; reference plane σ = sigma/2
+    moved = np.vstack([(xy[has]-500)@rotation.T*2.+rng.normal(0, 1, (has.sum(), 2))*sigma[:, None],
+                       rng.uniform(-1000, 1000, (1500, 2))])
+    declared = np.r_[sigma, np.full(1500, .06)]/2  # declared too small by ×2
+    reference = ColumnRoles("XY", "x", "y", "pixel", "mag", "", "mag", "", "").apply(
+        Catalog.from_dataframe(pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "mag": mag})))
+    comparison = ColumnRoles("XY", "x", "y", "pixel", "mag", "", "mag", "", "", pos_err_form="circular", pos_err_a="err",
+                             pos_err_unit="pixel").apply(Catalog.from_dataframe(pd.DataFrame(
+                                 {"x": moved[:, 0], "y": moved[:, 1], "mag": np.r_[mag[has], rng.uniform(15, 22, 1500)],
+                                  "err": declared})))
+    app = CataPackApp(tk.Toplevel(tk_root), settings_path=tmp_path/"ui.json"); app.root.withdraw()
+    def wait():
+        until = time.monotonic()+120
+        while app.busy and time.monotonic() < until:
+            app.root.update(); time.sleep(.01)
+        assert not app.busy and app.last_error is None, app.last_error
+    try:
+        app._accept_catalogs([reference, comparison], names=["ref", "cmp"])
+        app.fields["tolerance"].set("2"); app.align_catalogs(auto=True); wait()
+        options = app._probabilistic_options(app.right, app.alignment, reference=app.left, mode="Aligned plane")
+        assert options["reference_cov"] is None
+        np.testing.assert_allclose(options["comparison_cov"][:has.sum(), 0], (sigma/2/2)**2, rtol=.02)  # ×½ scale
+        app.fields["policy"].set("probabilistic"); app.fields["radius"].set("1"); app.match(); wait()
+        assert app.result.model.model.scale == pytest.approx(2, rel=.15)
+        assert abs(int(app.result.candidates.accepted.sum())-has.sum()) < .05*has.sum()
+    finally:
+        app._close()

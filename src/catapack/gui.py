@@ -1021,10 +1021,12 @@ class CataPackApp:
         return alpha
 
     @staticmethod
-    def _probabilistic_options(comparison, alignment=None):
-        """Model inputs from the comparison's roles: magnitudes and, after alignment, a starting σ."""
+    def _probabilistic_options(comparison, alignment=None, *, reference=None, mode="Original sky"):
+        """Model inputs from the roles: magnitudes, declared positional errors and, after alignment, a starting σ."""
         from .gui_roles import ColumnRoles
         options = {}
+        if reference is not None:
+            options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode))
         roles = ColumnRoles.from_catalog(comparison)
         if roles.magnitude and roles.magnitude in comparison.table:
             magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
@@ -1036,6 +1038,38 @@ class CataPackApp:
             if np.isfinite(sigma).all() and sigma.max() > 0:
                 options["sigma"] = float(sigma.max())
         return options
+
+    @staticmethod
+    def _declared_position_errors(reference, comparison, alignment, mode):
+        """reference_cov / comparison_cov in the matching plane from the positional-uncertainty roles."""
+        from .gui_roles import ColumnRoles
+        from .probabilistic import propagate_covariance
+        ref_roles, cmp_roles = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(comparison)
+        if not ref_roles.pos_err_form and not cmp_roles.pos_err_form:
+            return {}
+        dec = lambda cat: cat.coordinates_deg()[1] if cat.sky is not None else None
+        if mode == "Original sky":
+            return {"reference_cov": ref_roles.position_errors(reference, "arcsec", dec_deg=dec(reference)),
+                    "comparison_cov": cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec(comparison))}
+        if mode == "Native plane":
+            return {"reference_cov": ref_roles.position_errors(reference, ref_roles.unit),
+                    "comparison_cov": cmp_roles.position_errors(comparison, ref_roles.unit)}
+        model = alignment.model
+        if model.reference_plane is None and model.unit != ref_roles.unit:
+            raise ValueError("Positional uncertainties need a TAN or native X/Y reference plane, not raw RA/Dec degrees.")
+        result = {"reference_cov": ref_roles.position_errors(reference, model.unit, dec_deg=dec(reference))}
+        if cmp_roles.pos_err_form:
+            columns, _, _ = spatial_columns(comparison)
+            xy = comparison.table[list(columns)].to_numpy(float, na_value=np.nan)
+            if cmp_roles.spatial == "Sky" and comparison.sky is not None:
+                # Model input is RA/Dec in degrees: east/north arcsec → (Δα, Δδ) degrees.
+                cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=xy[:, 1])
+                scale = np.column_stack([1/(3600*np.cos(np.deg2rad(xy[:, 1]))), np.full(len(xy), 1/3600)])
+                cov = np.column_stack([cov[:, 0]*scale[:, 0]**2, cov[:, 1]*scale[:, 1]**2, cov[:, 2]*scale[:, 0]*scale[:, 1]])
+            else:
+                cov = cmp_roles.position_errors(comparison, cmp_roles.unit)
+            result["comparison_cov"] = propagate_covariance(cov, model.apply, xy)
+        return result
 
     def optimal_matching(self):
         """Fit the probabilistic model in the current frame; set radius and policy; report."""
@@ -1082,7 +1116,7 @@ class CataPackApp:
             extra={}
             if policy=="probabilistic":
                 extra=dict(alpha=self._false_rate(),probabilistic=self._probabilistic_options(
-                    self.right,self.alignment if mode=="Aligned plane" else None))
+                    self.right,self.alignment if mode=="Aligned plane" else None,reference=self.left,mode=mode))
             if mode=="Original sky":
                 if not self._guard(self.left.sky is not None and self.right.sky is not None,
                     "Original sky requires RA/Dec on both inputs. Align first and use Auto / Aligned plane, or explicitly select an already common Native plane."):return
@@ -1102,7 +1136,7 @@ class CataPackApp:
                 if not a.x or not a.y or not b.x or not b.y:raise ValueError("Assign native X/Y in Catalogs → Column roles.")
                 if a.unit!=b.unit:raise ValueError("Native-plane inputs must have the same declared unit. Register them first if their coordinate systems differ.")
                 options=dict(left_columns=(a.x,a.y),right_columns=(b.x,b.y),context={"frame":"native"})
-        except (ValueError,KeyError) as exc:self.status.set(str(exc));return
+        except (ValueError,KeyError) as exc:self.status.set(str(exc));return  # CatalogError is a ValueError
         def accept(result):
             if optimal:
                 self._report_optimal(*result);return
@@ -1363,7 +1397,7 @@ class CataPackApp:
             if mode == "Auto":
                 mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
             extra = {} if alpha is None else dict(alpha=alpha, probabilistic=self._probabilistic_options(
-                moving, entry.alignment if mode == "Aligned plane" else None))
+                moving, entry.alignment if mode == "Aligned plane" else None, reference=reference, mode=mode))
             if mode == "Original sky":
                 if reference.sky is None or moving.sky is None:
                     raise ValueError("needs RA/Dec on both catalogs, or an alignment")

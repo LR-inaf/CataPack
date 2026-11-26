@@ -11,9 +11,12 @@ the global value, not at the global value (a full floor would inflate the chance
 in the sparse outskirts of a cluster field); ν is chosen from a grid (30 … 1.5) by
 likelihood, only with ≥ 300 likely counterparts and a gain Δ log L > 2; the search
 radius is 6 core scales, extended to the 99% radius of a fitted heavy tail (≤ 15 core
-scales); `sigma_used` is the core scale (σ for a Gaussian). Not yet implemented:
-the magnitude-dependent chance term q(m)/n(m), the companion excess, the global
-assignment option, Jacobian propagation of native comparison errors and the disk path.
+scales); `sigma_used` is the core scale (σ for a Gaussian). Positional-uncertainty
+roles (all forms above) are available in Column roles; native comparison errors are
+propagated through the alignment's Jacobian. Not yet implemented: the transform's own
+prediction variance and the inflation outside its valid domain, the
+magnitude-dependent chance term q(m)/n(m), the companion excess, the global
+assignment option and the disk path.
 
 ## Requirement: no dependence on a data provider
 
