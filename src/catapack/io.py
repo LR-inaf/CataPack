@@ -115,7 +115,7 @@ class CatalogSource:
                 "skiprows": self.layout["skiprows"],
                 "dtype": "string" if self.preserve_text else {self.id_column: "string"}, "usecols": selected,
                 "keep_default_na": False,
-                "na_values": {name: ["", *self.null_values.get(name, [])] for name in self._column_names},
+                "na_values": {name: ["", *_spellings(self.null_values.get(name, []))] for name in self._column_names},
                 "index_col": False, "on_bad_lines": "error", "encoding": "utf-8-sig"}
 
     def inspect(self, *, scan=False):
@@ -148,6 +148,7 @@ class CatalogSource:
                     for table in reader:
                         if columns is not None:
                             table = table[[c for c in columns if c in self._column_names]]
+                        table = _mask_numeric_nulls(table, self.null_values)
                         yield Catalog(table, None if self.generated_id else self.id_column, self.sky, self.source_id,
                                       np.arange(offset, offset + len(table)), self.metadata)
                         offset += len(table)
@@ -205,6 +206,27 @@ def read_catalog(path, *, columns=None, **kwargs) -> Catalog:
     No coordinate role or photometric calibration is inferred from column names.
     """
     return open_catalog(path, **kwargs).read(columns=columns)
+
+
+def _spellings(values):
+    """Text forms of missing-value markers: pandas matches na_values as text, and -1.0 must also catch "-1"."""
+    out = []
+    for value in values:
+        out.append(str(value))
+        if isinstance(value, (int, float, np.integer, np.floating)) and np.isfinite(value):
+            out += [f"{value:g}", repr(float(value))] + ([str(int(value))] if float(value).is_integer() else [])
+    return list(dict.fromkeys(out))
+
+
+def _mask_numeric_nulls(table, rules):
+    """Mask numeric markers by value, whatever their spelling in the file or the pandas version."""
+    for column, values in (rules or {}).items():
+        numbers = [float(v) for v in values if isinstance(v, (int, float, np.integer, np.floating))]
+        if column in table and numbers and pd.api.types.is_numeric_dtype(table[column].dtype):
+            hit = table[column].isin(numbers).to_numpy(dtype=bool, na_value=False)
+            if hit.any():
+                table[column] = table[column].astype(float).mask(hit)
+    return table
 
 
 def inspect_catalog(path, *, scan=False, **kwargs):
