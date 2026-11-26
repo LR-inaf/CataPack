@@ -28,6 +28,7 @@ outputs/
 /hugs_cat.txt
 /NGC6749.CAT.v1
 /data/
+/test_catalogs/
 
 # Retain human-readable validation reports, not raw analysis products.
 /analysis/*

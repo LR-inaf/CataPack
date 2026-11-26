@@ -22,7 +22,8 @@ def test_monitor_dpi_change_rescales_the_whole_interface(app):
     row = int(ttk.Style(app.root).lookup("Treeview", "rowheight"))
     label = next(w for w in _walk(app.root) if ui._base.get(str(w)) == 350)  # fixed-width label (wide ones follow their page)
     ui.refresh(144); app.root.update_idletasks()
-    assert float(app.root.tk.call("tk", "scaling")) == pytest.approx(2.0, rel=1e-3)
+    # Tk derives its scaling from whole screen millimetres: within 1% of 144/72 on every platform.
+    assert float(app.root.tk.call("tk", "scaling")) == pytest.approx(2.0, rel=1e-2)
     assert ui.fonts["CataPackBody"].metrics("linespace") > body*1.3
     assert int(ttk.Style(app.root).lookup("Treeview", "rowheight")) > row*1.3
     assert int(float(str(label.cget("wraplength")))) == round(350*1.5*ui.text_factor)
@@ -46,10 +47,15 @@ def test_new_dialog_labels_are_scaled_when_shown(app):
 
 def test_monitor_change_keeps_apparent_window_size_within_work_area(app, monkeypatch):
     from catapack import gui_scaling
-    monkeypatch.setattr(gui_scaling, "monitor_work_area", lambda widget: (0, 0, 1200, 1900))
-    app.root.deiconify(); app.root.geometry("1600x900+10+10"); app.root.update()
-    app.ui._resize_for_monitor(int(1600*.8), int(900*.8)); app.root.update()
-    assert app.root.winfo_width() <= 1200-16 and app.root.winfo_height() == 720
+    # Sizes fit the real screen (CI runners can be 1024x768); the patched work area is narrower
+    # than the rescaled width, so the width must be clamped while the height is kept.
+    width = min(1600, app.root.winfo_screenwidth()-40)
+    height = min(900, app.root.winfo_screenheight()-120)
+    work = int(width*.8)-80
+    monkeypatch.setattr(gui_scaling, "monitor_work_area", lambda widget: (0, 0, work, 1900))
+    app.root.deiconify(); app.root.geometry(f"{width}x{height}+10+10"); app.root.update()
+    app.ui._resize_for_monitor(int(width*.8), int(height*.8)); app.root.update()
+    assert app.root.winfo_width() <= work-16 and app.root.winfo_height() == int(height*.8)
     app.root.withdraw()
 
 

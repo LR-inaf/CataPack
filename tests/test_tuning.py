@@ -8,6 +8,8 @@ from catapack import AlignmentError
 from catapack.tuning import auto_align, chance_pairs, select_degree, spatial_folds
 
 ROOT = Path(__file__).resolve().parents[1]
+# Optional private catalogs: the repository root or test_catalogs/ (both git-ignored).
+DATA = next((p for p in (ROOT/"test_catalogs", ROOT) if (p/"NGC6749.CAT.v1").exists()), ROOT)
 
 
 def field(rng, *, cubic=0., n=1500, overlap=.25, spurious=300, noise=.03):
@@ -64,11 +66,11 @@ def test_folds_span_the_field_and_degree_needs_pairs_per_term():
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not (ROOT/"NGC6749.CAT.v1").exists(), reason="User catalogs not bundled in the package")
+@pytest.mark.skipif(not (DATA/"NGC6749.CAT.v1").exists(), reason="User catalogs not bundled in the package")
 def test_auto_align_ngc6749_gaia_hst():
     from catapack import read_catalog, SkyColumns, project_sky
-    ref = read_catalog(ROOT/"NGC6749_GAIAHUB_REWIND_CORR.csv").with_columns(sky=SkyColumns("ra", "dec", "icrs"))
-    hst = read_catalog(ROOT/"NGC6749.CAT.v1")
+    ref = read_catalog(DATA/"NGC6749_GAIAHUB_REWIND_CORR.csv").with_columns(sky=SkyColumns("ra", "dec", "icrs"))
+    hst = read_catalog(DATA/"NGC6749.CAT.v1")
     g = ref.table["gmag"].to_numpy(float, na_value=np.nan)
     m = hst.table["m6061c(6)"].to_numpy(float, na_value=np.nan); m[m == 0] = np.nan
     result, advice = auto_align(hst.table[["x(3)", "y(4)"]].to_numpy(float), project_sky(ref)[0], tolerance=.2,

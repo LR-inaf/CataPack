@@ -161,6 +161,7 @@ def test_heavy_tails_are_fitted_and_extend_the_search():
 def test_ngc6749_gaia_hst_registered_plane():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
+    root = next((p for p in (root/"test_catalogs", root) if (p/"NGC6749.CAT.v1").exists()), root)  # git-ignored
     gaia, hst = root/"NGC6749_GAIAHUB_REWIND_CORR.csv", root/"NGC6749.CAT.v1"
     if not gaia.exists() or not hst.exists():
         pytest.skip("NGC 6749 catalogs are not distributed with CataPack.")
