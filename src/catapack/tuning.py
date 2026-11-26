@@ -253,10 +253,16 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
                                random_state=random_state, cancel=cancel, workers=workers)
         except AlignmentError as exc:
             attempts.append({**record, "success": False, "error": str(exc)}); continue
-        found = len(result.pairs)
-        chance = chance_pairs(result.model.apply(moving), reference, tolerance)
+        # Test at the scale of the separations actually found, not the (generous) search radius:
+        # true pairs concentrate well inside it, chance pairs fill it uniformly. In a dense field a
+        # wide radius alone would expect as many chance pairs as there are stars.
+        separation = result.pairs.distance.to_numpy(float)
+        radius = float(min(tolerance, 5*np.median(separation)/1.1774)) if len(separation) else float(tolerance)
+        found = int(np.sum(separation <= radius))
+        chance = chance_pairs(result.model.apply(moving), reference, radius)
         significant = found >= max(min_matches, chance+5*np.sqrt(chance)+3)
-        attempts.append({**record, "success": bool(significant), "pairs": found, "chance_pairs": round(chance, 2)})
+        attempts.append({**record, "success": bool(significant), "pairs": found, "chance_pairs": round(chance, 2),
+                         "test_radius": round(radius, 6)})
         if significant:
             first = result
             break

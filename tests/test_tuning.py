@@ -142,3 +142,18 @@ def test_residual_step_shows_distortion_map_and_degree_study(tk_root, tmp_path):
         assert residuals.info.get().startswith("Unavailable:")
     finally:
         app._close()
+
+
+def test_chance_test_uses_the_found_separation_scale_in_dense_fields():
+    # Legacy comparison (JWST, ~45k sources): with a generous radius the chance expectation
+    # saturated at one chance pair per star and a correct registration was rejected.
+    rng = np.random.default_rng(10)
+    reference = rng.uniform(0, 100, (20000, 2)); magnitude = rng.uniform(16, 28, 20000)
+    moving = reference*1.0001+[.3, -.2]+rng.normal(0, .004, reference.shape)
+    seeds = np.column_stack([np.arange(200), np.arange(200)])
+    result, advice = auto_align(moving, reference, tolerance=1., initial_pairs=seeds)
+    assert advice.attempts[-1]["success"] and advice.attempts[-1]["test_radius"] < .1
+    assert len(result.pairs) > 19000 and advice.settings["degree"] == 1
+    a, b = rng.uniform(0, 100, (20000, 2)), rng.uniform(0, 100, (20000, 2))
+    with pytest.raises(AlignmentError, match="chance"):
+        auto_align(a, b, tolerance=1., initial_pairs=seeds)  # unrelated: still rejected
