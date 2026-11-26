@@ -77,6 +77,18 @@ register_catalogs
 
 .. autofunction:: catapack.register_catalogs
 
+DuplicateReport
+---------------
+
+.. autoclass:: catapack.DuplicateReport
+   :members:
+   :undoc-members:
+
+find_duplicates
+---------------
+
+.. autofunction:: catapack.find_duplicates
+
 ProbabilisticMatch
 ------------------
 

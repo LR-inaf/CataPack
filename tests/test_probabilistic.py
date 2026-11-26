@@ -246,6 +246,7 @@ def test_gui_optimal_parameters_then_probabilistic_match(tk_root, tmp_path):
         app.optimal_matching(); wait()
         assert app.fields["policy"].get() == "probabilistic" and float(app.fields["radius"].get()) < 3
         assert app.match_info.get().startswith("Optimal parameters (Aligned plane)") and "null test" in app.match_info.get()
+        assert "probable duplicates within the search radius (identical mag" in app.match_info.get()
         assert app.result is None  # nothing matched yet
         app.fields["false_rate"].set("0.5"); app.match(); wait()
         assert app.result.config["policy"] == "probabilistic" and app.result.config["alpha"] == .005

@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "4e0bf747ffc80024ec9df95ae85825c1ddb41f9aad2e7ef87f2f41d68b306109",
+  "source_hash": "1dab46476b1c1dbb4941417b8061476eec6b106404c0adbf8b87d4e84e9b857a",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -14,6 +14,8 @@
     "solve_wcs",
     "RegistrationResult",
     "register_catalogs",
+    "DuplicateReport",
+    "find_duplicates",
     "ProbabilisticMatch",
     "counterparts_planar",
     "counterparts_sky",

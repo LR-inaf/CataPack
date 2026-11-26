@@ -612,6 +612,91 @@ returned RegistrationResult carries the AlignmentAdvice in <code class="docutils
 </dd></dl>
 
 </section>
+<section id="duplicatereport">
+<h2>DuplicateReport<a class="headerlink" href="#duplicatereport" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.DuplicateReport">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">DuplicateReport</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pairs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sources</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expected_chance_pairs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">measurements</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DuplicateReport" title="Link to this definition">¶</a></dt>
+<dd><p>Close pairs within one catalog.</p>
+<p>pairs: first_index, second_index (positions in the catalog), separation and
+identical (every supplied measurement equal and finite in both rows).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>pairs</strong> (<em>DataFrame</em>)</p></li>
+<li><p><strong>radius</strong> (<em>float</em>)</p></li>
+<li><p><strong>unit</strong> (<em>str</em>)</p></li>
+<li><p><strong>sources</strong> (<em>int</em>)</p></li>
+<li><p><strong>expected_chance_pairs</strong> (<em>float</em>)</p></li>
+<li><p><strong>measurements</strong> (<em>tuple</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.pairs">
+<span class="sig-name descname"><span class="pre">pairs</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">DataFrame</span></em><a class="headerlink" href="#catapack.DuplicateReport.pairs" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.radius">
+<span class="sig-name descname"><span class="pre">radius</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.DuplicateReport.radius" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.unit">
+<span class="sig-name descname"><span class="pre">unit</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.DuplicateReport.unit" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.sources">
+<span class="sig-name descname"><span class="pre">sources</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><a class="headerlink" href="#catapack.DuplicateReport.sources" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.expected_chance_pairs">
+<span class="sig-name descname"><span class="pre">expected_chance_pairs</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><a class="headerlink" href="#catapack.DuplicateReport.expected_chance_pairs" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.measurements">
+<span class="sig-name descname"><span class="pre">measurements</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><a class="headerlink" href="#catapack.DuplicateReport.measurements" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.probable">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">probable</span></span><a class="headerlink" href="#catapack.DuplicateReport.probable" title="Link to this definition">¶</a></dt>
+<dd><p>probable duplicate detections.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Pairs with identical measurements</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.summary">
+<span class="sig-name descname"><span class="pre">summary</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DuplicateReport.summary" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.DuplicateReport.describe">
+<span class="sig-name descname"><span class="pre">describe</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DuplicateReport.describe" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="find-duplicates">
+<h2>find_duplicates<a class="headerlink" href="#find-duplicates" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.find_duplicates">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">find_duplicates</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">xy</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">measurements</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.find_duplicates" title="Link to this definition">¶</a></dt>
+<dd><p>List pairs closer than radius; flag those with identical measurements.</p>
+<p>xy: N×2 positions in one plane. measurements: optional N×M values (or a
+DataFrame) compared exactly; names label them in the report.</p>
+</dd></dl>
+
+</section>
 <section id="probabilisticmatch">
 <h2>ProbabilisticMatch<a class="headerlink" href="#probabilisticmatch" title="Link to this heading">¶</a></h2>
 <dl class="py class">
@@ -2403,6 +2488,25 @@ dataset writer when collecting the complete output would exceed available RAM.</
 </li>
 <li><a class="reference internal" href="#register-catalogs">register_catalogs</a><ul>
 <li><a class="reference internal" href="#catapack.register_catalogs"><code class="docutils literal notranslate"><span class="pre">register_catalogs()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#duplicatereport">DuplicateReport</a><ul>
+<li><a class="reference internal" href="#catapack.DuplicateReport"><code class="docutils literal notranslate"><span class="pre">DuplicateReport</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.DuplicateReport.pairs"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.pairs</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.radius"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.radius</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.unit"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.unit</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.sources"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.sources</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.expected_chance_pairs"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.expected_chance_pairs</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.measurements"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.measurements</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.probable"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.probable</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.summary"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.summary()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.DuplicateReport.describe"><code class="docutils literal notranslate"><span class="pre">DuplicateReport.describe()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#find-duplicates">find_duplicates</a><ul>
+<li><a class="reference internal" href="#catapack.find_duplicates"><code class="docutils literal notranslate"><span class="pre">find_duplicates()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#probabilisticmatch">ProbabilisticMatch</a><ul>

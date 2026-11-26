@@ -432,6 +432,25 @@ columns allow it.</p></li>
 </ul>
 <p><img alt="Catalog roles with synthetic inputs in the dark theme" src="_images/gui-catalogs-dark.png" /></p>
 </section>
+<section id="duplicate-detections">
+<h2>Duplicate detections<a class="headerlink" href="#duplicate-detections" title="Link to this heading">¶</a></h2>
+<p>The same source can appear twice in a catalog, for example when it was measured on
+overlapping exposures or chips and the measurements were not merged. In matching,
+such a pair makes the counterpart ambiguous. <strong>Check duplicates</strong> (Catalogs page)
+lists, for the reference and the selected comparison, the pairs closer than 5% of
+the mean source separation and flags as <em>probable duplicates</em> those whose magnitude
+and error values are identical: two distinct stars almost never share them exactly.
+Values ignored in Column roles (for example 0 or 99.999) never count as identical.
+The number of close pairs expected by chance at the catalog's density is shown for
+comparison. Nothing is removed. <strong>Matching → Optimal parameters</strong> also reports the
+probable duplicates of the comparison catalog within the search radius.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">find_duplicates</span>
+<span class="n">report</span> <span class="o">=</span> <span class="n">find_duplicates</span><span class="p">(</span><span class="n">xy</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">"pixel"</span><span class="p">,</span>
+                         <span class="n">measurements</span><span class="o">=</span><span class="n">catalog</span><span class="o">.</span><span class="n">table</span><span class="p">[[</span><span class="s2">"mag_f606w"</span><span class="p">,</span> <span class="s2">"mag_f814w"</span><span class="p">]])</span>
+<span class="n">report</span><span class="o">.</span><span class="n">describe</span><span class="p">();</span> <span class="n">report</span><span class="o">.</span><span class="n">probable</span>
+</pre></div>
+</div>
+</section>
 <section id="python-import-and-export">
 <h2>Python import and export<a class="headerlink" href="#python-import-and-export" title="Link to this heading">¶</a></h2>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">read_catalog</span><span class="p">,</span> <span class="n">SkyColumns</span><span class="p">,</span> <span class="n">write_catalog</span>
@@ -512,6 +531,7 @@ only part of a multi-file product can lose that context.</p>
 <li><a class="reference internal" href="#the-import-window">The import window</a></li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
 <li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
+<li><a class="reference internal" href="#duplicate-detections">Duplicate detections</a></li>
 <li><a class="reference internal" href="#python-import-and-export">Python import and export</a></li>
 </ul>
 </li>

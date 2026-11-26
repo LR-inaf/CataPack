@@ -274,7 +274,11 @@ class CataPackApp:
             return ("Import: choose files and parsing options, inspect a bounded preview, then load both catalogs. No ID or coordinate mapping is required at this stage." if tab==0 else
                     "Column roles: available after importing. Assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results.")
         hint(self.catalog_setup,setup_help,self)
-        ttk.Label(main, text="Inspect loaded catalogs", style="Heading.TLabel").pack(anchor="w")
+        heading = ttk.Frame(main); heading.pack(fill="x")
+        ttk.Label(heading, text="Inspect loaded catalogs", style="Heading.TLabel").pack(side="left")
+        duplicates = self._button(heading, "Check duplicates", self.check_duplicates)
+        duplicates.pack(side="right")
+        hint(duplicates, "Look for the same source written twice in the reference and the selected comparison catalog: pairs closer than 5% of the mean source separation, flagged as probable duplicates when their magnitude (and error) values are identical. Values ignored in Column roles (e.g. 0 or 99.999) never count as identical. Nothing is changed.", self)
         info = ttk.Label(main, textvariable=self.catalog_info, wraplength=600)
         info.pack(anchor="w", pady=(3, 7))
         info._catapack_dynamic_wrap = True  # follows the panel width, not the UI scale
@@ -940,6 +944,75 @@ class CataPackApp:
         self.match_context.set(f"Next search: {mode} · distances in {unit}."+
             (" Requires a current alignment." if mode=="Aligned plane" and self.alignment is None else ""))
 
+    @staticmethod
+    def duplicate_report(catalog, *, xy=None, radius=None, unit=None):
+        """Close pairs in one catalog with identical magnitude/error values (sentinels ignored).
+
+        Positions default to the catalog's spatial roles (sky: TAN arcsec); the radius
+        defaults to 5% of the mean separation of its sources."""
+        from .duplicates import find_duplicates
+        from .gui_roles import ColumnRoles
+        from .probabilistic import Footprint
+        roles = ColumnRoles.from_catalog(catalog)
+        if xy is None:
+            columns, _, _ = spatial_columns(catalog)
+            if roles.spatial == "Sky" and catalog.sky is not None:
+                xy, unit = project_sky(catalog)[0], "arcsec"
+            elif columns[0] and columns[1]:
+                xy, unit = catalog.table[list(columns)].to_numpy(float, na_value=np.nan), roles.unit
+            else:
+                raise ValueError("Assign sky or X/Y columns in Column roles first.")
+        good = np.isfinite(xy).all(axis=1)
+        if radius is None:
+            if good.sum() < 3:
+                raise ValueError("Too few positions to look for duplicates.")
+            radius = .05*float(np.sqrt(Footprint(xy[good]).area/good.sum()))
+        names = [c for c in dict.fromkeys((roles.magnitude, roles.error)) if c and c in catalog.table]
+        values = None
+        if names:
+            values = np.array(catalog.table[names].apply(pd.to_numeric, errors="coerce").to_numpy(float), copy=True)
+            excluded = roles.excluded_priorities()
+            if excluded:
+                values[np.isin(values, excluded)] = np.nan
+        return find_duplicates(xy, radius=radius, unit=unit or "pixel", measurements=values, names=names)
+
+    def check_duplicates(self):
+        """Look for duplicate detections in the reference and the selected comparison catalog."""
+        catalogs = [(self.reference_name, self.left)] + ([(self.comparisons[self.active].name, self.right)]
+                                                          if self.comparisons and self.right is not None else [])
+        catalogs = [(name, cat) for name, cat in catalogs if cat is not None]
+        if not self._guard(bool(catalogs), "Load catalogs first."): return
+        def operation():
+            return [(name, cat, self.duplicate_report(cat)) for name, cat in catalogs]
+        def accept(reports):
+            self.catalog_info.set(" · ".join(f"{name}: {report.describe()}" for name, _, report in reports))
+            self._duplicates_dialog(reports)
+        self._start("Looking for duplicate detections…", operation, accept)
+
+    def _duplicates_dialog(self, reports):
+        dialog = tk.Toplevel(self.root); dialog.title("Duplicate detections")
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=12); frame.pack(fill="both", expand=True)
+        for name, catalog, report in reports:
+            ttk.Label(frame, text=f"{name}: {report.describe()}", wraplength=self.ui.px(760)).pack(anchor="w", pady=(0, 4))
+            probable = report.probable
+            if not len(probable):
+                continue
+            ids = catalog.table[catalog.id_column].astype(str).to_numpy()
+            table = pd.DataFrame({"first_id": ids[probable.first_index], "second_id": ids[probable.second_index],
+                                  "first_row": catalog.source_rows[probable.first_index],
+                                  "second_row": catalog.source_rows[probable.second_index],
+                                  "separation": probable.separation})
+            for column in report.measurements:
+                table[column] = catalog.table[column].to_numpy()[probable.first_index]
+            self._show(self._table(frame), table, unit=report.unit)
+        ttk.Label(frame, style="Subtitle.TLabel", wraplength=self.ui.px(760), text=(
+            "Probable duplicates are pairs closer than the radius whose magnitude (and error) values are identical: the "
+            "same source written twice. Nothing is removed; filter them in the catalog if needed. Close pairs without "
+            "identical values may be real neighbors or blends; compare their number with the chance expectation.")
+                  ).pack(anchor="w", pady=(8, 0))
+        self._button(frame, "Close", dialog.destroy).pack(anchor="e", pady=(8, 0))
+
     def _false_rate(self):
         """Expected false-match fraction from the False matches [%] field."""
         alpha = float(self.fields["false_rate"].get())/100
@@ -970,11 +1043,10 @@ class CataPackApp:
         self.fields["policy"].set("probabilistic")
         self.match(optimal=True)
 
-    def _report_optimal(self, result):
+    def _report_optimal(self, result, null, duplicates):
         model, unit = result.model, result.distance_unit
         s = model.summary()
         curve = model.acceptance_curve((.001, .01, .03))
-        null = model.null_test(result.config["alpha"])
         self.match_radii[unit] = f"{model.radius:.4g}"
         self.fields["radius"].set(f"{model.radius:.4g}")
         tails = "Gaussian" if s["tail_nu"] is None else f"heavy tails (Student-t ν = {s['tail_nu']:g})"
@@ -985,6 +1057,9 @@ class CataPackApp:
                 f"{tails}{by_mag} · {s['prior']:.0%} of reference sources in the comparison footprint have a counterpart · "
                 f"search radius {display_number(model.radius, unit)} {unit} (set above) · accepted at {levels} · "
                 f"null test at {null['alpha']:.1%}: ≈{null['null_accepted']:.1f} chance pairs (model {null['model_expected_false']:.1f})")
+        if duplicates is not None and duplicates.measurements:
+            text += (f" · comparison catalog: {int(duplicates.pairs.identical.sum()):,} probable duplicates within the search "
+                     f"radius (identical {', '.join(duplicates.measurements)}; Catalogs → Check duplicates lists them)")
         if s["warnings"]:
             text += " · Notes: " + " ".join(s["warnings"])
         self.match_info.set(text+" · Press Find matches to apply.")
@@ -1030,7 +1105,7 @@ class CataPackApp:
         except (ValueError,KeyError) as exc:self.status.set(str(exc));return
         def accept(result):
             if optimal:
-                self._report_optimal(result);return
+                self._report_optimal(*result);return
             self.selected_pair=None;self.residuals.draw_selection()
             for table in (self.match_table,self.align_table):
                 if table.selection():table.selection_remove(*table.selection())
@@ -1042,12 +1117,19 @@ class CataPackApp:
             self.residuals.source.set("Matching");self.workspace.pair_source.set("Matching")
             self.workspace.render()
             if self.tabs.select()==str(self.residual_tab):self.residuals.render()
+        comparison=self.right
         def operation():
             if options is None:
-                return crossmatch(self.left,self.right,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set,
+                result=crossmatch(self.left,comparison,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set,
                                   **(dict(extra,invalid="exclude") if extra else {}))
-            return crossmatch_planar(self.left,self.right,radius=radius,unit=unit,policy=policy,
-                                     invalid="exclude",cancel=self.cancel_event.is_set,**options,**extra)
+            else:
+                result=crossmatch_planar(self.left,comparison,radius=radius,unit=unit,policy=policy,
+                                         invalid="exclude",cancel=self.cancel_event.is_set,**options,**extra)
+            if not optimal:return result
+            # Duplicates within the search radius create ambiguities: count them in the matching plane.
+            duplicates=self.duplicate_report(comparison,xy=result.model._geometry.cmp_plane,
+                                             radius=result.model.radius,unit=result.distance_unit)
+            return result,result.model.null_test(result.config["alpha"]),duplicates
         self._start("Fitting the match model…" if optimal else "Finding matches…",operation,accept)
 
     @staticmethod

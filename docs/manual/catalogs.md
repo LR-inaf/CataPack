@@ -115,6 +115,26 @@ CataPack does not chain comparisons or merge them into a cumulative master list.
 
 ![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
 
+## Duplicate detections
+
+The same source can appear twice in a catalog, for example when it was measured on
+overlapping exposures or chips and the measurements were not merged. In matching,
+such a pair makes the counterpart ambiguous. **Check duplicates** (Catalogs page)
+lists, for the reference and the selected comparison, the pairs closer than 5% of
+the mean source separation and flags as *probable duplicates* those whose magnitude
+and error values are identical: two distinct stars almost never share them exactly.
+Values ignored in Column roles (for example 0 or 99.999) never count as identical.
+The number of close pairs expected by chance at the catalog's density is shown for
+comparison. Nothing is removed. **Matching → Optimal parameters** also reports the
+probable duplicates of the comparison catalog within the search radius.
+
+```python
+from catapack import find_duplicates
+report = find_duplicates(xy, radius=0.5, unit="pixel",
+                         measurements=catalog.table[["mag_f606w", "mag_f814w"]])
+report.describe(); report.probable
+```
+
 ## Python import and export
 
 ```python
