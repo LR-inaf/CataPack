@@ -27,12 +27,12 @@ def test_gui_match_and_photometry_controller(tk_root):
             assert not app.busy and app.last_error is None, app.last_error
         app.match(); finish()
         assert len(app.result.matches) == 2
-        app.same_band.set(True)
-        for name in ("left_mag", "right_mag"): app.fields[name].set("mag")
-        for name in ("left_error", "right_error"): app.fields[name].set("err")
-        app.combine(); finish()
-        np.testing.assert_allclose(app.photometry.table.value, [10.05, 12.05])
-        assert len(app.photo_table.get_children()) == 2
+        combination = app.combinations
+        combination.specs = [{"name": "mag", "expression": "WAVE(a.mag, b.mag)"}]
+        combination.uncertainties.set("mag=err")
+        combination.run(); finish()
+        np.testing.assert_allclose(combination.result.table["mag"], [10.05, 12.05])
+        assert len(combination.preview_table.get_children()) == 2 and "mag_ERR" in combination.result.table
         # The alignment tab can also run independently of celestial matching.
         rng = np.random.default_rng(25)
         xy = rng.uniform(-20, 20, (18, 2))

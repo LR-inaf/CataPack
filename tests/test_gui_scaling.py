@@ -67,7 +67,7 @@ def _walk(widget):
 
 def test_sidebar_steps_drive_the_workflow_pages(app):
     labels = [app.step_buttons[str(tab)][0].cget("text") for tab in app.tabs.tabs()]
-    assert labels[0].endswith("Catalogs") and labels[-1].endswith("Combination") and len(labels) == 7
+    assert labels[0].endswith("Catalogs") and labels[-1].endswith("Combination") and len(labels) == 6
     button, marker = app.step_buttons[str(app.align_tab)]
     button.invoke(); app.root.update()
     assert app.tabs.select() == str(app.align_tab)

@@ -33,23 +33,70 @@ transitive identities among unmatched rows in different secondary catalogs.
 Choose an output name and an operation, or import semicolon-separated CataComb
 expressions. **Add / update column** edits the recipe; it does not calculate or
 write a catalog. Selecting an existing output definition allows editing it.
+**Add band averages** adds one weighted mean per *Band / system label* declared in
+Column roles (see [photometry](photometry.md)).
 
-| Expression / operation | Meaning |
+While you type an expression a list of suggestions opens: after `a.` the columns
+of catalog `a`, after `@` the declared bands, inside `{…}` column names, elsewhere
+functions, aliases and column names. It narrows as you type (names starting with
+the typed text first, then names containing it). **Tab** or **Enter** inserts the
+highlighted entry, the arrows choose another, **Esc** closes the list.
+
+### Referring to columns in many catalogs
+
+| Reference | Meaning |
 |---|---|
-| `a.mag` | Extract a named input column |
-| `a.mag-b.mag` | Difference, or a color when the chosen bands justify it |
-| `mag_[1-3]` | First valid magnitude in the ordered input range |
-| `AVE(mag_[1-3])` | Average valid values |
-| `WAVE(mag_[1-3]:err_[1-3])` | Inverse-variance weighted average |
-| `N_PRESENT` | Number of input catalogs containing the object |
-| Selection `IN2` | Keep objects present in at least two inputs |
+| `a.mag` | Column `mag` of catalog `a` |
+| `mag` | Column `mag` of every catalog that has it |
+| `mag_[1-3]` | Column `mag` of catalogs 1 to 3 (order of the sidebar) |
+| `@F606W` | In every catalog, the magnitude whose Column roles declare band `F606W` (any column name; `` @`V (Vega)` `` for other characters) |
+| `{sharp,shp,SHARP}` | In every catalog, the first of these column names that exists |
+| `@F606W_[1-5]`, `{sharp,shp}_[2-4]` | The same, restricted to a range of catalogs |
+
+Outside a function a list gives the first valid value in catalog order. Inside a
+function that combines measurements, arithmetic applies **catalog by catalog**,
+so no lambda is needed: `AVE(10^(-0.4*@F606W))` averages fluxes and
+`AVE(@F606W - @F814W)` averages the colour of each catalog (two lists are paired
+by catalog; catalogs missing from one of them do not contribute).
+
+### Functions
+
+| Function | Result |
+|---|---|
+| `AVE`, `WAVE` | Mean; inverse-variance weighted mean (the plain mean without uncertainties) |
+| `MEDIAN`, `MIN`, `MAX`, `SUM` | Median, minimum, maximum, sum of the valid values |
+| `QSUM` | Square root of the sum of squares, e.g. errors added in quadrature |
+| `STDEV`, `WSTDEV`, `NMAD` | Scatter: standard deviation, weighted, robust (1.4826 × median absolute deviation) |
+| `STERR`, `WSTERR` | Standard error of the mean from the scatter |
+| `CHI2R` | Reduced χ² of the measurements about their weighted mean |
+| `COUNT` | Number of valid measurements |
+| `SQRT`, `ABS`, `EXP`, `LOG`, `LOG10`, `LOG2` | Mathematical functions; `^` raises to a power |
+| `N_PRESENT`, `ID`, `NS` | Catalogs containing the object, association ID, presence bit mask |
+
+Clipping σ, minimum measurements and **Average in** (magnitude or flux) apply to
+the functions that combine measurements. `^` keeps the legacy left associativity:
+`2^3^2` is `(2^3)^2`. Selection `IN2` keeps objects present in at least two
+inputs. Use the supported expression language, not arbitrary Python.
+
+### Uncertainties and `_ERR` columns
+
+Uncertainties are optional. Each catalog's magnitude is paired with the
+*Uncertainty* of its Column roles; other columns are paired in the
+**Uncertainties** field as `measurement=uncertainty` (for example `I=eI`), in every
+catalog that has both. Weighted functions also accept explicit lists,
+`WAVE(a.mag, b.mag : a.err, b.err)`; a column right after the measurement is used
+only when its name looks like an uncertainty (`err`, `sig`, `unc`, `e<name>`).
+
+When every measurement an output depends on has an uncertainty, the output gets a
+`<name>_ERR` column with the first-order propagated uncertainty: catalogs are
+assumed independent, and a measurement used twice is correlated with itself
+(`a.mag*a.mag` gives `2|m|σ`). Outputs that measure dispersion or count values
+(`STDEV`, `NMAD`, `CHI2R`, `COUNT`, comparisons) have no `_ERR` column; output
+names ending in `_ERR` are reserved for them.
 
 Legacy physical-column references such as `C2_1` refer to columns by input/physical
-position. Prefer named `alias.column` references for readable new recipes. Use
-the supported CataComb expression language, not arbitrary Python. Missing values,
-clipping and minimum counts affect statistics; inspect diagnostic columns. Explicit
-photometry definitions require declared comparable band/system and an averaging
-space; mathematical expressions do not infer those physical declarations.
+position; prefer named references for readable new recipes. Missing values,
+clipping and minimum counts affect statistics; inspect the diagnostic columns.
 
 Preview the recipe, then **Calculate all** and **Export result** for the full table.
 Objects/block and numeric-work budget alter execution sizing, not object membership.

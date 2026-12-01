@@ -17,7 +17,8 @@
 | Many candidates, few unique matches | `unique` rejects crowded ambiguous neighborhoods; inspect candidates/radius before changing policy |
 | Perfect fit, bad outer field | Check sample coverage, model degree, extrapolation and independent validation |
 | WCS off by roughly one pixel | Verify origin 0/1 with the catalog producer; use the same convention when applying the WCS |
-| Photometry unavailable | Apply magnitude/error roles, compute accepted Matching pairs and confirm comparable band/system |
+| No band averages | Declare magnitude, uncertainty and Band / system label in Column roles, then compute accepted Matching pairs |
+| No `_ERR` column | Some measurement in the expression has no uncertainty: add it in Column roles or the Uncertainties field |
 | Recipe will not reload | Keep original source files/sidecars unchanged; fingerprints protect association identity |
 | Memory use exceeds working budget | Budget is not a hard process limit; avoid collected outputs and inspect candidate volume |
 | Output already exists | Choose a new folder or an explicitly supported overwrite option; do not erase inputs to retry |

@@ -393,7 +393,13 @@ mean <code class="docutils literal notranslate"><span class="pre">Σ(wᵢ</span>
 Flux-space averaging propagates magnitude errors into flux and back. Observed
 scatter, propagated error and systematic uncertainty are distinct. Neither clipping
 nor an output error estimate calibrates different filters or removes correlated
-systematics. See <a class="reference internal" href="photometry.html"><span class="std std-doc">Photometry</span></a> before averaging catalogs.</p>
+systematics. See <a class="reference internal" href="photometry.html"><span class="std std-doc">photometry</span></a> before averaging catalogs.</p>
+<p>Output uncertainties (<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_ERR</span></code>) are first-order: <code class="docutils literal notranslate"><span class="pre">σ²</span> <span class="pre">=</span> <span class="pre">Σₖ</span> <span class="pre">(∂f/∂xₖ)²</span> <span class="pre">σₖ²</span></code> over
+the measurement columns <code class="docutils literal notranslate"><span class="pre">xₖ</span></code> the output depends on, with derivatives taken after
+clipping (the weights <code class="docutils literal notranslate"><span class="pre">wᵢ/Σw</span></code> for means, the selected value for the median,
+minimum and maximum). Measurement errors of different columns are assumed
+independent; a column used twice contributes coherently. Strongly non-linear
+expressions with large errors are only approximated.</p>
 </section>
 <section id="further-reading">
 <h2>Further reading<a class="headerlink" href="#further-reading" title="Link to this heading">¶</a></h2>

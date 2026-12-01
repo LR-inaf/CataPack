@@ -2259,12 +2259,18 @@ Many-to-many links raise rather than silently selecting a candidate.</p>
 <h2>CombinationRecipe<a class="headerlink" href="#combinationrecipe" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.CombinationRecipe">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CombinationRecipe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">statistics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema_version=1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CombinationRecipe" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CombinationRecipe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">statistics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema_version=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">uncertainties=None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CombinationRecipe" title="Link to this definition">¶</a></dt>
 <dd><p>Columns are named expression specs or explicit photometry specs.</p>
-<p>Expression specs contain name, expression, optional unit/statistics options.
-Photometry specs contain name and a photometry mapping with values, errors,
-comparable, band, system and averaging space.</p>
-<p>band/system are required declarations; no calibration is inferred.</p>
+<p>Expression specs contain name, expression, optional unit/statistics options
+(statistics may set <code class="docutils literal notranslate"><span class="pre">space=&quot;flux&quot;</span></code> to average magnitudes in flux).
+Photometry specs contain name and a photometry mapping with values, optional
+errors and averaging space (band/system labels are optional documentation).</p>
+<p>uncertainties maps a measurement column name to its uncertainty column name,
+in every catalog that has both; Column roles pair each catalog's magnitude
+with its uncertainty automatically. When every measurement an output depends
+on has an uncertainty, the output gains a <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_ERR</span></code> column with the
+first-order propagated uncertainty (independent errors). No calibration is
+inferred.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2272,6 +2278,7 @@ comparable, band, system and averaging space.</p>
 <li><p><strong>selection</strong> (<em>str</em><em> | </em><em>None</em>)</p></li>
 <li><p><strong>statistics</strong> (<em>dict</em>)</p></li>
 <li><p><strong>schema_version</strong> (<em>int</em>)</p></li>
+<li><p><strong>uncertainties</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -2293,6 +2300,11 @@ comparable, band, system and averaging space.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="catapack.CombinationRecipe.schema_version">
 <span class="sig-name descname"><span class="pre">schema_version</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></em><a class="headerlink" href="#catapack.CombinationRecipe.schema_version" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CombinationRecipe.uncertainties">
+<span class="sig-name descname"><span class="pre">uncertainties</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CombinationRecipe.uncertainties" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -2911,6 +2923,7 @@ dataset writer when collecting the complete output would exceed available RAM.</
 <li><a class="reference internal" href="#catapack.CombinationRecipe.selection"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.selection</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.statistics"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.statistics</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.schema_version"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.schema_version</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CombinationRecipe.uncertainties"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.uncertainties</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.from_catacomb"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.from_catacomb()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.to_dict"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.to_dict()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.inspect"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.inspect()</span></code></a></li>

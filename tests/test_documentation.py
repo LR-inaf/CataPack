@@ -134,7 +134,7 @@ def test_gui_documentation_routes(tk_root,tmp_path,monkeypatch):
         menu=app.menus['help']
         manual=next(i for i in range(menu.index('end')+1) if menu.type(i)=='command' and menu.entrycget(i,'label')=='Manual')
         menu.invoke(manual);assert seen[-1]=='index'
-        for tab,topic in ((app.align_tab,'alignment'),(app.match_tab,'matching'),(app.photo_tab,'photometry')):
+        for tab,topic in ((app.align_tab,'alignment'),(app.match_tab,'matching'),(app.combination_tab,'combination')):
             app.tabs.select(tab);root.update();app.show_documentation();assert seen[-1]==topic
         assert root.bind('<F1>')
         large=LargeCatalogDialog(app)

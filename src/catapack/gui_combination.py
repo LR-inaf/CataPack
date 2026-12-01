@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict
 import json
 from pathlib import Path
+import re
 import tkinter as tk
 from tkinter import filedialog, ttk
 
@@ -15,6 +16,11 @@ from .combination import CombinationRecipe
 from .io import read_catalog
 from .matching import crossmatch
 from .gui_help import help_tree, COMMON_HELP, hint, field_help
+from .gui_complete import ExpressionCompleter
+
+# Form operations: the reduction each one wraps around the column list (None: written as is).
+OPERATIONS = {"Expression": None, "First valid": None, "Mean": "AVE", "Weighted mean": "WAVE", "Median": "MEDIAN",
+              "Scatter": "STDEV", "Mean error": "STERR", "Color (A−B)": None}
 
 
 def describe_source(cat):
@@ -52,7 +58,7 @@ def describe_source(cat):
 class CombinationWorkspace:
     def __init__(self, app, parent):
         self.app = app
-        self.specs, self.extra_catalogs = [], {}
+        self.specs, self.extra_catalogs, self.reference_catalogs = [], {}, {}
         self.bound = self.loaded_recipe = self.result = None
         self.binding_boxes = []
         self.selection = tk.StringVar()
@@ -82,7 +88,18 @@ class CombinationWorkspace:
         app._button(footer, "Export blocks…", self.export_blocks).pack(side="left")
         settings = ttk.Frame(parent); settings.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Label(settings, text="Object filter (e.g. IN2 or a.mag < 20)").pack(side="left")
-        ttk.Entry(settings, textvariable=self.selection, width=35).pack(side="left", padx=8, fill="x", expand=True)
+        self.filter_entry = ttk.Entry(settings, textvariable=self.selection, width=35)
+        self.filter_entry.pack(side="left", padx=8, fill="x", expand=True)
+        self.uncertainties = tk.StringVar()
+        pairs_row = ttk.Frame(parent); pairs_row.pack(side="bottom", fill="x", pady=(8, 0))
+        caption = ttk.Label(pairs_row, text="Uncertainties (measurement=uncertainty, …)")
+        caption.pack(side="left")
+        pairs = ttk.Entry(pairs_row, textvariable=self.uncertainties)
+        pairs.pack(side="left", padx=8, fill="x", expand=True)
+        text = ("Pairs measurement=uncertainty, separated by commas (e.g. I=eI, sharp=esharp), applied in every "
+                "catalog that has both columns. Magnitudes with an Uncertainty in Column roles are paired "
+                "automatically. Outputs whose measurements all have uncertainties gain a <name>_ERR column.")
+        hint(caption, text, app); hint(pairs, text, app)
         self.batch = tk.StringVar(value="10000")
         self.memory = tk.StringVar(value="64")
         ttk.Label(settings, text="Objects/block").pack(side="left")
@@ -120,18 +137,18 @@ class CombinationWorkspace:
             w.pack(fill="x")
             return w
         field("Output column name", "name", "result")
-        field("Operation", "operation", "Expression", ["Expression", "First valid", "Mean", "Weighted mean", "Scatter", "Mean error", "Color (A−B)", "Photometry"])
-        self.reference_box = field("Expression or column list (comma separated)", "values", "a.id", [])
-        field("Errors for weighted mean / photometry (optional)", "errors")
+        field("Operation", "operation", "Expression", list(OPERATIONS))
+        self.reference_box = field("Expression or column list (comma separated)", "values", "a.id")
+        hint(self.reference_box, "Refer to columns as alias.column (a.mag). Type a. to list the columns of catalog a, @ for the bands declared in Column roles, "
+                                 "{ for column names; the list narrows as you type. Tab or Enter inserts the "
+                                 "highlighted entry, the arrows choose another, Esc closes the list.", app)
         row = ttk.Frame(form); row.pack(fill="x", pady=6)
-        self.band, self.system, self.space = tk.StringVar(), tk.StringVar(), tk.StringVar(value="magnitude")
-        for label, var, choices in (("Band", self.band, None), ("System", self.system, None), ("Average in", self.space, ["magnitude", "flux"])):
-            cell = ttk.Frame(row); cell.pack(side="left", fill="x", expand=True, padx=(0, 5))
-            ttk.Label(cell, text=label).pack(anchor="w")
-            widget = ttk.Entry(cell, textvariable=var, width=9) if choices is None else ttk.Combobox(cell, textvariable=var, values=choices, width=11)
-            widget.pack(fill="x")
-        self.comparable = tk.BooleanVar()
-        ttk.Checkbutton(form, text="Photometry: comparable band and system", variable=self.comparable).pack(anchor="w")
+        self.space = tk.StringVar(value="magnitude")
+        ttk.Label(row, text="Average in").pack(side="left")
+        space = ttk.Combobox(row, textvariable=self.space, values=["magnitude", "flux"], state="readonly", width=11)
+        space.pack(side="left", padx=5)
+        hint(space, "flux: means of magnitudes are computed on relative fluxes 10^(-0.4 m) and converted back; "
+                    "the zero point cancels. Other operations are unaffected.", app)
         self.sigma, self.minimum = tk.StringVar(), tk.StringVar(value="1")
         row = ttk.Frame(form); row.pack(fill="x", pady=5)
         ttk.Label(row, text="Clipping σ (blank: none)").pack(side="left")
@@ -139,10 +156,17 @@ class CombinationWorkspace:
         ttk.Label(row, text="Min. measurements").pack(side="left")
         ttk.Entry(row, textvariable=self.minimum, width=4).pack(side="left", padx=5)
         app._button(self.form_actions, "Add / update column", self.add_column).pack(fill="x", pady=(6, 0))
+        bands = app._button(self.form_actions, "Add band averages", self.add_band_averages)
+        bands.pack(fill="x", pady=(6, 0))
+        hint(bands, "Add one output column per Band / system label declared in Column roles: the weighted mean "
+                    "WAVE(@band) of that band's magnitudes in every catalog, with its _ERR column when the "
+                    "magnitudes have uncertainties. Average in, clipping and minimum measurements apply.", app)
         ttk.Label(legacy, text="Expressions separated by ;\nExample: ID; AVE(mag_[1-3]); a.mag-b.mag", wraplength=350).pack(anchor="w")
         self.legacy_expression, self.legacy_names = tk.StringVar(value="ID; N_PRESENT"), tk.StringVar(value="association_id; n_catalogs")
         expressions = ttk.Entry(legacy, textvariable=self.legacy_expression)
         expressions.pack(fill="x", pady=8)
+        self.completers = [ExpressionCompleter(app, widget, self.completion_catalogs, self.session_bands)
+                           for widget in (self.reference_box, expressions, self.filter_entry)]
         hint(expressions, "CataComb output expressions separated by semicolons. Example: ID; AVE(mag_[1-3]); a.mag-b.mag. Only the documented expression language is accepted, not Python code.", app)
         ttk.Label(legacy, text="Output names in the same order, separated by ;").pack(anchor="w")
         names = ttk.Entry(legacy, textvariable=self.legacy_names)
@@ -188,49 +212,90 @@ class CombinationWorkspace:
             return
         spec = self.specs[int(selected[0])]
         self.values["name"].set(spec["name"])
+        self.values["operation"].set("Expression")
         if "expression" in spec:
-            self.values["operation"].set("Expression")
             self.values["values"].set(spec["expression"])
-            self.values["errors"].set("")
         else:
+            # Photometry specs of older recipes are edited as the equivalent expression.
             config = spec["photometry"]
-            self.values["operation"].set("Photometry")
-            self.values["values"].set(",".join(config["values"]))
-            self.values["errors"].set(",".join(config.get("errors") or []))
-            self.band.set(config["band"]); self.system.set(config["system"])
-            self.space.set(config.get("space", "magnitude")); self.comparable.set(config.get("comparable", False))
+            values, errors = ",".join(config["values"]), ",".join(config.get("errors") or [])
+            self.values["values"].set(f"WAVE({values}:{errors})" if errors else f"AVE({values})")
         options = spec.get("statistics", spec.get("photometry", {}))
+        self.space.set(options.get("space", "magnitude"))
         self.sigma.set("" if options.get("sigma") is None else str(options["sigma"]))
         self.minimum.set(str(options.get("min_count", 1)))
 
     def add_column(self):
         try:
-            name, op, text, error = (self.values[k].get().strip() for k in ("name", "operation", "values", "errors"))
-            options = {"sigma": float(self.sigma.get()) if self.sigma.get().strip() else None,
-                       "min_count": int(self.minimum.get())}
-            if op == "Photometry":
-                config = {"values": [v.strip() for v in text.split(",")], "comparable": self.comparable.get(),
-                          "band": self.band.get().strip(), "system": self.system.get().strip(), "space": self.space.get(), **options}
-                if error:
-                    config["errors"] = [v.strip() for v in error.split(",")]
-                spec = {"name": name, "photometry": config}
-            else:
-                expression = text
-                functions = {"Mean": "AVE", "Weighted mean": "WAVE", "Scatter": "STDEV", "Mean error": "STERR"}
-                if op in functions:
-                    expression = f"{functions[op]}({text}"+(f":{error}" if op == "Weighted mean" and error else "")+")"
-                elif op == "Color (A−B)":
-                    parts = text.split(",")
-                    if len(parts) != 2:
-                        raise CombinationError("A color requires two comma-separated columns.")
-                    expression = f"({parts[0]})-({parts[1]})"
-                spec = {"name": name, "expression": expression, "statistics": options}
+            name, op, text = (self.values[k].get().strip() for k in ("name", "operation", "values"))
+            options = self._statistics()
+            expression = text
+            if OPERATIONS.get(op):
+                expression = f"{OPERATIONS[op]}({text})"
+            elif op == "Color (A−B)":
+                parts = text.split(",")
+                if len(parts) != 2:
+                    raise CombinationError("A color requires two comma-separated columns.")
+                expression = f"({parts[0]})-({parts[1]})"
+            spec = {"name": name, "expression": expression, "statistics": options}
             updated = [s for s in self.specs if s["name"] != name]+[spec]
             CombinationRecipe(updated)
             self.specs = updated
             self.refresh_columns()
         except (ValueError, TypeError) as exc:
             self.error(exc)
+
+    def _statistics(self):
+        options = {"sigma": float(self.sigma.get()) if self.sigma.get().strip() else None,
+                   "min_count": int(self.minimum.get())}
+        if self.space.get() == "flux":
+            options["space"] = "flux"
+        return options
+
+    def session_bands(self):
+        """Band / system labels declared in the Column roles of the catalogs being combined."""
+        cats = self.bound.catalogs if self.bound else {a: c for a, (_, _, c) in self.session_aliases().items()}
+        labels = []
+        for cat in cats.values():
+            roles = (cat.metadata.get("gui_column_roles") or {}) if cat is not None else {}
+            label = str(roles.get("band", "")).strip()
+            if label and roles.get("magnitude") and label.casefold() not in {x.casefold() for x in labels}:
+                labels.append(label)
+        return labels
+
+    def add_band_averages(self):
+        try:
+            options = self._statistics()
+        except ValueError as exc:
+            self.error(exc); return
+        labels = self.session_bands()
+        if not labels:
+            self.error("No catalog declares a Band / system label in Column roles."); return
+        specs = list(self.specs)
+        for label in labels:
+            name = re.sub(r"\W+", "_", label).strip("_") or "band"
+            selector = f"@{label}" if re.fullmatch(r"[A-Za-z0-9.]+(?:_[A-Za-z0-9.]+)*", label) else f"@`{label}`"
+            specs = [s for s in specs if s["name"] != name]+[{"name": name, "expression": f"WAVE({selector})",
+                                                              "statistics": dict(options)}]
+        try:
+            CombinationRecipe(specs)
+        except (ValueError, TypeError) as exc:
+            self.error(exc); return
+        self.specs = specs
+        self.refresh_columns()
+        self.app.status.set(f"Band averages added: {', '.join(labels)}.")
+
+    def uncertainty_pairs(self):
+        """{measurement: uncertainty} from the Uncertainties field (ValueError if malformed)."""
+        pairs = {}
+        for item in self.uncertainties.get().split(","):
+            if not item.strip():
+                continue
+            value, sep, error = item.partition("=")
+            if not sep or not value.strip() or not error.strip():
+                raise CombinationError("Write uncertainties as measurement=uncertainty pairs, e.g. I=eI.")
+            pairs[value.strip()] = error.strip()
+        return pairs or None
 
     def remove_column(self):
         selected = self.spec_table.selection()
@@ -269,17 +334,26 @@ class CombinationWorkspace:
         self.info.set(f"Current catalogs: {self.describe_aliases()}. Choose associations and objects to retain.")
         self.update_references()
 
+    def completion_catalogs(self):
+        """{alias: catalog} that expressions can refer to now."""
+        if self.bound:
+            return dict(self.bound.catalogs)
+        cats = {a: cat for a, (_, _, cat) in self.session_aliases().items() if cat is not None}
+        cats.update(self.extra_catalogs)
+        return cats
+
     def update_references(self):
         if self.bound:
             cats = self.bound.catalogs
         else:
             cats = {a: cat for a, (_, _, cat) in self.session_aliases().items()}
             cats.update(self.extra_catalogs)
-        self.reference_box["values"] = [f"{a}.{c}" for a,cat in cats.items() if cat is not None for c in cat.table]
+        self.reference_catalogs = {a: cat for a, cat in cats.items() if cat is not None}
 
     def recipe(self):
         return CombinationRecipe(self.specs, selection=self.selection.get().strip() or None,
-                                 statistics=self.loaded_recipe.statistics if self.loaded_recipe else {"sigma": None, "min_count": 1})
+                                 statistics=self.loaded_recipe.statistics if self.loaded_recipe else {"sigma": None, "min_count": 1},
+                                 uncertainties=self.uncertainty_pairs())
 
     def capture(self):
         recipe = self.recipe()
@@ -356,7 +430,8 @@ class CombinationWorkspace:
             self.info.set(f"{'Preview' if preview else 'Complete result'}: {len(result.table):,} objects · "
                           f"{len(associations.catalogs)} catalogs · join {associations.join}. "
                           f"{'Preview cannot be exported as a complete result.' if preview else 'Recipe and provenance are included in the export.'}"
-                          + (f" Skipped (no {self.link_mode.get().lower()} result): {', '.join(skipped[:5])}{' …' if len(skipped) > 5 else ''}." if skipped else ""))
+                          + (f" Skipped (no {self.link_mode.get().lower()} result): {', '.join(skipped[:5])}{' …' if len(skipped) > 5 else ''}." if skipped else "")
+                          + (" Note: "+" ".join(result.catalog.metadata.get("warnings", [])) if result.catalog.metadata.get("warnings") else ""))
         self.app._start("Combining catalogs…", operation, accept)
 
     def save_recipe(self):
@@ -388,6 +463,7 @@ class CombinationWorkspace:
             self.loaded_recipe, self.bound = recipe, bound
             self.specs = recipe.columns
             self.selection.set(recipe.selection or "")
+            self.uncertainties.set(", ".join(f"{k}={v}" for k, v in (recipe.uncertainties or {}).items()))
             self.refresh_columns()
             if bound:
                 self.join.set(bound.join)
