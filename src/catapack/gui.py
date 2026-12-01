@@ -56,11 +56,12 @@ class CataPackApp:
         self.events, self.cancel_event = queue.Queue(), threading.Event()
         self.busy, self.last_error = False, None
         self.worker = None
-        shell = ttk.Frame(root)
+        # The sidebar and the pages share a draggable divider; the sidebar width is remembered.
+        shell = self.shell = ttk.Panedwindow(root, orient="horizontal")
         shell.pack(fill="both", expand=True)
         # Workflow sidebar: numbered steps (and, below them, room for catalog lists).
         self.sidebar = ttk.Frame(shell, style="Sidebar.TFrame", padding=(14, 20, 12, 14))
-        self.sidebar.pack(side="left", fill="y")
+        shell.add(self.sidebar, weight=0)
         self.brand = ttk.Label(self.sidebar, style="SidebarBrand.TLabel")
         self.brand.pack(anchor="w", padx=(6, 0), pady=(0, 6))
         self._apply_icons()
@@ -71,7 +72,8 @@ class CataPackApp:
         self.sidebar_extra = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
         self.sidebar_extra.pack(fill="both", expand=True, pady=(18, 0))
         content = ttk.Frame(shell, padding=(24, 18, 24, 14))
-        content.pack(side="left", fill="both", expand=True)
+        shell.add(content, weight=1)
+        self._restore_sidebar_width()
         header = ttk.Frame(content); header.pack(fill="x", pady=(0, 12))
         self.step_title, self.step_caption = tk.StringVar(), tk.StringVar()
         titles = ttk.Frame(header); titles.pack(side="left", fill="x", expand=True)
@@ -1715,8 +1717,27 @@ class CataPackApp:
             else: self.residuals.theme_changed()
         self._save_preferences()
 
+    SIDEBAR_WIDTH = (150, 640)  # limits, in 96-DPI pixels
+
+    def _restore_sidebar_width(self):
+        """Apply the saved sidebar width once the window has its size; keep it within limits."""
+        saved = self.preferences.get("sidebar_width")
+        low, high = self.SIDEBAR_WIDTH
+        def apply(_event=None):
+            if self.shell.winfo_width() < self.ui.px(low+300):
+                return
+            self.shell.unbind("<Configure>")
+            if isinstance(saved, (int, float)) and low <= saved <= high:
+                self.shell.sashpos(0, self.ui.px(saved))
+        self.shell.bind("<Configure>", apply)
+
+    def sidebar_width(self):
+        """Current sidebar width in 96-DPI pixels, within the allowed limits."""
+        low, high = self.SIDEBAR_WIDTH
+        return int(min(high, max(low, round(self.shell.sashpos(0)/self.ui.factor))))
+
     def _save_preferences(self):
-        preferences = {"theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
+        preferences = {"sidebar_width": self.sidebar_width(), "theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
                        "field_aspect": self.workspace.aspect.get(),
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
                        "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),

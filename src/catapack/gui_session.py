@@ -118,6 +118,14 @@ class CatalogList:
         bar = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=bar.set)
         self.tree.pack(side="left", fill="both", expand=True); bar.pack(side="right", fill="y")
+        # Names are shortened to the column width: redo it when the sidebar is resized.
+        self._width = None
+        def resized(event):
+            if event.width != self._width:
+                self._width = event.width
+                self.tree.column("#0", width=max(px(60), event.width-px(46)))
+                self.tree.after_idle(self.refresh)
+        self.tree.bind("<Configure>", resized, add="+")
         self.tree.bind("<<TreeviewSelect>>", self._selected)
         for sequence in ("<Button-3>", "<Button-2>" if app.root.tk.call("tk", "windowingsystem") == "aqua" else "<Shift-F10>"):
             self.tree.bind(sequence, self._context_menu)

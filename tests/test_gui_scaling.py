@@ -120,3 +120,42 @@ def test_midnight_sky_blues_theme_is_selectable_and_saved(app, tmp_path):
     assert app.workspace.figure.get_facecolor()[:3] == pytest.approx(tuple(int(palette["bg"][i:i+2], 16)/255 for i in (1, 3, 5)))
     assert json.loads((tmp_path/"ui.json").read_text(encoding="utf-8"))["theme"] == "Midnight Sky Blues"
     app.theme_name.set("Dark"); app.change_theme()
+
+
+def test_sidebar_width_is_draggable_and_remembered(tk_root, tmp_path):
+    import json
+    import tkinter as tk
+    import pandas as pd
+    from catapack import Catalog
+    from catapack.gui import CataPackApp
+    settings = tmp_path/"ui.json"
+    def open_app():
+        root = tk.Toplevel(tk_root); root.geometry("1400x800+0+0")
+        app = CataPackApp(root, settings_path=settings)
+        for _ in range(5):
+            root.update(); root.update_idletasks()
+        return app
+    app = open_app()
+    try:
+        name = "a_rather_long_catalog_file_name_for_the_sidebar.dat"
+        cats = [Catalog.from_dataframe(pd.DataFrame({"id": ["s"], "x": [1.], "y": [2.]}), id_column="id") for _ in range(2)]
+        app._accept_catalogs(cats, names=["reference.dat", name])
+        app.root.update()
+        narrow = app.catalog_list.tree.item("c0", "text")
+        app.shell.sashpos(0, app.ui.px(420))
+        for _ in range(5):
+            app.root.update(); app.root.update_idletasks()
+        assert app.sidebar_width() == 420
+        assert len(app.catalog_list.tree.item("c0", "text")) > len(narrow)  # less elided when wider
+        app.shell.sashpos(0, app.ui.px(5000))
+        app.root.update()
+        assert app.sidebar_width() <= app.SIDEBAR_WIDTH[1]
+        app.shell.sashpos(0, app.ui.px(420)); app.root.update()
+    finally:
+        app._close()
+    assert json.loads(settings.read_text())["sidebar_width"] == 420
+    again = open_app()
+    try:
+        assert again.sidebar_width() == 420
+    finally:
+        again._close()
