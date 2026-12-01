@@ -269,7 +269,14 @@ def test_role_suggestions_are_generic():
              ("ID", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"): ("", "", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"),
              ("source_id", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"): ("", "", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"),
              ("xcentroid", "ycentroid", "mag_flag", "magnitude", "sigma_mag"): ("xcentroid", "ycentroid", "", "", "magnitude", "sigma_mag"),
-             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", "")}
+             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", ""),
+             # Band names without a "mag" word.
+             ("n", "RA", "Dec", "g", "r"): ("", "", "RA", "Dec", "g", ""),
+             ("n", "RA", "Dec", "g_psf", "eg_psf", "gK", "r_psf", "er_psf"): ("", "", "RA", "Dec", "g_psf", "eg_psf"),
+             ("id", "x", "y", "V", "e_V", "I", "e_I"): ("x", "y", "", "", "V", "e_V"),
+             ("ra", "dec", "F606W", "F606W_err", "F814W"): ("", "", "ra", "dec", "F606W", "F606W_err"),
+             ("x", "y", "Ks", "sigKs"): ("x", "y", "", "", "Ks", "sigKs"),
+             ("x", "y", "radius", "rank"): ("x", "y", "", "", "", "")}
     for columns, expected in cases.items():
         guess = suggest_roles(columns)
         assert tuple(guess[k] for k in ("x", "y", "ra", "dec", "magnitude", "error")) == expected, columns

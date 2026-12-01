@@ -24,7 +24,11 @@ Detected roles are proposals made from column names only, with generic rules rat
 than names of particular surveys or instruments: an x/y pair with the same qualifier
 (`x`, `xpix`, `X_IMAGE`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
 a magnitude word (`mag`, `Vmag`, `MAG_AUTO`, `F606W_mag`) and its error (`e_Vmag`,
-`MAGERR_AUTO`, `F606W_err`). Always review them.
+`MAGERR_AUTO`, `F606W_err`). Without a magnitude word, a column named like a band is
+proposed (`g`, `r_psf`, `V`, `Ks`, `F606W`, `W1`), with its error (`e_g`, `eg_psf`,
+`g_err`). The *Band / system label* is never guessed, because equal labels declare
+comparable magnitudes: an instrumental `g` and a calibrated SDSS `g` are not.
+Always review them.
 
 Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
