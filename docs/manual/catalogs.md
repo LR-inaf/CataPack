@@ -20,6 +20,12 @@ scientific operations and exports are not restricted to the preview.
 | Start from | Copy roles from another file of the import or a loaded catalog | Detected, or a similar catalog |
 | Copy from previous file / Apply to all files | Reuse roles across files of the same format | Same-format batches |
 
+Detected roles are proposals made from column names only, with generic rules rather
+than names of particular surveys or instruments: an x/y pair with the same qualifier
+(`x`, `xpix`, `X_IMAGE`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
+a magnitude word (`mag`, `Vmag`, `MAG_AUTO`, `F606W_mag`) and its error (`e_Vmag`,
+`MAGERR_AUTO`, `F606W_err`). Always review them.
+
 Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
@@ -37,6 +43,22 @@ complete schema. Text detection inspects content; unusual layouts may need expli
 separator/header settings. A numeric first record is usually data, not column names.
 For headerless text, review the generated column names in the preview. Duplicate
 text header labels are disambiguated; select the displayed names after loading.
+
+Many astronomical tables keep the column names in a commented line above the data
+(`#  n  RA  Dec  g  r`). With **Header: Auto** the last non-empty comment line before
+the data supplies the names when it has exactly one distinct, non-numeric label per
+column; the preview reports the line it used. Otherwise **Setup / preview…** offers:
+
+| Field | Meaning |
+|---|---|
+| Names on line | File line (numbered under *File start*) holding the column names; a leading comment character there is removed |
+| Skip first lines | Lines at the start that are never data, whatever they contain; comment and blank lines just after them are skipped too |
+| Skip last lines | Non-blank lines at the end that are not data, such as a totals line |
+| Comment character | Default `#`. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data |
+
+From Python the same options are `header_line`, `skip_lines`, `skip_footer` and
+`comment` of `read_catalog`/`open_catalog`; they are kept in the catalog metadata so
+that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.
 
@@ -75,6 +97,7 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | Sampling priority | Geometric initialization | Smaller values rank first; blank uses the magnitude; not a full-data filtering rule |
 | Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as `0`; `none` keeps every value |
 | Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
+| Positional uncertainty | Optional, probabilistic matching only | Form, 1–3 columns, unit; see below |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs
 remain separate rows; source-row identity distinguishes them. Generated row indices
@@ -88,6 +111,27 @@ roles**, exact values such as `0` or `99.999` repeated in many rows of the ranki
 are pre-filled in *Ignore priority values* and reported; edit them, or type `none` when
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.
+
+**Positional uncertainty** declares position errors in whatever convention the
+catalog uses, distinct from the magnitude uncertainty:
+
+| Form | Columns | Meaning |
+|---|---|---|
+| axis | σx, σy[, ρ] | Per-axis standard deviations and optional correlation |
+| circular | σ | The same σ on both axes |
+| radial_rms | σ_r | Radial RMS (σ = σ_r/√2) |
+| confidence | r | Radius containing *Confidence %* of the positions |
+| ellipse | a, b, PA | 1σ semi-axes; position angle in degrees from north through east |
+
+Declare the **Unit** (`mas`, `arcsec`, `deg`, `pixel`, ...). Angular errors are
+east/north on the sky; for the axis form, **RA convention** says whether the first
+column is σ(α cos δ) (`cos_dec`), σ(α) as an angle (`angle`) or in seconds of time
+(`time_seconds`). Errors of a pixel comparison are propagated through the alignment
+into the reference plane. Rows with missing or non-positive values use the scatter
+fitted from the data. Only the probabilistic matching policy uses these roles, and it
+recalibrates them (a common scale and a systematic term), so errors that are too
+small or too large are corrected rather than trusted. Leave Form blank when a
+catalog has no position errors: they are not needed.
 
 The display plane in Fields & pairs changes the visualization, **not these roles**.
 Additional Combination catalogs can also receive roles here after loading.
@@ -114,6 +158,26 @@ CataPack does not chain comparisons or merge them into a cumulative master list.
   columns allow it.
 
 ![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
+
+## Duplicate detections
+
+The same source can appear twice in a catalog, for example when it was measured on
+overlapping exposures or chips and the measurements were not merged. In matching,
+such a pair makes the counterpart ambiguous. **Check duplicates** (Catalogs page)
+lists, for the reference and the selected comparison, the pairs closer than 5% of
+the mean source separation and flags as *probable duplicates* those whose magnitude
+and error values are identical: two distinct stars almost never share them exactly.
+Values ignored in Column roles (for example 0 or 99.999) never count as identical.
+The number of close pairs expected by chance at the catalog's density is shown for
+comparison. Nothing is removed. **Matching → Optimal parameters** also reports the
+probable duplicates of the comparison catalog within the search radius.
+
+```python
+from catapack import find_duplicates
+report = find_duplicates(xy, radius=0.5, unit="pixel",
+                         measurements=catalog.table[["mag_f606w", "mag_f814w"]])
+report.describe(); report.probable
+```
 
 ## Python import and export
 

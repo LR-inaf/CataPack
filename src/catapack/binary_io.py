@@ -55,6 +55,21 @@ def _text(values):
     return values
 
 
+def _table_to_pandas(table):
+    """Astropy Table → DataFrame keeping masked integers/booleans exact (older Astropy goes through float)."""
+    frame = table.to_pandas()
+    for name in table.colnames:
+        column = table[name]
+        mask = getattr(column, "mask", None)
+        if mask is None or column.dtype.kind not in "iub" or not np.any(mask) or getattr(column, "ndim", 1) != 1:
+            continue
+        data, mask = np.asarray(column.data), np.asarray(mask, dtype=bool)
+        data = data.astype(data.dtype.newbyteorder("="))  # FITS is big-endian; pandas arrays need native order
+        frame[name] = (pd.arrays.BooleanArray(data.astype(bool), mask) if column.dtype.kind == "b"
+                       else pd.arrays.IntegerArray(data, mask))
+    return frame
+
+
 def _restore(table, payload):
     if payload:
         for col in table:
@@ -151,6 +166,14 @@ def _write_binary(catalog, path, *, format=None, overwrite=False):
                 except UnicodeEncodeError as exc:
                     raise CatalogError("FITS text columns require ASCII; use Parquet/HDF5 for Unicode.") from exc
         table = Table.from_pandas(frame)
+        for col in frame:
+            series = frame[col]
+            if isinstance(series.dtype, pd.api.extensions.ExtensionDtype) and (
+                    pd.api.types.is_bool_dtype(series.dtype) or pd.api.types.is_integer_dtype(series.dtype)):
+                # Nullable booleans/integers: explicit data + mask (older Astropy/pandas give object columns).
+                values = series.fillna(False if pd.api.types.is_bool_dtype(series.dtype) else 0).to_numpy(
+                    dtype=bool if pd.api.types.is_bool_dtype(series.dtype) else series.dtype.numpy_dtype)
+                table.replace_column(col, MaskedColumn(values, name=col, mask=series.isna().to_numpy()))
         for col in frame:
             if pd.api.types.is_string_dtype(frame[col].dtype) or frame[col].dtype == object:
                 series = frame[col]
@@ -319,7 +342,7 @@ class BinaryCatalogSource:
                         # bounded row slice, not the entire exported catalog.
                         sliced = fits.BinTableHDU(data=hdus[self.hdu].data[start:start+batch_size],
                                                  header=hdus[self.hdu].header)
-                        part = Table.read(sliced)[storage].to_pandas()
+                        part = _table_to_pandas(Table.read(sliced)[storage])
                         yield self._catalog(part.drop(columns=ROW), start, part[ROW].to_numpy(), physical)
                 else:
                     for start in range(0, self.nrows, batch_size):
@@ -331,7 +354,7 @@ class BinaryCatalogSource:
                                 tab.replace_column(col, MaskedColumn(tab[col], mask=np.asarray(tab[col]) == sentinel))
                         if any(tab[c].ndim != 1 for c in selected):
                             raise CatalogError("Vector-valued FITS columns need an explicit scalar mapping.")
-                        yield self._catalog(tab.to_pandas(), start, physical=physical)
+                        yield self._catalog(_table_to_pandas(tab), start, physical=physical)
         else:
             h5py = _dependency("h5py")
             with h5py.File(self.path, "r") as handle:

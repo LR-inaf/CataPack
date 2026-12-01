@@ -133,4 +133,4 @@ def align_from_pairs(moving, reference, pairs, *, degree=1, unit="pixel", refine
                           "residual_x": residuals[:, 0], "residual_y": residuals[:, 1],
                           "distance": np.linalg.norm(residuals, axis=1),
                           "control_pair": [int(a) in fixed_m for a in all_m]})
-    return AlignmentResult(fit, table, trials=0, converged=converged, initialization="manual pairs")
+    return AlignmentResult(fit, table, trials=0, converged=converged, initialization="manual pairs", moving_xy=moving)

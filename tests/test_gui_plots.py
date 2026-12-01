@@ -78,3 +78,19 @@ def test_gui_manual_pick_zoom_residuals_and_theme(tmp_path, tk_root):
         assert len(app.left) == len(app.right) == 70
     finally:
         app._close()
+
+
+def test_manual_fit_offers_degrees_up_to_nine(tk_root, tmp_path):
+    import tkinter as tk
+    from tkinter import ttk
+    from catapack.gui import CataPackApp
+    app = CataPackApp(tk.Toplevel(tk_root), settings_path=tmp_path/"ui.json")
+    try:
+        def walk(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from walk(child)
+        box = next(w for w in walk(app.visual_tab) if isinstance(w, ttk.Combobox) and str(w.cget("textvariable")) == str(app.workspace.degree))
+        assert [int(v) for v in box.cget("values")] == list(range(1, 10))
+    finally:
+        app._close()

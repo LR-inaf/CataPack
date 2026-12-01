@@ -77,6 +77,76 @@ register_catalogs
 
 .. autofunction:: catapack.register_catalogs
 
+DuplicateReport
+---------------
+
+.. autoclass:: catapack.DuplicateReport
+   :members:
+   :undoc-members:
+
+find_duplicates
+---------------
+
+.. autofunction:: catapack.find_duplicates
+
+ProbabilisticMatch
+------------------
+
+.. autoclass:: catapack.ProbabilisticMatch
+   :members:
+   :undoc-members:
+
+counterparts_planar
+-------------------
+
+.. autofunction:: catapack.counterparts_planar
+
+counterparts_sky
+----------------
+
+.. autofunction:: catapack.counterparts_sky
+
+position_covariance
+-------------------
+
+.. autofunction:: catapack.position_covariance
+
+AlignmentAdvice
+---------------
+
+.. autoclass:: catapack.AlignmentAdvice
+   :members:
+   :undoc-members:
+
+DegreeStudy
+-----------
+
+.. autoclass:: catapack.DegreeStudy
+   :members:
+   :undoc-members:
+
+DistortionMap
+-------------
+
+.. autoclass:: catapack.DistortionMap
+   :members:
+   :undoc-members:
+
+auto_align
+----------
+
+.. autofunction:: catapack.auto_align
+
+distortion_map
+--------------
+
+.. autofunction:: catapack.distortion_map
+
+select_degree
+-------------
+
+.. autofunction:: catapack.select_degree
+
 Catalog
 -------
 

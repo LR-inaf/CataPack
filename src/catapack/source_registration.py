@@ -6,7 +6,7 @@ import tempfile
 import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
-from .alignment import PlateTransform, TangentPlane, align, _design, _powers, AlignmentError
+from .alignment import MAX_DEGREE, PlateTransform, TangentPlane, align, _design, _powers, AlignmentError
 from .catalog import Catalog
 from .disk import crossmatch_to_disk, DiskMatchResult, checkpoint, publish
 from .storage import DiskCatalog
@@ -97,7 +97,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
     Priority column names select bounded bright samples; absent priorities use
     reservoir samples and may fail when common stars are underrepresented.
     """
-    if (degree not in range(1,6) or max_iter < 1 or not np.isfinite(tolerance) or tolerance <= 0):
+    if (degree not in range(1,MAX_DEGREE+1) or max_iter < 1 or not np.isfinite(tolerance) or tolerance <= 0):
         raise AlignmentError("Invalid degree, iterations or tolerance.")
     directory = Path(directory)
     if directory.exists(): raise FileExistsError(directory)
@@ -132,7 +132,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
             matched = crossmatch_to_disk(m,ref,target,radius=tolerance,policy="unique",batch_size=batch_size,
                     working_memory_mb=working_memory_mb,max_candidates=max_candidates,cancel=cancel,workers=workers,
                     _planar=((moving_columns,model),(reference_columns,None)))
-            R=B=None; count=0
+            R=B=None; count=0; low=np.full(2,np.inf); high=np.full(2,-np.inf)
             for block in matched.iter_batches(batch_size=batch_size):
                 checkpoint(cancel)
                 mc = m.get_rows(block.left_index.to_numpy())
@@ -144,13 +144,19 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
                 keep = np.linalg.norm(model.apply(x)-y,axis=1) <= tolerance
                 design,y = design[keep],y[keep]
                 if not len(y): continue
+                low=np.minimum(low,x[keep].min(axis=0)); high=np.maximum(high,x[keep].max(axis=0))
                 stack = design if R is None else np.vstack((R,design))
                 targets = y if B is None else np.vstack((B,y))
                 Q,R = np.linalg.qr(stack,mode="reduced"); B=Q.T@targets; count+=len(y)
             if R is None or count < max(6,nterms) or np.linalg.matrix_rank(R) < nterms:
                 raise AlignmentError("Insufficient independent disk correspondences for model refinement.")
             coefficients = np.linalg.lstsq(R,B,rcond=None)[0]
-            new = PlateTransform(degree,center,scale,coefficients,"arcsec" if plane else "pixel",plane)
+            # Streamed pairs are not kept in memory: the valid domain is their bounding box.
+            domain = {"bounds":[float(low[0]),float(high[0]),float(low[1]),float(high[1])],"hull":None}
+            if degree > 1:
+                # Leading QR block: least squares on the design columns 1, x, y alone (the affine fit).
+                domain["affine"] = np.linalg.solve(R[:3,:3],B[:3]).tolist()
+            new = PlateTransform(degree,center,scale,coefficients,"arcsec" if plane else "pixel",plane,domain)
             delta = np.max(np.linalg.norm(new.apply(ms.table[list(moving_columns)].to_numpy(float))-model.apply(ms.table[list(moving_columns)].to_numpy(float)),axis=1))
             model = new
             shutil.rmtree(target)

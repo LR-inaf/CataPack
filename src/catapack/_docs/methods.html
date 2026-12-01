@@ -284,9 +284,27 @@ both selected inputs already have consistent declared sky positions. Manual
 controls are explicit user confirmations, not discovered hypotheses.</p>
 <p><strong>Model:</strong> degree 1 is affine (translation plus a general 2×2 linear mapping).
 The total-degree polynomial basis begins <code class="docutils literal notranslate"><span class="pre">1,</span> <span class="pre">x,</span> <span class="pre">y,</span> <span class="pre">x²,</span> <span class="pre">xy,</span> <span class="pre">y²,</span> <span class="pre">...</span></code> after input
-centering/scaling. A degree d model has <code class="docutils literal notranslate"><span class="pre">(d+1)(d+2)/2</span></code> terms per output axis.
-Higher degrees need more well-distributed pairs and can extrapolate badly. Rank
-deficiency or near-collinearity can make a fit invalid despite numerous pairs.</p>
+centering/scaling, up to degree 9. A degree d model has <code class="docutils literal notranslate"><span class="pre">(d+1)(d+2)/2</span></code> terms per
+output axis (55 at degree 9); plan on about ten well-distributed pairs per term.
+Rank deficiency or near-collinearity can make a fit invalid despite numerous pairs.</p>
+<p>High degrees are useful to describe or inspect the distortion of an imperfectly
+calibrated instrument, but they have two limits. A polynomial is constrained only
+where the fitted pairs lie: each model records the convex hull of those pairs as
+its <em>valid domain</em> (the bounding box for streamed disk registrations), and sources
+outside it are reported as extrapolated — with a reference covering part of the
+comparison field this can be most of the catalog, and high-order terms grow very
+fast there. Outside the domain a model of degree &gt; 1 is therefore continued rather
+than evaluated: the affine fit of the same pairs carries the positions, plus the
+departure from it measured at the nearest domain boundary point, continued along its
+tangent for extent/(2·degree) and held constant beyond. Positions stay continuous at
+the boundary and grow only linearly away from it, instead of by many degrees for a
+small deep reference and a wide comparison. <code class="docutils literal notranslate"><span class="pre">PlateTransform.extrapolation</span> <span class="pre">=</span> <span class="pre">&quot;polynomial&quot;</span></code> evaluates the polynomial everywhere. And a flexible polynomial fits any smooth residual field, including
+real signals such as a spatially varying mean proper motion between epochs; with no
+epoch propagation those are absorbed into the &quot;distortion&quot;. Check residuals on stars
+not used in the fit before trusting a high degree. Note that a single global
+polynomial cannot represent the gap between the chips of a two-chip detector.</p>
+<p>The WCS export keeps its own TAN-SIP order, limited to 2–5 by the FITS SIP
+convention and fitted separately; it does not inherit the alignment degree.</p>
 <p><strong>Rejection:</strong> radial residual is <code class="docutils literal notranslate"><span class="pre">r</span> <span class="pre">=</span> <span class="pre">sqrt(Δx²</span> <span class="pre">+</span> <span class="pre">Δy²)</span></code>. Iterative clipping uses a
 threshold based on <code class="docutils literal notranslate"><span class="pre">median(r)</span> <span class="pre">+</span> <span class="pre">sigma</span> <span class="pre">×</span> <span class="pre">robust_scale</span></code>, where robust_scale uses
 <code class="docutils literal notranslate"><span class="pre">1.4826</span> <span class="pre">×</span> <span class="pre">median(abs(r</span> <span class="pre">−</span> <span class="pre">median(r)))</span></code> with a numerical floor. RANSAC repeatedly
@@ -298,6 +316,59 @@ repeatable; it cannot make unsuitable correspondences scientifically correct.</p
 radius search. They do not change the geometry or fit a model. ICP instead refines
 an existing approximate transformation by alternating nearby-pair selection and
 fit; without a good initial estimate it can converge to the wrong association.</p>
+</section>
+<section id="probabilistic-counterparts">
+<h2>Probabilistic counterparts<a class="headerlink" href="#probabilistic-counterparts" title="Link to this heading">¶</a></h2>
+<p>A fixed radius accepts every neighbor inside it, true or not. The probabilistic
+model instead gives each candidate a posterior probability of being the same
+source, so that the matches can be accepted at a stated fraction of expected false
+matches. Only positions are required; it works for catalogs from any instrument.</p>
+<p>For a reference source <em>i</em> and a comparison candidate <em>k</em> at offset <strong>d</strong>:</p>
+<ul class="simple">
+<li><p><strong>Same object:</strong> <strong>d</strong> follows a bivariate Student-t with scale matrix
+Σ = s²(Σ_ref + Σ_cmp) + τ²I and ν degrees of freedom (a Gaussian when ν = ∞),
+truncated to the search radius. Σ_ref and Σ_cmp are optional declared positional
+covariances, in any form (per-axis, circular, radial RMS, confidence radius,
+error ellipse; RA errors in angle, α cos δ or seconds of time). Without them,
+τ is fitted from the candidates, per quantile bin of the comparison magnitude
+when magnitudes are supplied. With them, their scale s and a systematic τ are
+fitted, so wrong declared errors are recalibrated rather than trusted.</p></li>
+<li><p><strong>Chance neighbor:</strong> a Poisson process with the local density of the comparison
+catalog around the reference source: a k-nearest-neighbor estimate (k = 30)
+corrected for the part of the neighborhood outside the comparison footprint
+(an occupancy grid with enclosed holes filled), floored at 10% of the global
+density.</p></li>
+<li><p><strong>Posterior</strong> (Sutherland &amp; Saunders; NWAY): with likelihood ratio LR = f/ρ and
+the prior π, the fraction of reference sources inside the comparison footprint
+that have a counterpart,
+P(k | i) = π LR_ik / [(1 − π) + π Σ_l LR_il].</p></li>
+</ul>
+<p><strong>Coordinate grids.</strong> Catalogs that store positions with limited precision (for
+example RA and Dec in single precision: 55 mas steps in RA near 180°) make true
+pairs differ by zero or whole grid steps. The grid of each coordinate column is
+detected from the values themselves, and its rounding variance (step²/12 per
+catalog) is a lower bound on the scatter of each axis, so pairs one step apart remain
+plausible instead of being rejected as outliers.</p>
+<p><strong>Elliptical scatter.</strong> With at least 300 likely counterparts the scatter of true
+pairs may also be an ellipse (a fitted shape of unit area and its orientation),
+kept only when the likelihood improves clearly; elongated PSFs, axis-dependent
+errors or coordinate grids produce it.</p>
+<p>π, τ (or s and the systematic term) are fitted by EM on the candidates. Student-t
+tails are tried (ν from 30 down to 1.5) only when there are at least 300 likely
+counterparts, and kept only when the likelihood improves clearly; heavy tails are
+common between real catalogs (blends, centroid outliers, residual proper
+motions). The search radius is six core scales, extended to contain 99% of a
+fitted heavy tail (at most 15 core scales). With fewer than 30 likely
+counterparts nothing is calibrated: the supplied σ is used and the result says so.</p>
+<p><strong>Acceptance.</strong> Posteriors are first normalized on the comparison side, so that no
+comparison source is claimed more than once in expectation, and pairs are assigned
+one to one by decreasing probability. Then the largest set of assigned pairs whose
+expected false fraction Σ(1 − P)/N does not exceed α is accepted (a Bayesian false
+discovery rate). <strong>Null test:</strong> the comparison catalog is shifted by three search
+radii in eight directions and matched again with the fitted model; every pair
+accepted there is a chance acceptance, independently of the model's own Σ(1 − P).</p>
+<p>Matching is directional: the reference is the catalog whose sources receive a
+counterpart or none. Positions are compared as supplied (no epoch propagation).</p>
 </section>
 <section id="statistics-and-scientific-caution">
 <h2>Statistics and scientific caution<a class="headerlink" href="#statistics-and-scientific-caution" title="Link to this heading">¶</a></h2>
@@ -395,6 +466,7 @@ defaults or that an external RANSAC implementation is called.</p>
 <li><a class="reference internal" href="#">Methods and interpretation</a><ul>
 <li><a class="reference internal" href="#coordinates-and-projection">Coordinates and projection</a></li>
 <li><a class="reference internal" href="#discovery-model-rejection-and-assignment-are-separate">Discovery, model, rejection and assignment are separate</a></li>
+<li><a class="reference internal" href="#probabilistic-counterparts">Probabilistic counterparts</a></li>
 <li><a class="reference internal" href="#statistics-and-scientific-caution">Statistics and scientific caution</a></li>
 <li><a class="reference internal" href="#photometric-statistics">Photometric statistics</a></li>
 <li><a class="reference internal" href="#further-reading">Further reading</a></li>

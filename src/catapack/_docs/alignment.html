@@ -396,6 +396,53 @@ The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.</p>
 </section>
+<section id="auto-align-data-driven-settings">
+<h2>Auto-align: data-driven settings<a class="headerlink" href="#auto-align-data-driven-settings" title="Link to this heading">¶</a></h2>
+<p><strong>Auto-align</strong> on the Alignment step chooses the settings from the data instead of
+asking for them. Set a generous <strong>Plane tolerance</strong> (or <strong>Initial search tolerance</strong>,
+used only as the starting radius) and, if needed, <strong>Auto-align up to degree</strong>
+(default 7, at most 9), then press <strong>Auto-align</strong>. When it finishes, the chosen
+tolerance, degree, sample size, initialization and outlier rejection are written
+into the fields, and the summary line reports the degree, tolerance, residual scale,
+pair count and any warnings. Each comparison keeps its own chosen settings: selecting
+another catalog in the sidebar shows that catalog's settings. <strong>Auto-align all</strong> does
+the same for every comparison catalog. <strong>Align catalogs</strong> and <strong>Align all</strong> still use
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run.</p>
+<p>The same procedure is available from Python:
+<code class="docutils literal notranslate"><span class="pre">catapack.auto_align(moving_xy,</span> <span class="pre">reference_xy,</span> <span class="pre">tolerance=...,</span> <span class="pre">unit=...)</span></code> runs the
+two-pass Auto-align and returns the final <code class="docutils literal notranslate"><span class="pre">AlignmentResult</span></code> plus an
+<code class="docutils literal notranslate"><span class="pre">AlignmentAdvice</span></code> with the chosen settings and the evidence behind them:</p>
+<ul class="simple">
+<li><p><strong>Pass 1</strong> registers an affine model with an escalating initialization (60, 80,
+120 and 160 sampled stars, more trials, then local triangles) and accepts it only
+if the pairs found clearly exceed the number expected from chance coincidences,
+counted within the scale of the separations actually found (five times their
+typical value), so that a generous initial radius in a dense field is not mistaken
+for chance.
+<code class="docutils literal notranslate"><span class="pre">tolerance</span></code> is the initial search radius: generous values are fine. A radius that
+truncates the separations of true pairs (five times their typical value exceeds
+it), or keeps too few pairs for the degree study, is doubled up to four times while
+the extra pairs clearly exceed the extra chance pairs; the summary notes the
+widened value. In the GUI, sky-seeded runs start from at least the Matching radius
+that found the seeds, so a Plane tolerance narrowed by hand does not stop
+Auto-align.</p></li>
+<li><p><strong>Degree</strong>: <code class="docutils literal notranslate"><span class="pre">select_degree</span></code> fits degrees 1 to 7 (<code class="docutils literal notranslate"><span class="pre">max_degree</span></code>, up to 9) on the
+pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
+grids, so that every star has a held-out error for every degree. It keeps the lowest
+degree whose held-out RMS exceeds the best by no more than one standard error of the
+star-by-star (paired) difference, or 0.5%; degrees with fewer than ten pairs per term
+are skipped. The study table also reports how far each degree
+departs from the affine model over the whole catalog, including outside the
+fitted pairs.</p></li>
+<li><p><strong>Tolerance</strong>: five times the robust held-out residual scale (never above the
+initial tolerance); <strong>rejection</strong>: RANSAC only for affine fits with more than 20%
+rejected candidates, otherwise clipping.</p></li>
+<li><p><strong>Pass 2</strong> refines from the pass-1 model with these settings and re-assesses once
+on the refined pairs.</p></li>
+</ul>
+<p>Only positions, optional sampling priorities and the plane unit are used. Review the
+warnings: higher degrees can absorb real signals such as differential proper motions.</p>
+</section>
 </section>
 
         </article>
@@ -458,6 +505,7 @@ protects existing columns against accidental replacement.</p>
 <li><a class="reference internal" href="#choose-settings-deliberately">Choose settings deliberately</a></li>
 <li><a class="reference internal" href="#run-and-assess">Run and assess</a></li>
 <li><a class="reference internal" href="#saving-results">Saving results</a></li>
+<li><a class="reference internal" href="#auto-align-data-driven-settings">Auto-align: data-driven settings</a></li>
 </ul>
 </li>
 </ul>

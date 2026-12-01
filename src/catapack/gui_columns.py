@@ -91,18 +91,23 @@ class ColumnRoleEditor:
                     ("Spatial reference",[("Use for alignment","spatial"),("Right ascension","ra"),("Declination","dec"),
                        ("RA unit","ra_unit"),("Dec unit","dec_unit"),("Position epoch","epoch"),
                        ("Native X column","x"),("Native Y column","y"),("Native plane unit","unit")]),
-                    ("Photometry",[("Magnitude","magnitude"),("Uncertainty (optional)","error"),("Sampling priority (optional)","priority"),("Ignore priority values","priority_exclude"),("Band / system label","band")])]
+                    ("Photometry",[("Magnitude","magnitude"),("Uncertainty (optional)","error"),("Sampling priority (optional)","priority"),("Ignore priority values","priority_exclude"),("Band / system label","band")]),
+                    ("Positional uncertainty (optional)",[("Form","pos_err_form"),("Column 1","pos_err_a"),("Column 2","pos_err_b"),
+                       ("Column 3","pos_err_c"),("Unit","pos_err_unit"),("Confidence %","pos_err_percent"),("RA convention","pos_err_ra")])]
             for title,items in groups:
                 box=ttk.LabelFrame(page,text=title,padding=5);box.pack(fill="x",pady=3)
                 hint(box,{"Identity":"Choose an exact external identifier, or keep the generated local row index. IDs can repeat; rows remain independently identifiable.",
                           "Spatial reference":"Declare sky and/or native coordinate columns here. The active Sky/XY reference drives fitting; sky matching may still use declared RA/Dec independently. Units describe stored values and are not inferred from names.",
-                          "Photometry":"Choose primary measurements and optional uncertainties. Sampling priority ranks initialization stars separately from photometry; Ignore priority values excludes explicit sentinels only from that initial sample."}[title],self.app)
+                          "Photometry":"Choose primary measurements and optional uncertainties. Sampling priority ranks initialization stars separately from photometry; Ignore priority values excludes explicit sentinels only from that initial sample.",
+                          "Positional uncertainty (optional)":"Declared position errors, used only by the probabilistic matching policy, which recalibrates them against the data. Leave Form blank if the catalog has none: the scatter is then fitted from the catalogs themselves."}[title],self.app)
                 for label,name in items:
                     row=ttk.Frame(box);row.pack(fill="x",pady=2);row.columnconfigure(1,weight=1)
                     caption=ttk.Label(row,text=label,wraplength=115,width=17);caption.grid(row=0,column=0,sticky="w",padx=(0,4))
                     choices=(["None","Sky","XY"] if name=="spatial" else
-                             list(dict.fromkeys([values[name],"deg","hourangle","rad","arcsec"])) if name.endswith("_unit") else ["",*names])
-                    widget=(ttk.Entry(row,textvariable=self.fields[key][name],width=1) if name in ("epoch","unit","priority_exclude","band") else
+                             ["","axis","circular","radial_rms","confidence","ellipse"] if name=="pos_err_form" else
+                             ["cos_dec","angle","time_seconds"] if name=="pos_err_ra" else
+                             list(dict.fromkeys([values[name],"deg","hourangle","rad","arcsec"])) if name in ("ra_unit","dec_unit") else ["",*names])
+                    widget=(ttk.Entry(row,textvariable=self.fields[key][name],width=1) if name in ("epoch","unit","priority_exclude","band","pos_err_unit","pos_err_percent") else
                             ttk.Combobox(row,textvariable=self.fields[key][name],values=choices,state="readonly",width=1))
                     widget.grid(row=0,column=1,sticky="ew");self.widgets.append(widget)
                     description=field_help({"id_column":"id","magnitude":"mag"}.get(name,name))

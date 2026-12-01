@@ -38,3 +38,30 @@ def test_cli_triangle_align(tmp_path, capsys):
     assert main(["align",str(moving),str(target),"--moving-id","id","--reference-id","id",
                  "--strategy","icp","--initial-model",str(model),"--tolerance",".01",
                  "--output",str(tmp_path/"icp.parquet"),"--model",str(tmp_path/"icp.json"),"--pairs",str(tmp_path/"icp.csv")])==0
+
+
+def test_cli_auto_align_and_probabilistic_match(tmp_path, capsys):
+    import json
+    import pandas as pd
+    rng = np.random.default_rng(21)
+    xy = rng.uniform(0, 1000, (1500, 2)); mag = rng.uniform(15, 22, 1500); has = rng.random(1500) < .8
+    angle = np.deg2rad(12); rotation = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    moved = np.vstack([(xy[has]-500)@rotation.T*1.1+rng.normal(0, .05, (has.sum(), 2)), rng.uniform(-600, 600, (800, 2))])
+    pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1], "mag": mag}).to_csv(tmp_path/"ref.csv", index=False)
+    pd.DataFrame({"x": moved[:, 0], "y": moved[:, 1], "mag": np.r_[mag[has], rng.uniform(15, 22, 800)]}).to_csv(tmp_path/"cmp.csv", index=False)
+    assert main(["align", str(tmp_path/"cmp.csv"), str(tmp_path/"ref.csv"), "--tolerance", "3", "--auto",
+                 "--moving-priority", "mag", "--reference-priority", "mag", "--output", str(tmp_path/"aligned.csv"),
+                 "--model", str(tmp_path/"model.json"), "--pairs", str(tmp_path/"pairs.csv")]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["diagnostics"]["auto_align"]["settings"]["degree"] == 1 and summary["pairs"] > .95*has.sum()
+    assert main(["align", str(tmp_path/"cmp.csv"), str(tmp_path/"ref.csv"), "--tolerance", "3", "--auto", "--disk",
+                 "--output", str(tmp_path/"disk")]) == 2
+    capsys.readouterr()
+    assert main(["match", str(tmp_path/"ref.csv"), str(tmp_path/"aligned.csv"), "--plane", "--radius", "2",
+                 "--right-x", "x_aligned", "--right-y", "y_aligned", "--policy", "probabilistic",
+                 "--false-matches", "0.5", "--right-mag", "mag", "--output", str(tmp_path/"match")]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["config"]["policy"] == "probabilistic" and result["config"]["alpha"] == .005
+    assert abs(result["accepted_pairs"]-has.sum()) < .05*has.sum()
+    assert main(["match", str(tmp_path/"ref.csv"), str(tmp_path/"aligned.csv"), "--plane", "--radius", "2",
+                 "--right-mag", "mag", "--output", str(tmp_path/"m2")]) == 2

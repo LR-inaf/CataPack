@@ -236,3 +236,37 @@ def test_reset_fields_restore_defaults_and_keep_results(session):
     assert app.match_mode.get() == "Auto" and app.fields["policy"].get() == "unique"
     assert app.match_unit.get() == "pixel" and app.fields["radius"].get() == "1.0"  # Auto → aligned pixel plane
     assert app.match_radii == {"arcsec": "0.3", "pixel": "1.0"} and app.alignment is alignment
+
+
+def test_auto_align_writes_and_restores_per_catalog_settings(session):
+    app, _ = session
+    app.fields["tolerance"].set("5")
+    app.align_catalogs(auto=True); wait(app, 120)
+    assert app.last_error is None and app.alignment.diagnostics["auto_align"]["settings"]["degree"] == 1
+    chosen = float(app.fields["tolerance"].get())
+    assert chosen < 1 and float(app.fields["initial_tolerance"].get()) == 5
+    assert app.align_info.get().startswith("Auto-align: degree 1")
+    app.reset_alignment_fields()
+    assert app.fields["initial_tolerance"].get() == "" and app.fields["auto_max_degree"].get() == "7"
+    app.fields["tolerance"].set("5")
+    app.align_all(auto=True); wait(app, 240)
+    done = [e for e in app.comparisons if e.alignment is not None]
+    assert [e.name for e in done] == ["f1", "f2", "f3"] and app.comparisons[3].error
+    assert all("auto_align" in e.alignment.diagnostics for e in done)
+    app.fields["tolerance"].set("9"); app.select_comparison(1)
+    assert float(app.fields["tolerance"].get()) == pytest.approx(app.comparisons[1].alignment.diagnostics["auto_align"]["settings"]["tolerance"], rel=1e-3)
+    assert "Auto-align settings" in app.align_info.get()
+
+
+def test_role_suggestions_are_generic():
+    from catapack.gui_roles import suggest_roles
+    cases = {("RAJ2000", "DEJ2000", "Vmag", "e_Vmag", "Bmag"): ("", "", "RAJ2000", "DEJ2000", "Vmag", "e_Vmag"),
+             ("X_IMAGE", "Y_IMAGE", "MAG_AUTO", "MAGERR_AUTO", "FLAGS"): ("X_IMAGE", "Y_IMAGE", "", "", "MAG_AUTO", "MAGERR_AUTO"),
+             ("ra(1)", "dec(2)", "x(3)", "y(4)", "m6061c(6)"): ("x(3)", "y(4)", "ra(1)", "dec(2)", "", ""),
+             ("ID", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"): ("", "", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"),
+             ("source_id", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"): ("", "", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"),
+             ("xcentroid", "ycentroid", "mag_flag", "magnitude", "sigma_mag"): ("xcentroid", "ycentroid", "", "", "magnitude", "sigma_mag"),
+             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", "")}
+    for columns, expected in cases.items():
+        guess = suggest_roles(columns)
+        assert tuple(guess[k] for k in ("x", "y", "ra", "dec", "magnitude", "error")) == expected, columns

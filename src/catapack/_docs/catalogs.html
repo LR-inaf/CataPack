@@ -304,6 +304,11 @@ scientific operations and exports are not restricted to the preview.</p>
 </tbody>
 </table>
 </div>
+<p>Detected roles are proposals made from column names only, with generic rules rather
+than names of particular surveys or instruments: an x/y pair with the same qualifier
+(<code class="docutils literal notranslate"><span class="pre">x</span></code>, <code class="docutils literal notranslate"><span class="pre">xpix</span></code>, <code class="docutils literal notranslate"><span class="pre">X_IMAGE</span></code>, <code class="docutils literal notranslate"><span class="pre">x(3)</span></code>), common RA/Dec spellings (<code class="docutils literal notranslate"><span class="pre">ra</span></code>, <code class="docutils literal notranslate"><span class="pre">RAJ2000</span></code>, <code class="docutils literal notranslate"><span class="pre">alpha</span></code>),
+a magnitude word (<code class="docutils literal notranslate"><span class="pre">mag</span></code>, <code class="docutils literal notranslate"><span class="pre">Vmag</span></code>, <code class="docutils literal notranslate"><span class="pre">MAG_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_mag</span></code>) and its error (<code class="docutils literal notranslate"><span class="pre">e_Vmag</span></code>,
+<code class="docutils literal notranslate"><span class="pre">MAGERR_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_err</span></code>). Always review them.</p>
 <p>Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
@@ -319,7 +324,37 @@ Parquet and supported HDF5 datasets/column groups. File extension alone is not a
 complete schema. Text detection inspects content; unusual layouts may need explicit
 separator/header settings. A numeric first record is usually data, not column names.
 For headerless text, review the generated column names in the preview. Duplicate
-text header labels are disambiguated; select the displayed names after loading.
+text header labels are disambiguated; select the displayed names after loading.</p>
+<p>Many astronomical tables keep the column names in a commented line above the data
+(<code class="docutils literal notranslate"><span class="pre">#</span>&#160; <span class="pre">n</span>&#160; <span class="pre">RA</span>&#160; <span class="pre">Dec</span>&#160; <span class="pre">g</span>&#160; <span class="pre">r</span></code>). With <strong>Header: Auto</strong> the last non-empty comment line before
+the data supplies the names when it has exactly one distinct, non-numeric label per
+column; the preview reports the line it used. Otherwise <strong>Setup / preview…</strong> offers:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Names on line</p></td>
+<td><p>File line (numbered under <em>File start</em>) holding the column names; a leading comment character there is removed</p></td>
+</tr>
+<tr class="row-odd"><td><p>Skip first lines</p></td>
+<td><p>Lines at the start that are never data, whatever they contain; comment and blank lines just after them are skipped too</p></td>
+</tr>
+<tr class="row-even"><td><p>Skip last lines</p></td>
+<td><p>Non-blank lines at the end that are not data, such as a totals line</p></td>
+</tr>
+<tr class="row-odd"><td><p>Comment character</p></td>
+<td><p>Default <code class="docutils literal notranslate"><span class="pre">#</span></code>. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>From Python the same options are <code class="docutils literal notranslate"><span class="pre">header_line</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_lines</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_footer</span></code> and
+<code class="docutils literal notranslate"><span class="pre">comment</span></code> of <code class="docutils literal notranslate"><span class="pre">read_catalog</span></code>/<code class="docutils literal notranslate"><span class="pre">open_catalog</span></code>; they are kept in the catalog metadata so
+that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.</p>
 <p><strong>Profile <code class="docutils literal notranslate"><span class="pre">hugs</span></code></strong> is only for the supported HUGS text schema, such as the supplied
@@ -391,6 +426,10 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 <td><p>Combine all by band</p></td>
 <td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span> <span class="pre">(Vega)</span></code>; equal labels declare comparable magnitudes</p></td>
 </tr>
+<tr class="row-even"><td><p>Positional uncertainty</p></td>
+<td><p>Optional, probabilistic matching only</p></td>
+<td><p>Form, 1–3 columns, unit; see below</p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -406,6 +445,49 @@ roles</strong>, exact values such as <code class="docutils literal notranslate">
 are pre-filled in <em>Ignore priority values</em> and reported; edit them, or type <code class="docutils literal notranslate"><span class="pre">none</span></code> when
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.</p>
+<p><strong>Positional uncertainty</strong> declares position errors in whatever convention the
+catalog uses, distinct from the magnitude uncertainty:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Form</p></th>
+<th class="head"><p>Columns</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>axis</p></td>
+<td><p>σx, σy[, ρ]</p></td>
+<td><p>Per-axis standard deviations and optional correlation</p></td>
+</tr>
+<tr class="row-odd"><td><p>circular</p></td>
+<td><p>σ</p></td>
+<td><p>The same σ on both axes</p></td>
+</tr>
+<tr class="row-even"><td><p>radial_rms</p></td>
+<td><p>σ_r</p></td>
+<td><p>Radial RMS (σ = σ_r/√2)</p></td>
+</tr>
+<tr class="row-odd"><td><p>confidence</p></td>
+<td><p>r</p></td>
+<td><p>Radius containing <em>Confidence %</em> of the positions</p></td>
+</tr>
+<tr class="row-even"><td><p>ellipse</p></td>
+<td><p>a, b, PA</p></td>
+<td><p>1σ semi-axes; position angle in degrees from north through east</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Declare the <strong>Unit</strong> (<code class="docutils literal notranslate"><span class="pre">mas</span></code>, <code class="docutils literal notranslate"><span class="pre">arcsec</span></code>, <code class="docutils literal notranslate"><span class="pre">deg</span></code>, <code class="docutils literal notranslate"><span class="pre">pixel</span></code>, ...). Angular errors are
+east/north on the sky; for the axis form, <strong>RA convention</strong> says whether the first
+column is σ(α cos δ) (<code class="docutils literal notranslate"><span class="pre">cos_dec</span></code>), σ(α) as an angle (<code class="docutils literal notranslate"><span class="pre">angle</span></code>) or in seconds of time
+(<code class="docutils literal notranslate"><span class="pre">time_seconds</span></code>). Errors of a pixel comparison are propagated through the alignment
+into the reference plane. Rows with missing or non-positive values use the scatter
+fitted from the data. Only the probabilistic matching policy uses these roles, and it
+recalibrates them (a common scale and a systematic term), so errors that are too
+small or too large are corrected rather than trusted. Leave Form blank when a
+catalog has no position errors: they are not needed.</p>
 <p>The display plane in Fields &amp; pairs changes the visualization, <strong>not these roles</strong>.
 Additional Combination catalogs can also receive roles here after loading.</p>
 </section>
@@ -431,6 +513,25 @@ Added catalogs receive the selected comparison's roles automatically when their
 columns allow it.</p></li>
 </ul>
 <p><img alt="Catalog roles with synthetic inputs in the dark theme" src="_images/gui-catalogs-dark.png" /></p>
+</section>
+<section id="duplicate-detections">
+<h2>Duplicate detections<a class="headerlink" href="#duplicate-detections" title="Link to this heading">¶</a></h2>
+<p>The same source can appear twice in a catalog, for example when it was measured on
+overlapping exposures or chips and the measurements were not merged. In matching,
+such a pair makes the counterpart ambiguous. <strong>Check duplicates</strong> (Catalogs page)
+lists, for the reference and the selected comparison, the pairs closer than 5% of
+the mean source separation and flags as <em>probable duplicates</em> those whose magnitude
+and error values are identical: two distinct stars almost never share them exactly.
+Values ignored in Column roles (for example 0 or 99.999) never count as identical.
+The number of close pairs expected by chance at the catalog's density is shown for
+comparison. Nothing is removed. <strong>Matching → Optimal parameters</strong> also reports the
+probable duplicates of the comparison catalog within the search radius.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">find_duplicates</span>
+<span class="n">report</span> <span class="o">=</span> <span class="n">find_duplicates</span><span class="p">(</span><span class="n">xy</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">unit</span><span class="o">=</span><span class="s2">"pixel"</span><span class="p">,</span>
+                         <span class="n">measurements</span><span class="o">=</span><span class="n">catalog</span><span class="o">.</span><span class="n">table</span><span class="p">[[</span><span class="s2">"mag_f606w"</span><span class="p">,</span> <span class="s2">"mag_f814w"</span><span class="p">]])</span>
+<span class="n">report</span><span class="o">.</span><span class="n">describe</span><span class="p">();</span> <span class="n">report</span><span class="o">.</span><span class="n">probable</span>
+</pre></div>
+</div>
 </section>
 <section id="python-import-and-export">
 <h2>Python import and export<a class="headerlink" href="#python-import-and-export" title="Link to this heading">¶</a></h2>
@@ -512,6 +613,7 @@ only part of a multi-file product can lose that context.</p>
 <li><a class="reference internal" href="#the-import-window">The import window</a></li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
 <li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
+<li><a class="reference internal" href="#duplicate-detections">Duplicate detections</a></li>
 <li><a class="reference internal" href="#python-import-and-export">Python import and export</a></li>
 </ul>
 </li>

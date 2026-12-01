@@ -22,6 +22,8 @@ from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
 from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
+from .alignment import MAX_DEGREE
+from .tuning import DEFAULT_MAX_DEGREE
 from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
 
 
@@ -146,6 +148,16 @@ class CataPackApp:
         self._sync_steps()
         self.catalog_list = CatalogList(self, self.sidebar_extra)
         self._build_menu()
+        # Wide explanatory labels follow their page width at every text size.
+        from .gui_scaling import wrap_to_container
+        def walk(widget):
+            for child in widget.winfo_children():
+                yield child
+                yield from walk(child)
+        for tab in self.tabs.tabs():
+            for widget in walk(self.root.nametowidget(tab)):
+                if widget.winfo_class() == "TLabel" and int(float(str(widget.cget("wraplength")) or 0)) >= 800:
+                    wrap_to_container(widget)
         from .documentation import bind_documentation
         bind_documentation(root,None,self)
 
@@ -262,7 +274,11 @@ class CataPackApp:
             return ("Import: choose files and parsing options, inspect a bounded preview, then load both catalogs. No ID or coordinate mapping is required at this stage." if tab==0 else
                     "Column roles: available after importing. Assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results.")
         hint(self.catalog_setup,setup_help,self)
-        ttk.Label(main, text="Inspect loaded catalogs", style="Heading.TLabel").pack(anchor="w")
+        heading = ttk.Frame(main); heading.pack(fill="x")
+        ttk.Label(heading, text="Inspect loaded catalogs", style="Heading.TLabel").pack(side="left")
+        duplicates = self._button(heading, "Check duplicates", self.check_duplicates)
+        duplicates.pack(side="right")
+        hint(duplicates, "Look for the same source written twice in the reference and the selected comparison catalog: pairs closer than 5% of the mean source separation, flagged as probable duplicates when their magnitude (and error) values are identical. Values ignored in Column roles (e.g. 0 or 99.999) never count as identical. Nothing is changed.", self)
         info = ttk.Label(main, textvariable=self.catalog_info, wraplength=600)
         info.pack(anchor="w", pady=(3, 7))
         info._catapack_dynamic_wrap = True  # follows the panel width, not the UI scale
@@ -385,7 +401,11 @@ class CataPackApp:
         box,_=self._entry(controls,"Radius","radius","0.3");box.pack(side="left",padx=(0,14))
         self.radius_caption=box.winfo_children()[0]
         self.radius_caption.configure(text="Radius [arcsec]")
-        box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all"]);box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all","probabilistic"]);box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"False matches [%]","false_rate","1",width=8);box.pack(side="left",padx=(0,14))
+        optimal = self._button(controls, "Optimal parameters", self.optimal_matching)
+        optimal.pack(side="left", padx=(0, 8), pady=(20, 0))
+        hint(optimal, "Fit a model of true and chance neighbors to these two catalogs in the current frame: the scatter of true pairs (with heavy tails if needed, and by comparison magnitude when a magnitude is assigned), the local density of unrelated sources and the fraction of reference sources with a counterpart. Sets the search radius and the probabilistic policy, and reports how many pairs are accepted at several false-match levels and a null test on a shifted catalog. Nothing is matched until Find matches.", self)
         self._button(controls, "Find matches", self.match, style="Accent.TButton").pack(side="left", pady=(20, 0))
         every = self._button(controls, "Match all", self.match_all)
         every.pack(side="left", padx=(8, 0), pady=(20, 0))
@@ -393,8 +413,8 @@ class CataPackApp:
         self._button(controls, "Export results…", self.export_matches).pack(side="left", padx=10, pady=(20, 0))
         reset = self._button(controls, "Reset fields", self.reset_matching_fields)
         reset.pack(side="left", pady=(20, 0))
-        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel) and policy (unique). Results are kept.", self)
-        ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate", wraplength=1040).pack(anchor="w", pady=(14, 8))
+        hint(reset, "Restore the default frame (Auto), radii (0.3 arcsec, 1 pixel), policy (unique) and false matches (1%). Results are kept.", self)
+        ttk.Label(self.match_tab, text="unique: isolated pairs · greedy: one pair per source, by distance · all: every candidate · probabilistic: pairs accepted at the stated fraction of false matches", wraplength=1040).pack(anchor="w", pady=(14, 8))
         ttk.Label(self.match_tab,textvariable=self.match_context,wraplength=1040).pack(anchor="w",pady=(0,5))
         self.match_info = tk.StringVar(value="Ambiguous candidates remain available. Matching does not impose photometric band constraints.")
         ttk.Label(self.match_tab, textvariable=self.match_info, wraplength=1040).pack(anchor="w")
@@ -411,23 +431,34 @@ class CataPackApp:
         self._button(self.align_tab, "Edit column roles in Catalogs", self.choose_columns).pack(anchor="w", pady=(0,8))
         row = ttk.Frame(self.align_tab); row.pack(fill="x")
         self.tan = tk.BooleanVar(value=True)
-        for label, key, default in (("Plane tolerance", "tolerance", "0.2"), ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
+        for label, key, default in (("Plane tolerance", "tolerance", "0.2"), ("Initial search tolerance", "initial_tolerance", ""),
+                                    ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
             box, _ = self._entry(row, label, key, default, width=12)
             box.pack(side="left", padx=(0, 12))
-        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=12)
+        box, _ = self._entry(row, "Auto-align up to degree", "auto_max_degree", str(DEFAULT_MAX_DEGREE), width=6,
+                             choices=[str(d) for d in range(1, MAX_DEGREE+1)])
+        box.pack(side="left", padx=(0, 12))
+        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=(12, 6))
         for label, key, default, choices in (("Initialization", "strategy", "triangles", ["triangles", "local", "auto"]),
                                              ("Outlier rejection", "rejection", "clip", ["clip", "ransac"])):
             box, _ = self._entry(row, label, key, default, width=12, choices=choices)
             box.pack(side="left", padx=(0, 8))
-        self._button(row, "Align catalogs", self.align_catalogs, style="Accent.TButton").pack(side="left")
+        auto = self._button(row, "Auto-align", lambda: self.align_catalogs(auto=True), style="Accent.TButton")
+        auto.pack(side="left", pady=(20, 0))
+        hint(auto, "Two passes: find a robust registration (enlarging the star sample if needed), then choose degree, tolerance and outlier rejection from the data and align again. The chosen settings are written into these fields and kept with this comparison. Plane tolerance (or Initial search tolerance) is the generous initial search radius.", self)
+        self._button(row, "Align catalogs", self.align_catalogs).pack(side="left", padx=(8, 0), pady=(20, 0))
+        auto_all = self._button(row, "Auto-align all", lambda: self.align_all(auto=True))
+        auto_all.pack(side="left", padx=(8, 0), pady=(20, 0))
+        hint(auto_all, "Run Auto-align on every comparison catalog with its own column roles; each catalog keeps its own chosen settings. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
         every = self._button(row, "Align all", self.align_all)
-        every.pack(side="left", padx=(8, 0))
+        every.pack(side="left", padx=(8, 0), pady=(20, 0))
         hint(every, "Align every comparison catalog to the reference with these settings and each catalog's own column roles. Failures are listed and marked in the sidebar; the other catalogs continue.", self)
-        self._button(row, "Save model…", self.export_model).pack(side="left", padx=10)
-        self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left")
-        self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left", padx=8)
+        row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=(0, 10))
+        self._button(row, "Save model…", self.export_model).pack(side="left")
+        self._button(row, "Export transformed coordinates…", lambda: self.export_catalog("transformed")).pack(side="left", padx=8)
+        self._button(row, "Solve / export WCS…", self.solve_wcs_dialog).pack(side="left")
         reset = self._button(row, "Reset fields", self.reset_alignment_fields)
-        reset.pack(side="left")
+        reset.pack(side="left", padx=8)
         hint(reset, "Restore the default tolerance, degree, sample size, initialization and outlier rejection. Results and column roles are kept.", self)
         self.align_info = tk.StringVar(value="Requires sufficient overlap and an initial geometry close to a similarity. Results include residuals and convergence.")
         alignment_summary = ttk.Label(self.align_tab, textvariable=self.align_info, wraplength=1040)
@@ -504,6 +535,10 @@ class CataPackApp:
                     self.last_error = str(exc); self.status.set(f"{exc} · details: {log_location()}")
             else:
                 self.last_error = str(value)
+                if not isinstance(value, CancelledError):
+                    # The status line points to the log for details: write them there.
+                    log.warning("%s failed: %s", getattr(self, "active_operation", "Operation"), value,
+                                exc_info=value if isinstance(value, BaseException) else None)
                 self.status.set("Cancelled." if isinstance(value, CancelledError) else
                                 f"Operation failed: {value or type(value).__name__} · details: {log_location()}")
                 if getattr(self,"active_operation","") in ("Aligning catalogs…","Calibrating catalog WCS…"):
@@ -660,6 +695,8 @@ class CataPackApp:
         self.workspace.alignment_reference_spec = entry.alignment_reference_spec
         if self.alignment is not None:
             self._show_alignment(self.alignment, self.transformed)
+            if self._show_auto_settings(self.alignment, announce=False):
+                self.align_info.set(self.align_info.get() + " · Fields show this catalog's Auto-align settings.")
         else:
             self.align_info.set("This comparison is not aligned yet.")
         self.refresh_match_frame()
@@ -864,7 +901,7 @@ class CataPackApp:
             if side=="left": self.tan.set(roles.spatial=="Sky")
         self.role_info.set("\n".join(descriptions))
 
-    ALIGNMENT_FIELDS = ("tolerance", "degree", "sample", "strategy", "rejection")
+    ALIGNMENT_FIELDS = ("tolerance", "initial_tolerance", "degree", "sample", "strategy", "rejection", "auto_max_degree")
 
     def reset_alignment_fields(self):
         """Restore the Alignment settings to their defaults (results and roles are kept)."""
@@ -877,6 +914,7 @@ class CataPackApp:
         self.match_mode.set("Auto")
         self.match_radii = dict(MATCH_RADII)
         self.fields["policy"].set(self.field_defaults["policy"])
+        self.fields["false_rate"].set(self.field_defaults["false_rate"])
         mode, unit = self.matching_frame()
         default = MATCH_RADII.get(unit)
         if default is None:
@@ -910,6 +948,203 @@ class CataPackApp:
         self.match_context.set(f"Next search: {mode} · distances in {unit}."+
             (" Requires a current alignment." if mode=="Aligned plane" and self.alignment is None else ""))
 
+    @staticmethod
+    def duplicate_report(catalog, *, xy=None, radius=None, unit=None):
+        """Close pairs in one catalog with identical magnitude/error values (sentinels ignored).
+
+        Positions default to the catalog's spatial roles (sky: TAN arcsec); the radius
+        defaults to 5% of the mean separation of its sources."""
+        from .duplicates import find_duplicates
+        from .gui_roles import ColumnRoles
+        from .probabilistic import Footprint
+        roles = ColumnRoles.from_catalog(catalog)
+        if xy is None:
+            columns, _, _ = spatial_columns(catalog)
+            if roles.spatial == "Sky" and catalog.sky is not None:
+                xy, unit = project_sky(catalog)[0], "arcsec"
+            elif columns[0] and columns[1]:
+                xy, unit = catalog.table[list(columns)].to_numpy(float, na_value=np.nan), roles.unit
+            else:
+                raise ValueError("Assign sky or X/Y columns in Column roles first.")
+        good = np.isfinite(xy).all(axis=1)
+        if radius is None:
+            if good.sum() < 3:
+                raise ValueError("Too few positions to look for duplicates.")
+            radius = .05*float(np.sqrt(Footprint(xy[good]).area/good.sum()))
+        names = [c for c in dict.fromkeys((roles.magnitude, roles.error)) if c and c in catalog.table]
+        values = None
+        if names:
+            values = np.array(catalog.table[names].apply(pd.to_numeric, errors="coerce").to_numpy(float), copy=True)
+            excluded = roles.excluded_priorities()
+            if excluded:
+                values[np.isin(values, excluded)] = np.nan
+        return find_duplicates(xy, radius=radius, unit=unit or "pixel", measurements=values, names=names)
+
+    def check_duplicates(self):
+        """Look for duplicate detections in the reference and the selected comparison catalog."""
+        catalogs = [(self.reference_name, self.left)] + ([(self.comparisons[self.active].name, self.right)]
+                                                          if self.comparisons and self.right is not None else [])
+        catalogs = [(name, cat) for name, cat in catalogs if cat is not None]
+        if not self._guard(bool(catalogs), "Load catalogs first."): return
+        def operation():
+            return [(name, cat, self.duplicate_report(cat)) for name, cat in catalogs]
+        def accept(reports):
+            self.catalog_info.set(" · ".join(f"{name}: {report.describe()}" for name, _, report in reports))
+            self._duplicates_dialog(reports)
+        self._start("Looking for duplicate detections…", operation, accept)
+
+    def _duplicates_dialog(self, reports):
+        dialog = tk.Toplevel(self.root); dialog.title("Duplicate detections")
+        dialog.transient(self.root)
+        frame = ttk.Frame(dialog, padding=12); frame.pack(fill="both", expand=True)
+        for name, catalog, report in reports:
+            ttk.Label(frame, text=f"{name}: {report.describe()}", wraplength=self.ui.px(760)).pack(anchor="w", pady=(0, 4))
+            probable = report.probable
+            if not len(probable):
+                continue
+            ids = catalog.table[catalog.id_column].astype(str).to_numpy()
+            table = pd.DataFrame({"first_id": ids[probable.first_index], "second_id": ids[probable.second_index],
+                                  "first_row": catalog.source_rows[probable.first_index],
+                                  "second_row": catalog.source_rows[probable.second_index],
+                                  "separation": probable.separation})
+            for column in report.measurements:
+                table[column] = catalog.table[column].to_numpy()[probable.first_index]
+            self._show(self._table(frame), table, unit=report.unit)
+        ttk.Label(frame, style="Subtitle.TLabel", wraplength=self.ui.px(760), text=(
+            "Probable duplicates are pairs closer than the radius whose magnitude (and error) values are identical: the "
+            "same source written twice. Nothing is removed; filter them in the catalog if needed. Close pairs without "
+            "identical values may be real neighbors or blends; compare their number with the chance expectation.")
+                  ).pack(anchor="w", pady=(8, 0))
+        self._button(frame, "Close", dialog.destroy).pack(anchor="e", pady=(8, 0))
+
+    def _false_rate(self):
+        """Expected false-match fraction from the False matches [%] field."""
+        alpha = float(self.fields["false_rate"].get())/100
+        if not 0 < alpha < 1:
+            raise ValueError("False matches must be between 0 and 100%.")
+        return alpha
+
+    @staticmethod
+    def _probabilistic_options(comparison, alignment=None, *, reference=None, mode="Original sky", transformed=None):
+        """Model inputs from the roles: magnitudes, declared positional errors and, after alignment, a starting σ."""
+        from .gui_roles import ColumnRoles
+        options = {}
+        if reference is not None:
+            options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode, transformed))
+            if mode == "Aligned plane" and alignment is not None:
+                options["rounding"] = CataPackApp._aligned_rounding(reference, alignment)
+        roles = ColumnRoles.from_catalog(comparison)
+        if roles.magnitude and roles.magnitude in comparison.table:
+            magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
+            if np.isfinite(magnitude).sum() >= 50:
+                options["comparison_mag"] = magnitude
+        if alignment is not None and len(alignment.pairs) >= 6:
+            residual = alignment.pairs[["residual_x", "residual_y"]].to_numpy(float)
+            sigma = 1.4826*np.median(np.abs(residual-np.median(residual, axis=0)), axis=0)
+            if np.isfinite(sigma).all() and sigma.max() > 0:
+                options["sigma"] = float(sigma.max())
+        return options
+
+    @staticmethod
+    def _aligned_rounding(reference, alignment):
+        """Rounding covariance of coordinates stored on a grid (e.g. float32), in the aligned plane.
+
+        Original-sky and native-plane matching detect it themselves; registered arrays cannot,
+        so the reference grid (TAN arcsec or native units) and the comparison grid carried
+        through the alignment model are added here."""
+        from .gui_roles import ColumnRoles
+        from .probabilistic import coordinate_step, rounding_covariance, sky_rounding
+        model = alignment.model
+        if model.reference_plane is not None and reference.sky is not None:
+            total = sky_rounding(np.column_stack(reference.coordinates_deg()))
+        else:
+            roles = ColumnRoles.from_catalog(reference)
+            columns = [c for c in (roles.x, roles.y) if c and c in reference.table]
+            total = (rounding_covariance(*(coordinate_step(reference.table[c].to_numpy(float, na_value=np.nan)) for c in columns))
+                     if len(columns) == 2 else np.zeros(3))
+        if alignment.moving_xy is not None:
+            xy = alignment.moving_xy
+            total = total+rounding_covariance(coordinate_step(xy[:, 0]), coordinate_step(xy[:, 1]), model.apply, xy)
+        return total
+
+    @staticmethod
+    def _declared_position_errors(reference, comparison, alignment, mode, transformed=None):
+        """reference_cov / comparison_cov in the matching plane from the positional-uncertainty roles."""
+        from .gui_roles import ColumnRoles
+        from .probabilistic import propagate_covariance
+        ref_roles, cmp_roles = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(comparison)
+        if not ref_roles.pos_err_form and not cmp_roles.pos_err_form:
+            return {}
+        dec = lambda cat: cat.coordinates_deg()[1] if cat.sky is not None else None
+        if mode == "Original sky":
+            return {"reference_cov": ref_roles.position_errors(reference, "arcsec", dec_deg=dec(reference)),
+                    "comparison_cov": cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec(comparison))}
+        if mode == "Native plane":
+            return {"reference_cov": ref_roles.position_errors(reference, ref_roles.unit),
+                    "comparison_cov": cmp_roles.position_errors(comparison, ref_roles.unit)}
+        if alignment is None:
+            raise ValueError("Run automatic or manual alignment first.")
+        model = alignment.model
+        if model.reference_plane is None and model.unit != ref_roles.unit:
+            raise ValueError("Positional uncertainties need a TAN or native X/Y reference plane, not raw RA/Dec degrees.")
+        result = {"reference_cov": ref_roles.position_errors(reference, model.unit, dec_deg=dec(reference))}
+        if cmp_roles.pos_err_form:
+            view = ((transformed.metadata.get("manual_alignment") or {}).get("views", {}).get("right")
+                    if transformed is not None else None)
+            if cmp_roles.spatial == "Sky" and comparison.sky is not None:
+                # Errors are east/north on the sky: go through sky → model input → reference plane,
+                # where the model input is a TAN view (manual) or the raw RA/Dec columns in their units.
+                ra, dec = comparison.coordinates_deg()
+                cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec)
+                scale = np.column_stack([1/(3600*np.cos(np.deg2rad(dec))), np.full(len(dec), 1/3600)])
+                cov = np.column_stack([cov[:, 0]*scale[:, 0]**2, cov[:, 1]*scale[:, 1]**2, cov[:, 2]*scale[:, 0]*scale[:, 1]])
+                if view and view.get("mode") == "TAN" and view.get("plane"):
+                    from .alignment import TangentPlane
+                    plane = TangentPlane(view["plane"]["ra_deg"], view["plane"]["dec_deg"])
+                    to_input = lambda p: plane.project(p[:, 0], p[:, 1])
+                else:
+                    to_ra = (1*u.deg).to_value(u.Unit(comparison.sky.ra_unit))
+                    to_dec = (1*u.deg).to_value(u.Unit(comparison.sky.dec_unit))
+                    to_input = lambda p: np.column_stack([p[:, 0]*to_ra, p[:, 1]*to_dec])
+                result["comparison_cov"] = propagate_covariance(cov, lambda p: model.apply(to_input(p)),
+                                                                np.column_stack([ra, dec]))
+            else:
+                xy = alignment.moving_xy
+                if xy is None:
+                    columns, _, _ = spatial_columns(comparison)
+                    xy = comparison.table[list(columns)].to_numpy(float, na_value=np.nan)
+                cov = cmp_roles.position_errors(comparison, cmp_roles.unit)
+                result["comparison_cov"] = propagate_covariance(cov, model.apply, xy)
+        return result
+
+    def optimal_matching(self):
+        """Fit the probabilistic model in the current frame; set radius and policy; report."""
+        if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
+        self.fields["policy"].set("probabilistic")
+        self.match(optimal=True)
+
+    def _report_optimal(self, result, null, duplicates):
+        model, unit = result.model, result.distance_unit
+        s = model.summary()
+        curve = model.acceptance_curve((.001, .01, .03))
+        self.match_radii[unit] = f"{model.radius:.4g}"
+        self.fields["radius"].set(f"{model.radius:.4g}")
+        tails = "Gaussian" if s["tail_nu"] is None else f"heavy tails (Student-t ν = {s['tail_nu']:g})"
+        by_mag = (" · σ by comparison magnitude " + " / ".join(display_number(v, unit) for v in s["tau_by_magnitude"])
+                  if len(s["tau_by_magnitude"]) > 1 else "")
+        levels = " · ".join(f"{row.alpha:.1%}: {row.accepted:,} pairs (≈{row.expected_false:.1f} false)" for row in curve.itertuples())
+        text = (f"Optimal parameters ({self._match_frame_of(result)[0]}): true-pair scatter σ ≈ {display_number(model.sigma, unit)} {unit}, "
+                f"{tails}{by_mag} · {s['prior']:.0%} of reference sources in the comparison footprint have a counterpart · "
+                f"search radius {display_number(model.radius, unit)} {unit} (set above) · accepted at {levels} · "
+                f"null test at {null['alpha']:.1%}: ≈{null['null_accepted']:.1f} chance pairs (model {null['model_expected_false']:.1f})")
+        if duplicates is not None and duplicates.measurements:
+            text += (f" · comparison catalog: {int(duplicates.pairs.identical.sum()):,} probable duplicates within the search "
+                     f"radius (identical {', '.join(duplicates.measurements)}; Catalogs → Check duplicates lists them)")
+        if s["warnings"]:
+            text += " · Notes: " + " ".join(s["warnings"])
+        self.match_info.set(text+" · Press Find matches to apply.")
+        self.status.set("Optimal matching parameters set: policy probabilistic and the fitted search radius.")
+
     def angular_match_radius(self):
         """Snapshot an angular search radius on the GUI thread, never reinterpret pixels."""
         try:
@@ -919,11 +1154,16 @@ class CataPackApp:
             return float((float(self.fields["radius"].get())*unit).to_value(u.arcsec))
         return float(self.match_radii.get("arcsec",".3"))
 
-    def match(self):
+    def match(self, optimal=False):
         if not self._guard(self.left is not None and self.right is not None,"Load both catalogs first."):return
         self.refresh_match_frame();mode,unit=self.matching_frame()
         try:
             radius,policy=float(self.fields["radius"].get()),self.fields["policy"].get()
+            extra={}
+            if policy=="probabilistic":
+                extra=dict(alpha=self._false_rate(),probabilistic=self._probabilistic_options(
+                    self.right,self.alignment if mode=="Aligned plane" else None,reference=self.left,mode=mode,
+                    transformed=self.transformed))
             if mode=="Original sky":
                 if not self._guard(self.left.sky is not None and self.right.sky is not None,
                     "Original sky requires RA/Dec on both inputs. Align first and use Auto / Aligned plane, or explicitly select an already common Native plane."):return
@@ -943,23 +1183,35 @@ class CataPackApp:
                 if not a.x or not a.y or not b.x or not b.y:raise ValueError("Assign native X/Y in Catalogs → Column roles.")
                 if a.unit!=b.unit:raise ValueError("Native-plane inputs must have the same declared unit. Register them first if their coordinate systems differ.")
                 options=dict(left_columns=(a.x,a.y),right_columns=(b.x,b.y),context={"frame":"native"})
-        except (ValueError,KeyError) as exc:self.status.set(str(exc));return
+        except (ValueError,KeyError) as exc:self.status.set(str(exc));return  # CatalogError is a ValueError
         def accept(result):
+            if optimal:
+                self._report_optimal(*result);return
             self.selected_pair=None;self.residuals.draw_selection()
             for table in (self.match_table,self.align_table):
                 if table.selection():table.selection_remove(*table.selection())
             self.result,self.photometry=result,None;self.combinations.result=None
             if self.comparisons: self.comparisons[self.active].error=None
             self._show_match(result)
+            self._stash_active()
             self.catalog_list.refresh()
             self.residuals.source.set("Matching");self.workspace.pair_source.set("Matching")
             self.workspace.render()
             if self.tabs.select()==str(self.residual_tab):self.residuals.render()
+        comparison=self.right
         def operation():
-            if options is None:return crossmatch(self.left,self.right,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set)
-            return crossmatch_planar(self.left,self.right,radius=radius,unit=unit,policy=policy,
-                                     invalid="exclude",cancel=self.cancel_event.is_set,**options)
-        self._start("Finding matches…",operation,accept)
+            if options is None:
+                result=crossmatch(self.left,comparison,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set,
+                                  **(dict(extra,invalid="exclude") if extra else {}))
+            else:
+                result=crossmatch_planar(self.left,comparison,radius=radius,unit=unit,policy=policy,
+                                         invalid="exclude",cancel=self.cancel_event.is_set,**options,**extra)
+            if not optimal:return result
+            # Duplicates within the search radius create ambiguities: count them in the matching plane.
+            duplicates=self.duplicate_report(comparison,xy=result.model._geometry.cmp_plane,
+                                             radius=result.model.radius,unit=result.distance_unit)
+            return result,result.model.null_test(result.config["alpha"]),duplicates
+        self._start("Fitting the match model…" if optimal else "Finding matches…",operation,accept)
 
     @staticmethod
     def _match_frame_of(result):
@@ -970,6 +1222,11 @@ class CataPackApp:
         mode, unit = self._match_frame_of(result)
         s=result.summary();key="median_distance" if result.distance_column=="distance" else "median_separation_arcsec"
         self.match_info.set(f"{mode}: {s['candidate_pairs']:,} candidates · {s['accepted_pairs']:,} accepted · {s['ambiguous_candidate_pairs']:,} ambiguous · median {display_number(s[key],unit)} {unit}")
+        if result.config.get("policy")=="probabilistic":
+            c=result.config
+            self.match_info.set(self.match_info.get()+f" · probabilistic at {c['alpha']:.1%} false matches: "
+                f"≈{c['expected_false_matches']:.1f} expected false · P ≥ {c['probability_threshold']:.3f} · "
+                f"σ ≈ {display_number(result.model.sigma,unit)} {unit} · search radius {display_number(c.get('radius',c.get('radius_arcsec')),unit)} {unit}")
         items=self._show(self.match_table,result.candidates,unit=unit)
         self.match_rows={item:(int(row.left_index),int(row.right_index),bool(row.accepted),float(result.candidates[result.distance_column].iloc[i]))
                          for i,(item,row) in enumerate(zip(items,result.candidates.head(150).itertuples()))}
@@ -984,7 +1241,7 @@ class CataPackApp:
         self.alignment_rows = {item: (int(row.reference_index), int(row.moving_index), True, None)
                                for item, row in zip(items, result.pairs.head(150).itertuples())}
 
-    def align_catalogs(self):
+    def align_catalogs(self, auto=False):
         if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
         from .gui_roles import ColumnRoles
         if not self._guard(all(ColumnRoles.from_catalog(c).spatial != "None" for c in (self.left,self.right)),
@@ -1002,7 +1259,7 @@ class CataPackApp:
             self.choose_columns(); return
         moving_catalog = self.right
         def operation():
-            return self._align_pair(moving_catalog, columns, moving_priority, settings)
+            return self._align_pair(moving_catalog, columns, moving_priority, settings, auto=auto)
         def accept(value):
             result, catalog, reference = value
             specs = None
@@ -1014,7 +1271,28 @@ class CataPackApp:
             except (ValueError, KeyError): pass
             self.accept_alignment(result, catalog, reference, specs=specs,
                                   plot_reference={"mode": "TAN" if use_tan else "Columns", "columns": list(reference_columns), "unit": options["unit"]})
-        self._start("Aligning catalogs…", operation, accept)
+            if auto:
+                self._show_auto_settings(result)
+        self._start("Auto-aligning catalogs…" if auto else "Aligning catalogs…", operation, accept)
+
+    def _show_auto_settings(self, result, *, announce=True):
+        """Write an Auto-align result's chosen settings into the fields and summarise them."""
+        auto = result.diagnostics.get("auto_align") if result is not None else None
+        if not auto:
+            return False
+        chosen, unit = auto["settings"], result.model.unit
+        for key, value in (("tolerance", chosen["tolerance"]), ("initial_tolerance", chosen["initial_tolerance"]),
+                           ("degree", chosen["degree"]), ("sample", chosen["max_stars"] or self.fields["sample"].get()),
+                           ("strategy", chosen["strategy"] if chosen["strategy"] in ("triangles", "local", "auto") else "auto"),
+                           ("rejection", chosen["rejection"])):
+            self.fields[key].set(f"{value:.4g}" if isinstance(value, float) else str(value))
+        if announce:
+            notes = auto["warnings"]
+            self.align_info.set(
+                f"Auto-align: degree {chosen['degree']} · tolerance {chosen['tolerance']:.3g} {unit} "
+                f"(σ ≈ {max(auto['sigma']):.3g}) · initial {chosen['initial_tolerance']:.3g} · {len(result.pairs):,} pairs · "
+                f"{auto['degree_reason']}" + (f" · Notes: {' '.join(notes)}" if notes else ""))
+        return True
 
     def _alignment_settings(self):
         """Snapshot reference-side alignment settings on the Tk thread (ValueError if invalid)."""
@@ -1027,16 +1305,22 @@ class CataPackApp:
                        max_stars=int(self.fields["sample"].get()), unit="arcsec" if use_tan else native_unit,
                        max_trials=3000, cancel=self.cancel_event.is_set,
                        strategy=self.fields["strategy"].get(), rejection=self.fields["rejection"].get())
+        initial = self.fields["initial_tolerance"].get().strip()
+        if initial:
+            options["initial_tolerance"] = float(initial)
         try:
             seed_radius = self.angular_match_radius()
         except ValueError:
             seed_radius = None
-        return {"reference": self.left, "reference_columns": reference_columns, "use_tan": use_tan,
+        return {"reference": self.left, "max_degree": int(self.fields["auto_max_degree"].get()), "reference_columns": reference_columns, "use_tan": use_tan,
                 "reference_is_sky": reference_is_sky, "reference_priority": self.fields["reference_priority"].get(),
                 "seed_radius": seed_radius, "options": options}
 
-    def _align_pair(self, moving, columns, moving_priority, settings):
-        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy)."""
+    def _align_pair(self, moving, columns, moving_priority, settings, auto=False):
+        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy).
+
+        auto=True runs the two-pass Auto-align: the plane (or initial search) tolerance
+        is the initial radius; the chosen settings are in result.diagnostics["auto_align"]."""
         from .gui_roles import ColumnRoles
         from .registration import register_catalogs
         reference = settings["reference"]
@@ -1045,20 +1329,26 @@ class CataPackApp:
         sky_seeded = moving_is_sky and (use_tan or settings["reference_is_sky"])
         if sky_seeded and settings["seed_radius"] is None:
             raise ValueError("Check the Matching radius used for sky seeds.")
+        options = settings["options"]
+        if auto:
+            # Auto-align starts from a generous radius: the explicit initial tolerance, else the plane
+            # tolerance, but never below the radius that found the sky seeds (both in arcsec on TAN).
+            initial = options.get("initial_tolerance", options["tolerance"])
+            if sky_seeded and use_tan and "initial_tolerance" not in options:
+                initial = max(initial, settings["seed_radius"])
+            options = dict(options, tolerance=initial)
         registered = register_catalogs(moving, reference, moving_columns=columns,
             reference_columns=reference_columns, reference_sky=use_tan,
             sky_seed_radius=settings["seed_radius"]*u.arcsec if sky_seeded else None,
             moving_priority=ColumnRoles.from_catalog(moving).priority_values(moving, moving_priority) if not sky_seeded else None,
             reference_priority=ColumnRoles.from_catalog(reference).priority_values(reference, settings["reference_priority"]) if not sky_seeded else None,
-            **settings["options"])
+            **options, auto_align=auto, max_degree=settings["max_degree"])
         result, catalog = registered.alignment, registered.catalog
         reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
         if result.model.degree > 1:
-            from scipy.spatial import Delaunay
-            points = moving.table[list(columns)].to_numpy(float)
-            normalized = (points-result.model.center)/result.model.scale
-            hull = Delaunay(normalized[result.pairs.moving_index.to_numpy()])
-            catalog.metadata["alignment_extrapolated_rows"] = int((hull.find_simplex(normalized) < 0).sum())
+            # Rows outside the fitted pairs' hull: polynomial terms are extrapolated there.
+            points = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
+            catalog.metadata["alignment_extrapolated_rows"] = int(result.model.outside_domain(points).sum())
         catalog.metadata["alignment_initialization"] = result.initialization
         return result, catalog, reference_xy
 
@@ -1100,8 +1390,8 @@ class CataPackApp:
                 self.last_error = summary
         self._start(f"{title}…", operation, accept)
 
-    def align_all(self):
-        """Align every comparison to the reference with the current settings."""
+    def align_all(self, auto=False):
+        """Align (or Auto-align) every comparison to the reference with the current settings."""
         from .gui_roles import ColumnRoles
         if not self._guard(self.left is not None and self.comparisons, "Load a reference and comparison catalogs first."): return
         if not self._guard(ColumnRoles.from_catalog(self.left).spatial != "None",
@@ -1117,7 +1407,7 @@ class CataPackApp:
             columns, priority, roles = spatial_columns(entry.catalog)
             if roles.spatial == "None" or not all(columns):
                 raise ValueError("no spatial reference assigned in Column roles")
-            return self._align_pair(entry.catalog, columns, priority, settings)
+            return self._align_pair(entry.catalog, columns, priority, settings, auto=auto)
         def accept_entry(index, entry, value):
             result, catalog, reference_xy = value
             if entry.result is not None and entry.result.config.get("context", {}).get("frame") == "aligned":
@@ -1132,7 +1422,7 @@ class CataPackApp:
                 setattr(self, name, getattr(entry, name))
             self._restore_views(entry)
             self.align_info.set(summary + (f" · selected: {self.align_info.get()}" if entry.alignment is not None else ""))
-        self._run_all("Align all", job, accept_entry, finish)
+        self._run_all("Auto-align all" if auto else "Align all", job, accept_entry, finish)
 
     def match_all(self):
         """Match every comparison to the reference; Auto uses each catalog's own alignment."""
@@ -1142,6 +1432,7 @@ class CataPackApp:
             current_unit = self.match_unit.get()
             radii = {**self.match_radii, current_unit: self.fields["radius"].get()}
             requested, policy = self.match_mode.get(), self.fields["policy"].get()
+            alpha = self._false_rate() if policy == "probabilistic" else None
             reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
         except (ValueError, KeyError) as exc:
             self.status.set(str(exc)); return
@@ -1158,11 +1449,14 @@ class CataPackApp:
             mode = requested
             if mode == "Auto":
                 mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
+            extra = {} if alpha is None else dict(alpha=alpha, probabilistic=self._probabilistic_options(
+                moving, entry.alignment if mode == "Aligned plane" else None, reference=reference, mode=mode,
+                transformed=entry.transformed))
             if mode == "Original sky":
                 if reference.sky is None or moving.sky is None:
                     raise ValueError("needs RA/Dec on both catalogs, or an alignment")
                 return mode, crossmatch(reference, moving, radius=radius_for("arcsec")*u.arcsec, policy=policy,
-                                        cancel=self.cancel_event.is_set)
+                                        cancel=self.cancel_event.is_set, **(dict(extra, invalid="exclude") if extra else {}))
             if mode == "Aligned plane":
                 if entry.alignment is None or entry.transformed is None or entry.alignment_reference_xy is None:
                     raise ValueError("not aligned yet")
@@ -1173,13 +1467,13 @@ class CataPackApp:
                     right_xy=entry.transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan),
                     left_columns=reference_columns, right_columns=columns,
                     context={"frame": "aligned", "model": entry.alignment.model.to_dict(),
-                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")})
+                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")}, **extra)
             a, b = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(moving)
             if not a.x or not a.y or not b.x or not b.y: raise ValueError("native X/Y not assigned")
             if a.unit != b.unit: raise ValueError("native-plane units differ; register first")
             return mode, crossmatch_planar(reference, moving, radius=radius_for(a.unit), unit=a.unit, policy=policy,
                 invalid="exclude", cancel=self.cancel_event.is_set, left_columns=(a.x, a.y), right_columns=(b.x, b.y),
-                context={"frame": "native"})
+                context={"frame": "native"}, **extra)
         def accept_entry(index, entry, value):
             entry.result = value[1]
         def finish(summary):
@@ -1271,6 +1565,7 @@ class CataPackApp:
         self.workspace.alignment_reference_spec = plot_reference or (specs or {}).get("left")
         if self.comparisons: self.comparisons[self.active].error = None
         self._show_alignment(result, catalog)
+        self._stash_active()  # the sidebar status reads the session entry
         self.catalog_list.refresh()
         self.residuals.source.set("Alignment")
         self.workspace.pair_source.set("Alignment")

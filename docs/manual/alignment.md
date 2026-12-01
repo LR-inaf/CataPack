@@ -82,3 +82,51 @@ A generic polynomial registration model is not automatically a valid SIP header.
 The WCS action performs a separate fit. Reload original comparison data before
 exporting another transformed catalog if output names already exist; CataPack
 protects existing columns against accidental replacement.
+
+## Auto-align: data-driven settings
+
+**Auto-align** on the Alignment step chooses the settings from the data instead of
+asking for them. Set a generous **Plane tolerance** (or **Initial search tolerance**,
+used only as the starting radius) and, if needed, **Auto-align up to degree**
+(default 7, at most 9), then press **Auto-align**. When it finishes, the chosen
+tolerance, degree, sample size, initialization and outlier rejection are written
+into the fields, and the summary line reports the degree, tolerance, residual scale,
+pair count and any warnings. Each comparison keeps its own chosen settings: selecting
+another catalog in the sidebar shows that catalog's settings. **Auto-align all** does
+the same for every comparison catalog. **Align catalogs** and **Align all** still use
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run.
+
+The same procedure is available from Python:
+`catapack.auto_align(moving_xy, reference_xy, tolerance=..., unit=...)` runs the
+two-pass Auto-align and returns the final `AlignmentResult` plus an
+`AlignmentAdvice` with the chosen settings and the evidence behind them:
+
+- **Pass 1** registers an affine model with an escalating initialization (60, 80,
+  120 and 160 sampled stars, more trials, then local triangles) and accepts it only
+  if the pairs found clearly exceed the number expected from chance coincidences,
+  counted within the scale of the separations actually found (five times their
+  typical value), so that a generous initial radius in a dense field is not mistaken
+  for chance.
+  `tolerance` is the initial search radius: generous values are fine. A radius that
+  truncates the separations of true pairs (five times their typical value exceeds
+  it), or keeps too few pairs for the degree study, is doubled up to four times while
+  the extra pairs clearly exceed the extra chance pairs; the summary notes the
+  widened value. In the GUI, sky-seeded runs start from at least the Matching radius
+  that found the seeds, so a Plane tolerance narrowed by hand does not stop
+  Auto-align.
+- **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
+  pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
+  grids, so that every star has a held-out error for every degree. It keeps the lowest
+  degree whose held-out RMS exceeds the best by no more than one standard error of the
+  star-by-star (paired) difference, or 0.5%; degrees with fewer than ten pairs per term
+  are skipped. The study table also reports how far each degree
+  departs from the affine model over the whole catalog, including outside the
+  fitted pairs.
+- **Tolerance**: five times the robust held-out residual scale (never above the
+  initial tolerance); **rejection**: RANSAC only for affine fits with more than 20%
+  rejected candidates, otherwise clipping.
+- **Pass 2** refines from the pass-1 model with these settings and re-assesses once
+  on the refined pairs.
+
+Only positions, optional sampling priorities and the plane unit are used. Review the
+warnings: higher degrees can absorb real signals such as differential proper motions.

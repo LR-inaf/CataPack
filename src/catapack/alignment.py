@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, Delaunay, QhullError, cKDTree
 from threadpoolctl import threadpool_limits
 
 from .catalog import Catalog
@@ -23,6 +23,9 @@ from .errors import CataPackError, CancelledError
 class AlignmentError(CataPackError, ValueError):
     """Invalid geometry, insufficient consensus or unsupported alignment setting."""
     pass
+
+
+MAX_DEGREE = 9  # total-degree polynomial plate models; WCS SIP stays limited separately
 
 
 def _points(points):
@@ -40,6 +43,30 @@ def _design(points, degree):
     return np.column_stack([points[:, 0]**i * points[:, 1]**j for i, j in _powers(degree)])
 
 
+def _design_gradient(points, degree):
+    """Derivatives of the design matrix columns with respect to the normalized x and y."""
+    zero = np.zeros(len(points))
+    dx = np.column_stack([i*points[:, 0]**(i-1) * points[:, 1]**j if i else zero for i, j in _powers(degree)])
+    dy = np.column_stack([j*points[:, 0]**i * points[:, 1]**(j-1) if j else zero for i, j in _powers(degree)])
+    return dx, dy
+
+
+def _nearest_on_polygon(points, vertices, chunk=2_000_000):
+    """Closest point of a closed polygon's boundary to each of points (N×2)."""
+    start = np.asarray(vertices, float)
+    edge = np.roll(start, -1, axis=0)-start
+    length = np.maximum(np.sum(edge**2, axis=1), np.finfo(float).tiny)
+    nearest = np.empty_like(points)
+    step = max(1, chunk//len(start))
+    for low in range(0, len(points), step):
+        p = points[low:low+step, None, :]
+        t = np.clip(np.sum((p-start)*edge, axis=2)/length, 0., 1.)
+        foot = start+t[..., None]*edge
+        best = np.argmin(np.sum((p-foot)**2, axis=2), axis=1)
+        nearest[low:low+step] = foot[np.arange(len(best)), best]
+    return nearest
+
+
 @dataclass
 class PlateTransform:
     """Normalized total-degree polynomial mapping from moving to reference XY.
@@ -48,6 +75,16 @@ class PlateTransform:
     per polynomial term and two output columns. Units label the reference plane,
     not an automatic input conversion. An optional TAN plane enables apply_sky.
     Save/load JSON to preserve normalization, coefficients and projection.
+
+    Outside the valid domain (the region covered by the fitted pairs) the
+    high-order terms of a model of degree > 1 are unconstrained and grow without
+    bound. There (``extrapolation="linear"``) the model is the affine fit of the
+    same pairs plus their departure from it, continued from the nearest domain
+    boundary point along its tangent for a distance extent/(2·degree), the scale
+    over which such a polynomial changes, and held constant beyond. Positions stay
+    continuous at the boundary and grow only linearly far from it. Without a
+    recorded affine fit the whole polynomial continues along its tangent.
+    ``"polynomial"`` evaluates the polynomial everywhere.
     """
     degree: int
     center: np.ndarray
@@ -55,11 +92,52 @@ class PlateTransform:
     coefficients: np.ndarray
     unit: str = "pixel"
     reference_plane: TangentPlane | None = None
+    domain: dict | None = None
+    extrapolation: str = "linear"
+
+    def _polynomial(self, xy):
+        return _design((xy-self.center)/self.scale, self.degree) @ self.coefficients
+
+    def jacobian(self, points):
+        """N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(input l)."""
+        xy = _points(points)
+        dx, dy = _design_gradient((xy-self.center)/self.scale, self.degree)
+        return np.stack([dx @ self.coefficients/self.scale[0], dy @ self.coefficients/self.scale[1]], axis=2)
 
     def apply(self, points):
-        """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array."""
+        """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array.
+
+        Positions outside the valid domain follow the linear continuation described
+        in the class documentation (degree > 1 with a recorded domain only).
+        """
         xy = _points(points)
-        return _design((xy-self.center)/self.scale, self.degree) @ self.coefficients
+        result = self._polynomial(xy)
+        if self.degree > 1 and self.domain is not None and self.extrapolation == "linear":
+            outside = self.outside_domain(xy)
+            if outside.any():
+                far = xy[outside]
+                hull = self.domain.get("hull")
+                if hull and len(hull) >= 3:
+                    anchor = _nearest_on_polygon(far, hull)
+                else:
+                    x0, x1, y0, y1 = self.domain["bounds"]
+                    anchor = np.column_stack([np.clip(far[:, 0], x0, x1), np.clip(far[:, 1], y0, y1)])
+                step = far-anchor
+                affine = self.domain.get("affine")
+                if affine is not None:
+                    affine = np.asarray(affine, float)
+                    line = lambda xy: _design((xy-self.center)/self.scale, 1) @ affine
+                    # Jacobian of the affine part: rows of its x and y coefficients, per normalized axis.
+                    slope = np.stack([affine[1]/self.scale[0], affine[2]/self.scale[1]], axis=1)
+                    x0, x1, y0, y1 = self.domain["bounds"]
+                    reach = max(x1-x0, y1-y0)/(2*self.degree)
+                    distance = np.linalg.norm(step, axis=1)
+                    taper = np.minimum(1., reach/np.maximum(distance, np.finfo(float).tiny))
+                    bend = np.einsum("nkl,nl->nk", self.jacobian(anchor)-slope, step*taper[:, None])
+                    result[outside] = line(far)+self._polynomial(anchor)-line(anchor)+bend
+                else:
+                    result[outside] = self._polynomial(anchor)+np.einsum("nkl,nl->nk", self.jacobian(anchor), step)
+        return result
 
     def apply_sky(self, points):
         """Return RA/Dec degrees when a TAN reference plane is attached."""
@@ -67,12 +145,50 @@ class PlateTransform:
             raise AlignmentError("A TAN reference plane and arcsec output units are required.")
         return self.reference_plane.unproject(self.apply(points))
 
+    def outside_domain(self, points):
+        """Boolean mask of moving positions outside the region covered by the fitted pairs.
+
+        The valid domain is the convex hull (or, for streamed fits, the bounding
+        box) of the pairs used in the final fit. A polynomial is constrained only
+        there: outside it, and increasingly with degree, predictions are
+        extrapolations. Models without a recorded domain flag nothing.
+        """
+        xy = np.asarray(points, float)
+        if xy.ndim != 2 or xy.shape[1] != 2:
+            raise AlignmentError("Points must be an N-by-2 array.")
+        outside = np.zeros(len(xy), dtype=bool)
+        finite = np.isfinite(xy).all(axis=1)
+        if self.domain is None or not finite.any():
+            return outside
+        hull = self.domain.get("hull")
+        if hull:
+            try:
+                outside[finite] = Delaunay(np.asarray(hull, float)).find_simplex(xy[finite]) < 0
+                return outside
+            except QhullError:
+                pass
+        x0, x1, y0, y1 = self.domain["bounds"]
+        inside = (xy[finite, 0] >= x0) & (xy[finite, 0] <= x1) & (xy[finite, 1] >= y0) & (xy[finite, 1] <= y1)
+        outside[finite] = ~inside
+        return outside
+
     def to_dict(self):
-        """Serialize normalization, total-degree basis, coefficients, units and optional TAN center as JSON-compatible data."""
-        return {"schema_version": 1, "degree": self.degree, "center": self.center.tolist(),
+        """Serialize normalization, total-degree basis, coefficients, units, optional TAN center and valid domain.
+
+        The schema stays version 1: older readers ignore ``valid_domain`` and reject
+        only degrees above their own limit, with an explicit error.
+        """
+        data = {"schema_version": 1, "degree": self.degree, "center": self.center.tolist(),
                 "scale": self.scale.tolist(), "coefficients": self.coefficients.tolist(), "unit": self.unit,
                 "reference_plane": {"ra_deg": self.reference_plane.ra_deg, "dec_deg": self.reference_plane.dec_deg} if self.reference_plane else None,
                 "basis": "total-degree monomials: 1,x,y,x^2,xy,y^2,..."}
+        if self.domain is not None:
+            data["valid_domain"] = {"bounds": [float(v) for v in self.domain["bounds"]],
+                                    "hull": [[float(x), float(y)] for x, y in self.domain["hull"]] if self.domain.get("hull") else None}
+            if self.domain.get("affine") is not None:
+                data["valid_domain"]["affine"] = np.asarray(self.domain["affine"], float).tolist()
+            data["extrapolation"] = self.extrapolation
+        return data
 
     def save(self, path, *, overwrite=False):
         """Write model JSON to path; existing files are protected unless overwrite=True."""
@@ -87,11 +203,26 @@ class PlateTransform:
         if raw.get("schema_version") != 1:
             raise AlignmentError("Unsupported transform schema version.")
         degree = raw["degree"]
-        if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= 5:
-            raise AlignmentError("Invalid polynomial degree.")
+        if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= MAX_DEGREE:
+            raise AlignmentError(f"Invalid polynomial degree (supported: 1–{MAX_DEGREE}).")
+        domain = raw.get("valid_domain")
+        if domain is not None:
+            bounds = np.asarray(domain.get("bounds"), float)
+            hull, affine = domain.get("hull"), domain.get("affine")
+            if (bounds.shape != (4,) or not np.isfinite(bounds).all() or
+                    (hull is not None and (np.asarray(hull, float).ndim != 2 or np.asarray(hull, float).shape[1:] != (2,))) or
+                    (affine is not None and (np.asarray(affine, float).shape != (3, 2) or not np.isfinite(affine).all()))):
+                raise AlignmentError("Malformed valid domain.")
+            domain = {"bounds": bounds.tolist(), "hull": hull}
+            if affine is not None:
+                domain["affine"] = np.asarray(affine, float).tolist()
+        extrapolation = raw.get("extrapolation", "linear")
+        if extrapolation not in ("linear", "polynomial"):
+            raise AlignmentError("Unknown extrapolation; expected 'linear' or 'polynomial'.")
         model = cls(degree, np.array(raw["center"], float), np.array(raw["scale"], float),
                     np.array(raw["coefficients"], float), raw["unit"],
-                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None)
+                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None, domain,
+                    extrapolation)
         if (model.center.shape != (2,) or model.scale.shape != (2,) or
             model.coefficients.shape != (len(_powers(degree)), 2) or
             not np.isfinite(np.r_[model.center, model.scale, model.coefficients.ravel()]).all() or
@@ -119,19 +250,35 @@ class FitResult:
                 "rms_y": float(np.sqrt(np.mean(residuals[:, 1]**2)))}
 
 
-def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True):
-    """Fit known pairs with normalized independent polynomial terms.
+def domain_of(points):
+    """Valid-domain record (bounding box and convex hull) of fitted moving positions."""
+    xy = np.asarray(points, float)
+    bounds = [float(xy[:, 0].min()), float(xy[:, 0].max()), float(xy[:, 1].min()), float(xy[:, 1].max())]
+    try:
+        hull = xy[ConvexHull(xy).vertices].tolist()
+    except (QhullError, ValueError):
+        hull = None
+    return {"bounds": bounds, "hull": hull}
+
+
+def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True,
+                  record_domain=True):
+    """Fit known pairs with normalized independent polynomial terms (degree 1–9).
 
     errors is a positive N-vector of isotropic reference-plane uncertainties.
     Clipping is symmetric in radial residual around its median; rejection is
     irreversible. At least one residual degree of freedom is required except
-    for the exactly determined affine three-point initialization.
+    for the exactly determined affine three-point initialization. The model
+    records the convex hull of the retained pairs as its valid domain
+    (record_domain=False skips it for throw-away hypotheses). High degrees fit
+    any smooth residual field, including real signals such as differential
+    proper motions between epochs; validate them on held-out stars.
     """
     moving, reference = _points(moving), _points(reference)
     if moving.shape != reference.shape:
         raise AlignmentError("Known pair arrays must have equal shape.")
-    if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= 5:
-        raise AlignmentError("degree must be an integer from 1 to 5.")
+    if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= MAX_DEGREE:
+        raise AlignmentError(f"degree must be an integer from 1 to {MAX_DEGREE}.")
     if isinstance(max_iter, bool) or not isinstance(max_iter, int) or max_iter < 1 or not np.isfinite(sigma) or sigma <= 0:
         raise AlignmentError("Positive sigma and iteration count are required.")
     nterms = len(_powers(degree))
@@ -167,6 +314,12 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
         if new.sum() < nterms:
             raise AlignmentError("Clipping leaves insufficient independent pairs.")
         mask = new
+    if record_domain:
+        model.domain = domain_of(moving[mask])
+        if degree > 1:
+            # Affine fit of the same pairs (leading design columns 1, x, y): carries the model beyond the domain.
+            model.domain["affine"] = np.linalg.lstsq(design[mask, :3]*weights[mask, None],
+                                                     reference[mask]*weights[mask, None], rcond=None)[0].tolist()
     return FitResult(model, mask, residuals, int(rank), float(singular[0]/singular[-1]))
 
 
@@ -242,7 +395,7 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
             raise CancelledError("RANSAC cancelled.")
         sample = rng.choice(len(moving), 3, replace=False)
         try:
-            model = fit_transform(moving[sample], reference[sample], clip=False, unit=unit).model
+            model = fit_transform(moving[sample], reference[sample], clip=False, unit=unit, record_domain=False).model
         except AlignmentError:
             continue
         distances = np.linalg.norm(model.apply(moving)-reference, axis=1)
@@ -258,7 +411,7 @@ def ransac_affine(moving, reference, *, threshold, max_trials=1500, random_state
                 limit = min(limit, max(trial+1, int(np.ceil(np.log(.001)/np.log1p(-probability)))))
     if best is None or best.sum() < min_matches:
         raise AlignmentError("RANSAC found insufficient affine consensus.")
-    model = fit_transform(moving[best], reference[best], clip=False, unit=unit).model
+    model = fit_transform(moving[best], reference[best], clip=False, unit=unit, record_domain=False).model
     return model, best, used
 
 
@@ -269,6 +422,8 @@ class AlignmentResult:
     ``pairs`` contains positional row indices and model-minus-reference residuals
     in model units. Convergence reports stable iterative assignments, not external
     astrometric validation. ``summary()`` summarizes fitted-pair statistics.
+    ``moving_xy`` holds the model-input positions of every moving row (pairs index
+    into it), so diagnostics such as ``tuning.distortion_map`` can refit the pairs.
     """
     fit: FitResult
     pairs: pd.DataFrame
@@ -276,6 +431,7 @@ class AlignmentResult:
     converged: bool
     initialization: str = "triangles"
     diagnostics: dict = field(default_factory=dict)
+    moving_xy: np.ndarray | None = field(default=None, repr=False)
 
     @property
     def model(self):
@@ -292,7 +448,8 @@ class AlignmentResult:
 def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=1500,
           descriptor_tolerance=.015, moving_priority=None, reference_priority=None,
           min_matches=6, max_iter=10, unit="pixel", progress=None, cancel=None, initial_pairs=None,
-          strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1):
+          strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1,
+          initial_tolerance=None, ransac_threshold=None):
     """Find moving→reference transformation using bounded triangle hypotheses.
 
     tolerance is in reference-plane units; both inputs are numeric planar arrays.
@@ -304,14 +461,24 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
     seeds for a robust affine initialization instead of triangle hypotheses.
     Seeds initialize the fit; they are not fixed manual controls. A converged
     correspondence iteration does not independently validate the astrometry.
+    initial_tolerance (default: tolerance) is the consensus radius used while
+    searching for the initial geometry; tolerance is used for the refinement, so
+    a tight data-driven refinement tolerance does not starve the initialization.
+    ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
+    during refinement; keep it wider than tolerance for distorted (degree > 1)
+    fields, whose true pairs deviate from any affine model.
     """
     moving, reference = _points(moving), _points(reference)
+    initial_tolerance = tolerance if initial_tolerance is None else initial_tolerance
+    ransac_threshold = tolerance if ransac_threshold is None else ransac_threshold
+    if not all(np.isfinite(v) and v > 0 for v in (initial_tolerance, ransac_threshold)):
+        raise AlignmentError("Initial tolerance and RANSAC threshold must be positive.")
     if strategy not in ("triangles", "local", "auto", "icp") or rejection not in ("clip", "ransac"):
         raise AlignmentError("Unknown initialization strategy or rejection method.")
     if isinstance(workers, bool) or not isinstance(workers, int) or workers == 0 or workers < -1:
         raise AlignmentError("workers must be -1 or a positive integer.")
     if (any(isinstance(v, bool) or not isinstance(v, int) for v in (max_stars, max_trials, min_matches, max_iter)) or
-        not np.isfinite(tolerance) or tolerance <= 0 or not 3 <= max_stars <= 100 or
+        not np.isfinite(tolerance) or tolerance <= 0 or not 3 <= max_stars <= 200 or
         max_trials < 1 or not 3 <= min_matches <= max_stars or max_iter < 1 or
         not np.isfinite(descriptor_tolerance) or descriptor_tolerance <= 0):
         raise AlignmentError("Invalid tolerance, sample/trial limits or minimum matches.")
@@ -337,7 +504,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
             raise AlignmentError("initial_pairs must contain unique, in-range moving/reference row pairs (at least min_matches).")
         if rejection == "ransac":
             best, mask, trials = ransac_affine(moving[seeds[:, 0]], reference[seeds[:, 1]],
-                    threshold=tolerance, max_trials=max_trials, random_state=random_state,
+                    threshold=initial_tolerance, max_trials=max_trials, random_state=random_state,
                     min_matches=min_matches, unit=unit, cancel=cancel)
             diagnostics["seed_inliers"] = int(mask.sum())
         else:
@@ -347,14 +514,14 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
     else:
         for method in (["local", "triangles"] if strategy == "auto" else [strategy]):
             try:
-                best, trials = _initialize_triangles(moving, reference, tolerance=tolerance, max_stars=max_stars,
+                best, trials = _initialize_triangles(moving, reference, tolerance=initial_tolerance, max_stars=max_stars,
                         max_trials=max_trials, descriptor_tolerance=descriptor_tolerance,
                         moving_priority=moving_priority, reference_priority=reference_priority,
                         min_matches=min_matches, unit=unit, progress=progress, checkpoint=checkpoint,
                         local=method == "local")
                 if method == "local":
-                    lm, lr = _pairs(best.apply(moving), reference, tolerance, tree=reference_tree, workers=workers)
-                    best, mask, used = ransac_affine(moving[lm], reference[lr], threshold=tolerance,
+                    lm, lr = _pairs(best.apply(moving), reference, initial_tolerance, tree=reference_tree, workers=workers)
+                    best, mask, used = ransac_affine(moving[lm], reference[lr], threshold=initial_tolerance,
                         max_trials=max_trials, random_state=random_state, min_matches=min_matches, unit=unit, cancel=cancel)
                     diagnostics["local_consensus"] = int(mask.sum())
                 diagnostics["attempts"].append({"method": method, "success": True, "trials": trials})
@@ -372,7 +539,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
         if len(li) < max(min_matches, len(_powers(degree))):
             raise AlignmentError("Too few correspondences to refine the requested model.")
         if rejection == "ransac":
-            _, keep, _ = ransac_affine(moving[li], reference[ri], threshold=tolerance,
+            _, keep, _ = ransac_affine(moving[li], reference[ri], threshold=ransac_threshold,
                   max_trials=max_trials, random_state=random_state, min_matches=min_matches, unit=unit, cancel=cancel)
             li, ri = li[keep], ri[keep]
         fitted = fit_transform(moving[li], reference[ri], degree=degree, unit=unit)
@@ -391,7 +558,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
                           "distance": np.linalg.norm(residuals, axis=1)})
     if progress:
         progress(trials, trials)
-    return AlignmentResult(fitted, pairs, trials, converged, initialization, diagnostics)
+    return AlignmentResult(fitted, pairs, trials, converged, initialization, diagnostics, moving)
 
 
 def _initialize_triangles(moving, reference, *, tolerance, max_stars, max_trials,
@@ -417,7 +584,7 @@ def _initialize_triangles(moving, reference, *, tolerance, max_stars, max_trials
         checkpoint()
         b = neighbor[a, k]
         try:
-            initial = fit_transform(moving[ms[mt[a]]], reference[rs[rt[b]]], max_iter=1, unit=unit).model
+            initial = fit_transform(moving[ms[mt[a]]], reference[rs[rt[b]]], max_iter=1, unit=unit, record_domain=False).model
         except AlignmentError:
             continue
         trials += 1

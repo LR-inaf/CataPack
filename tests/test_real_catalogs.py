@@ -6,13 +6,15 @@ from astropy import units as u
 from catapack import SkyColumns, crossmatch, read_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
+# Optional private catalogs: the repository root or test_catalogs/ (both git-ignored).
+DATA = next((p for p in (ROOT/"test_catalogs", ROOT) if (p/"hugs_cat.txt").exists()), ROOT)
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(not (ROOT / "hugs_cat.txt").exists(), reason="User catalogs not bundled in the package")
+@pytest.mark.skipif(not (DATA / "hugs_cat.txt").exists(), reason="User catalogs not bundled in the package")
 def test_full_supplied_catalogs():
-    a = read_catalog(ROOT / "47Tuc_200.csv", id_column="source_id", sky=SkyColumns("ra", "dec", "icrs"))
-    b = read_catalog(ROOT / "hugs_cat.txt", profile="hugs", sky=SkyColumns("ra", "dec", "icrs", epoch="J2015.0"))
+    a = read_catalog(DATA / "47Tuc_200.csv", id_column="source_id", sky=SkyColumns("ra", "dec", "icrs"))
+    b = read_catalog(DATA / "hugs_cat.txt", profile="hugs", sky=SkyColumns("ra", "dec", "icrs", epoch="J2015.0"))
     assert len(a) == 14552 and len(b) == 204038
     assert b.summary()["duplicate_id_rows"] == 7
     assert int(b.table.F275W_mag.isna().sum()) == 76066
