@@ -107,7 +107,13 @@ two-pass Auto-align and returns the final `AlignmentResult` plus an
   counted within the scale of the separations actually found (five times their
   typical value), so that a generous initial radius in a dense field is not mistaken
   for chance.
-  `tolerance` is the initial search radius: generous values are fine.
+  `tolerance` is the initial search radius: generous values are fine. A radius that
+  truncates the separations of true pairs (five times their typical value exceeds
+  it), or keeps too few pairs for the degree study, is doubled up to four times while
+  the extra pairs clearly exceed the extra chance pairs; the summary notes the
+  widened value. In the GUI, sky-seeded runs start from at least the Matching radius
+  that found the seeds, so a Plane tolerance narrowed by hand does not stop
+  Auto-align.
 - **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
   pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
   grids, so that every star has a held-out error for every degree. It keeps the lowest

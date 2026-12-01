@@ -152,8 +152,11 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
                 raise AlignmentError("Insufficient independent disk correspondences for model refinement.")
             coefficients = np.linalg.lstsq(R,B,rcond=None)[0]
             # Streamed pairs are not kept in memory: the valid domain is their bounding box.
-            new = PlateTransform(degree,center,scale,coefficients,"arcsec" if plane else "pixel",plane,
-                                 {"bounds":[float(low[0]),float(high[0]),float(low[1]),float(high[1])],"hull":None})
+            domain = {"bounds":[float(low[0]),float(high[0]),float(low[1]),float(high[1])],"hull":None}
+            if degree > 1:
+                # Leading QR block: least squares on the design columns 1, x, y alone (the affine fit).
+                domain["affine"] = np.linalg.solve(R[:3,:3],B[:3]).tolist()
+            new = PlateTransform(degree,center,scale,coefficients,"arcsec" if plane else "pixel",plane,domain)
             delta = np.max(np.linalg.norm(new.apply(ms.table[list(moving_columns)].to_numpy(float))-model.apply(ms.table[list(moving_columns)].to_numpy(float)),axis=1))
             model = new
             shutil.rmtree(target)

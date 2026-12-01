@@ -302,9 +302,40 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
                              "; ".join(f"{a['strategy']}/{a['max_stars']} stars: " +
                                        (a.get("error") or f"{a['pairs']} pairs vs {a['chance_pairs']} by chance")
                                        for a in attempts))
-    settings = {"initial_tolerance": float(tolerance), "max_stars": attempts[-1]["max_stars"],
-                "max_trials": attempts[-1]["max_trials"], "strategy": attempts[-1]["strategy"]}
+    record = attempts[-1]
     warnings = []
+    # A search radius that is too tight truncates the separations of true pairs (and may leave too few
+    # pairs for the degree study): widen it while the extra pairs clearly exceed the extra chance pairs.
+    needed = 4*min_pairs_per_term  # an affine degree study trains on 3/4 of the pairs, 3 terms each
+    start = tolerance
+    for _ in range(4):
+        separation = first.pairs.distance.to_numpy(float)
+        truncated = len(separation) and 5*np.median(separation)/1.1774 > .8*tolerance
+        if not truncated and len(separation) >= needed:
+            break
+        wider = 2*tolerance
+        try:
+            trial = align(moving, reference, tolerance=wider, degree=1, initial_model=first.model, strategy="icp",
+                          rejection="clip", min_matches=min_matches, unit=unit, cancel=cancel, workers=workers)
+        except AlignmentError:
+            break
+        aligned = first.model.apply(moving)
+        extra_chance = chance_pairs(aligned, reference, wider)-chance_pairs(aligned, reference, tolerance)
+        gain = len(trial.pairs)-len(first.pairs)
+        if gain <= extra_chance+3*np.sqrt(max(extra_chance, 0.))+3:
+            break
+        attempts.append({"strategy": "widen", "tolerance": float(wider), "success": True,
+                         "pairs": int(len(trial.pairs)), "chance_pairs": round(float(extra_chance), 2)})
+        first, tolerance = trial, float(wider)
+    if tolerance > start:
+        warnings.append(f"The initial tolerance {start:g} {unit} truncated the pair separations; it was widened "
+                        f"to {tolerance:g} {unit}.")
+    if len(first.pairs) < needed:
+        raise AlignmentError(f"Auto-align found only {len(first.pairs)} pairs within {tolerance:g} {unit}; the degree "
+                             f"study needs at least {needed}. Check the overlap between the catalogs, or increase the "
+                             "initial tolerance.")
+    settings = {"initial_tolerance": float(tolerance), "max_stars": record["max_stars"],
+                "max_trials": record["max_trials"], "strategy": record["strategy"]}
     extent = moving if extent is None else extent
 
     def assess(result):

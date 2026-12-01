@@ -535,6 +535,10 @@ class CataPackApp:
                     self.last_error = str(exc); self.status.set(f"{exc} · details: {log_location()}")
             else:
                 self.last_error = str(value)
+                if not isinstance(value, CancelledError):
+                    # The status line points to the log for details: write them there.
+                    log.warning("%s failed: %s", getattr(self, "active_operation", "Operation"), value,
+                                exc_info=value if isinstance(value, BaseException) else None)
                 self.status.set("Cancelled." if isinstance(value, CancelledError) else
                                 f"Operation failed: {value or type(value).__name__} · details: {log_location()}")
                 if getattr(self,"active_operation","") in ("Aligning catalogs…","Calibrating catalog WCS…"):
@@ -1325,14 +1329,20 @@ class CataPackApp:
         sky_seeded = moving_is_sky and (use_tan or settings["reference_is_sky"])
         if sky_seeded and settings["seed_radius"] is None:
             raise ValueError("Check the Matching radius used for sky seeds.")
+        options = settings["options"]
+        if auto:
+            # Auto-align starts from a generous radius: the explicit initial tolerance, else the plane
+            # tolerance, but never below the radius that found the sky seeds (both in arcsec on TAN).
+            initial = options.get("initial_tolerance", options["tolerance"])
+            if sky_seeded and use_tan and "initial_tolerance" not in options:
+                initial = max(initial, settings["seed_radius"])
+            options = dict(options, tolerance=initial)
         registered = register_catalogs(moving, reference, moving_columns=columns,
             reference_columns=reference_columns, reference_sky=use_tan,
             sky_seed_radius=settings["seed_radius"]*u.arcsec if sky_seeded else None,
             moving_priority=ColumnRoles.from_catalog(moving).priority_values(moving, moving_priority) if not sky_seeded else None,
             reference_priority=ColumnRoles.from_catalog(reference).priority_values(reference, settings["reference_priority"]) if not sky_seeded else None,
-            **(dict(settings["options"], tolerance=settings["options"].get("initial_tolerance", settings["options"]["tolerance"]))
-               if auto else settings["options"]),
-            auto_align=auto, max_degree=settings["max_degree"])
+            **options, auto_align=auto, max_degree=settings["max_degree"])
         result, catalog = registered.alignment, registered.catalog
         reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
         if result.model.degree > 1:

@@ -324,7 +324,37 @@ Parquet and supported HDF5 datasets/column groups. File extension alone is not a
 complete schema. Text detection inspects content; unusual layouts may need explicit
 separator/header settings. A numeric first record is usually data, not column names.
 For headerless text, review the generated column names in the preview. Duplicate
-text header labels are disambiguated; select the displayed names after loading.
+text header labels are disambiguated; select the displayed names after loading.</p>
+<p>Many astronomical tables keep the column names in a commented line above the data
+(<code class="docutils literal notranslate"><span class="pre">#</span>&#160; <span class="pre">n</span>&#160; <span class="pre">RA</span>&#160; <span class="pre">Dec</span>&#160; <span class="pre">g</span>&#160; <span class="pre">r</span></code>). With <strong>Header: Auto</strong> the last non-empty comment line before
+the data supplies the names when it has exactly one distinct, non-numeric label per
+column; the preview reports the line it used. Otherwise <strong>Setup / preview…</strong> offers:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Names on line</p></td>
+<td><p>File line (numbered under <em>File start</em>) holding the column names; a leading comment character there is removed</p></td>
+</tr>
+<tr class="row-odd"><td><p>Skip first lines</p></td>
+<td><p>Lines at the start that are never data, whatever they contain; comment and blank lines just after them are skipped too</p></td>
+</tr>
+<tr class="row-even"><td><p>Skip last lines</p></td>
+<td><p>Non-blank lines at the end that are not data, such as a totals line</p></td>
+</tr>
+<tr class="row-odd"><td><p>Comment character</p></td>
+<td><p>Default <code class="docutils literal notranslate"><span class="pre">#</span></code>. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>From Python the same options are <code class="docutils literal notranslate"><span class="pre">header_line</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_lines</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_footer</span></code> and
+<code class="docutils literal notranslate"><span class="pre">comment</span></code> of <code class="docutils literal notranslate"><span class="pre">read_catalog</span></code>/<code class="docutils literal notranslate"><span class="pre">open_catalog</span></code>; they are kept in the catalog metadata so
+that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.</p>
 <p><strong>Profile <code class="docutils literal notranslate"><span class="pre">hugs</span></code></strong> is only for the supported HUGS text schema, such as the supplied

@@ -170,6 +170,17 @@ def test_degree_choice_uses_a_paired_comparison():
     assert "significantly worse" in study.reason
 
 
+def test_auto_align_widens_a_tolerance_that_truncates_the_pairs():
+    # A tolerance near the residual scale (σ ≈ 0.17 per axis) truncates the pairs
+    # for the degree study; Auto-align widens it instead of failing.
+    rng = np.random.default_rng(5)
+    moving, reference, mp, rp, true = field(rng, cubic=0., noise=.4)
+    result, advice = auto_align(moving, reference, tolerance=.25, moving_priority=mp, reference_priority=rp)
+    assert advice.settings["initial_tolerance"] >= .5 and any(a["strategy"] == "widen" for a in advice.attempts)
+    assert any("widened" in w for w in advice.warnings)
+    assert len(result.pairs) >= .95*true
+
+
 LEGACY_RUN = DATA/"catapack_legacy_output"
 
 
@@ -190,3 +201,16 @@ def test_auto_align_ngc4068_chooses_the_cubic_model():
     registered = register_catalogs(comparison, reference, moving_columns=("ra", "dec"), reference_columns=("ra", "dec"),
                                    reference_sky=True, sky_seed_radius=1*u.arcsec, tolerance=1., auto_align=True)
     assert registered.advice.settings["degree"] == 3 and len(registered.alignment.pairs) > 290
+    # Opposite roles with a tight tolerance (a beta-test report): the deep field is the reference and
+    # 0.2 arcsec truncates the SDSS residuals (σ ≈ 0.1 arcsec per axis).
+    registered = register_catalogs(reference, comparison, moving_columns=("ra", "dec"), reference_columns=("ra", "dec"),
+                                   reference_sky=True, sky_seed_radius=.8757*u.arcsec, tolerance=.2, auto_align=True)
+    assert registered.advice.settings["degree"] == 3 and len(registered.alignment.pairs) > 290
+    # A manual degree 7 on the same pairs: SDSS stars far outside the deep field keep sensible positions
+    # (continuation beyond the pairs); evaluating the polynomial there threw them by degrees.
+    manual = register_catalogs(reference, comparison, moving_columns=("ra", "dec"), reference_columns=("ra", "dec"),
+                               reference_sky=True, sky_seed_radius=.8757*u.arcsec, tolerance=.5, degree=7)
+    table = manual.catalog.table
+    offset = np.hypot((table.ra_aligned-table.ra)*np.cos(np.radians(table.dec)), table.dec_aligned-table.dec)*3600
+    assert manual.alignment.model.outside_domain(table[["ra", "dec"]].to_numpy(float)).mean() > .5
+    assert offset.max() < 10

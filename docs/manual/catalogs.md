@@ -43,6 +43,22 @@ complete schema. Text detection inspects content; unusual layouts may need expli
 separator/header settings. A numeric first record is usually data, not column names.
 For headerless text, review the generated column names in the preview. Duplicate
 text header labels are disambiguated; select the displayed names after loading.
+
+Many astronomical tables keep the column names in a commented line above the data
+(`#  n  RA  Dec  g  r`). With **Header: Auto** the last non-empty comment line before
+the data supplies the names when it has exactly one distinct, non-numeric label per
+column; the preview reports the line it used. Otherwise **Setup / preview…** offers:
+
+| Field | Meaning |
+|---|---|
+| Names on line | File line (numbered under *File start*) holding the column names; a leading comment character there is removed |
+| Skip first lines | Lines at the start that are never data, whatever they contain; comment and blank lines just after them are skipped too |
+| Skip last lines | Non-blank lines at the end that are not data, such as a totals line |
+| Comment character | Default `#`. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data |
+
+From Python the same options are `header_line`, `skip_lines`, `skip_footer` and
+`comment` of `read_catalog`/`open_catalog`; they are kept in the catalog metadata so
+that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.
 

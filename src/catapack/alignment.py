@@ -43,6 +43,30 @@ def _design(points, degree):
     return np.column_stack([points[:, 0]**i * points[:, 1]**j for i, j in _powers(degree)])
 
 
+def _design_gradient(points, degree):
+    """Derivatives of the design matrix columns with respect to the normalized x and y."""
+    zero = np.zeros(len(points))
+    dx = np.column_stack([i*points[:, 0]**(i-1) * points[:, 1]**j if i else zero for i, j in _powers(degree)])
+    dy = np.column_stack([j*points[:, 0]**i * points[:, 1]**(j-1) if j else zero for i, j in _powers(degree)])
+    return dx, dy
+
+
+def _nearest_on_polygon(points, vertices, chunk=2_000_000):
+    """Closest point of a closed polygon's boundary to each of points (N×2)."""
+    start = np.asarray(vertices, float)
+    edge = np.roll(start, -1, axis=0)-start
+    length = np.maximum(np.sum(edge**2, axis=1), np.finfo(float).tiny)
+    nearest = np.empty_like(points)
+    step = max(1, chunk//len(start))
+    for low in range(0, len(points), step):
+        p = points[low:low+step, None, :]
+        t = np.clip(np.sum((p-start)*edge, axis=2)/length, 0., 1.)
+        foot = start+t[..., None]*edge
+        best = np.argmin(np.sum((p-foot)**2, axis=2), axis=1)
+        nearest[low:low+step] = foot[np.arange(len(best)), best]
+    return nearest
+
+
 @dataclass
 class PlateTransform:
     """Normalized total-degree polynomial mapping from moving to reference XY.
@@ -51,6 +75,16 @@ class PlateTransform:
     per polynomial term and two output columns. Units label the reference plane,
     not an automatic input conversion. An optional TAN plane enables apply_sky.
     Save/load JSON to preserve normalization, coefficients and projection.
+
+    Outside the valid domain (the region covered by the fitted pairs) the
+    high-order terms of a model of degree > 1 are unconstrained and grow without
+    bound. There (``extrapolation="linear"``) the model is the affine fit of the
+    same pairs plus their departure from it, continued from the nearest domain
+    boundary point along its tangent for a distance extent/(2·degree), the scale
+    over which such a polynomial changes, and held constant beyond. Positions stay
+    continuous at the boundary and grow only linearly far from it. Without a
+    recorded affine fit the whole polynomial continues along its tangent.
+    ``"polynomial"`` evaluates the polynomial everywhere.
     """
     degree: int
     center: np.ndarray
@@ -59,11 +93,51 @@ class PlateTransform:
     unit: str = "pixel"
     reference_plane: TangentPlane | None = None
     domain: dict | None = None
+    extrapolation: str = "linear"
+
+    def _polynomial(self, xy):
+        return _design((xy-self.center)/self.scale, self.degree) @ self.coefficients
+
+    def jacobian(self, points):
+        """N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(input l)."""
+        xy = _points(points)
+        dx, dy = _design_gradient((xy-self.center)/self.scale, self.degree)
+        return np.stack([dx @ self.coefficients/self.scale[0], dy @ self.coefficients/self.scale[1]], axis=2)
 
     def apply(self, points):
-        """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array."""
+        """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array.
+
+        Positions outside the valid domain follow the linear continuation described
+        in the class documentation (degree > 1 with a recorded domain only).
+        """
         xy = _points(points)
-        return _design((xy-self.center)/self.scale, self.degree) @ self.coefficients
+        result = self._polynomial(xy)
+        if self.degree > 1 and self.domain is not None and self.extrapolation == "linear":
+            outside = self.outside_domain(xy)
+            if outside.any():
+                far = xy[outside]
+                hull = self.domain.get("hull")
+                if hull and len(hull) >= 3:
+                    anchor = _nearest_on_polygon(far, hull)
+                else:
+                    x0, x1, y0, y1 = self.domain["bounds"]
+                    anchor = np.column_stack([np.clip(far[:, 0], x0, x1), np.clip(far[:, 1], y0, y1)])
+                step = far-anchor
+                affine = self.domain.get("affine")
+                if affine is not None:
+                    affine = np.asarray(affine, float)
+                    line = lambda xy: _design((xy-self.center)/self.scale, 1) @ affine
+                    # Jacobian of the affine part: rows of its x and y coefficients, per normalized axis.
+                    slope = np.stack([affine[1]/self.scale[0], affine[2]/self.scale[1]], axis=1)
+                    x0, x1, y0, y1 = self.domain["bounds"]
+                    reach = max(x1-x0, y1-y0)/(2*self.degree)
+                    distance = np.linalg.norm(step, axis=1)
+                    taper = np.minimum(1., reach/np.maximum(distance, np.finfo(float).tiny))
+                    bend = np.einsum("nkl,nl->nk", self.jacobian(anchor)-slope, step*taper[:, None])
+                    result[outside] = line(far)+self._polynomial(anchor)-line(anchor)+bend
+                else:
+                    result[outside] = self._polynomial(anchor)+np.einsum("nkl,nl->nk", self.jacobian(anchor), step)
+        return result
 
     def apply_sky(self, points):
         """Return RA/Dec degrees when a TAN reference plane is attached."""
@@ -111,6 +185,9 @@ class PlateTransform:
         if self.domain is not None:
             data["valid_domain"] = {"bounds": [float(v) for v in self.domain["bounds"]],
                                     "hull": [[float(x), float(y)] for x, y in self.domain["hull"]] if self.domain.get("hull") else None}
+            if self.domain.get("affine") is not None:
+                data["valid_domain"]["affine"] = np.asarray(self.domain["affine"], float).tolist()
+            data["extrapolation"] = self.extrapolation
         return data
 
     def save(self, path, *, overwrite=False):
@@ -131,14 +208,21 @@ class PlateTransform:
         domain = raw.get("valid_domain")
         if domain is not None:
             bounds = np.asarray(domain.get("bounds"), float)
-            hull = domain.get("hull")
+            hull, affine = domain.get("hull"), domain.get("affine")
             if (bounds.shape != (4,) or not np.isfinite(bounds).all() or
-                    (hull is not None and (np.asarray(hull, float).ndim != 2 or np.asarray(hull, float).shape[1:] != (2,)))):
+                    (hull is not None and (np.asarray(hull, float).ndim != 2 or np.asarray(hull, float).shape[1:] != (2,))) or
+                    (affine is not None and (np.asarray(affine, float).shape != (3, 2) or not np.isfinite(affine).all()))):
                 raise AlignmentError("Malformed valid domain.")
             domain = {"bounds": bounds.tolist(), "hull": hull}
+            if affine is not None:
+                domain["affine"] = np.asarray(affine, float).tolist()
+        extrapolation = raw.get("extrapolation", "linear")
+        if extrapolation not in ("linear", "polynomial"):
+            raise AlignmentError("Unknown extrapolation; expected 'linear' or 'polynomial'.")
         model = cls(degree, np.array(raw["center"], float), np.array(raw["scale"], float),
                     np.array(raw["coefficients"], float), raw["unit"],
-                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None, domain)
+                    TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None, domain,
+                    extrapolation)
         if (model.center.shape != (2,) or model.scale.shape != (2,) or
             model.coefficients.shape != (len(_powers(degree)), 2) or
             not np.isfinite(np.r_[model.center, model.scale, model.coefficients.ravel()]).all() or
@@ -232,6 +316,10 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
         mask = new
     if record_domain:
         model.domain = domain_of(moving[mask])
+        if degree > 1:
+            # Affine fit of the same pairs (leading design columns 1, x, y): carries the model beyond the domain.
+            model.domain["affine"] = np.linalg.lstsq(design[mask, :3]*weights[mask, None],
+                                                     reference[mask]*weights[mask, None], rcond=None)[0].tolist()
     return FitResult(model, mask, residuals, int(rank), float(singular[0]/singular[-1]))
 
 

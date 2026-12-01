@@ -44,7 +44,13 @@ where the fitted pairs lie: each model records the convex hull of those pairs as
 its *valid domain* (the bounding box for streamed disk registrations), and sources
 outside it are reported as extrapolated — with a reference covering part of the
 comparison field this can be most of the catalog, and high-order terms grow very
-fast there. And a flexible polynomial fits any smooth residual field, including
+fast there. Outside the domain a model of degree > 1 is therefore continued rather
+than evaluated: the affine fit of the same pairs carries the positions, plus the
+departure from it measured at the nearest domain boundary point, continued along its
+tangent for extent/(2·degree) and held constant beyond. Positions stay continuous at
+the boundary and grow only linearly away from it, instead of by many degrees for a
+small deep reference and a wide comparison. `PlateTransform.extrapolation =
+"polynomial"` evaluates the polynomial everywhere. And a flexible polynomial fits any smooth residual field, including
 real signals such as a spatially varying mean proper motion between epochs; with no
 epoch propagation those are absorbed into the "distortion". Check residuals on stars
 not used in the fit before trusting a high degree. Note that a single global

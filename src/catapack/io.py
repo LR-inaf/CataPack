@@ -46,6 +46,10 @@ class CatalogSource:
     preserve_text: bool | None = None
     header: str | bool = "auto"
     delimiter: str | None = None
+    comment: str | None = "#"
+    header_line: int | None = None
+    skip_lines: int | None = None
+    skip_footer: int = 0
 
     def __post_init__(self):
         self.path = Path(self.path).resolve()
@@ -59,7 +63,9 @@ class CatalogSource:
             self.format, self.names = "whitespace", HUGS_COLUMNS
             self.id_column = self.id_column or "id"
         self.layout = inspect_text(self.path, format=self.format, delimiter=self.delimiter,
-                                   header=self.header, names=self.names)
+                                   header=self.header, names=self.names, comment=self.comment,
+                                   header_line=self.header_line, skip_lines=self.skip_lines,
+                                   skip_footer=self.skip_footer)
         self.format, self.delimiter, self.header = (self.layout[k] for k in ("format", "delimiter", "header"))
         self._column_names = self.layout["columns"]
         rules = {}
@@ -77,7 +83,9 @@ class CatalogSource:
                          "epoch_propagated": False}
         self.metadata.update(original_header=self.layout["comments"], header=self.header,
                              delimiter=self.delimiter, column_name_mapping=self.layout["column_name_mapping"],
-                             import_warnings=self.layout["warnings"])
+                             import_warnings=self.layout["warnings"], comment=self.layout["comment"],
+                             header_line=self.layout["header_line"], skip_lines=self.skip_lines,
+                             skip_footer=self.skip_footer)
         if self.names is not None and self.profile is None:
             self.metadata["names"] = list(self.names)
         self.metadata["import_id_column"] = self.id_column
@@ -110,7 +118,8 @@ class CatalogSource:
             if not selected:
                 selected = self._column_names[:1]  # retain row count for a virtual-ID-only projection
         return {"sep": r"\s+" if self.format == "whitespace" else self.delimiter,
-                "comment": "#" if self.format == "whitespace" else None,
+                "comment": self.layout["comment"] if self.format == "whitespace" else None,
+                "nrows": self.layout["nrows"],
                 "header": 0 if self.header else None, "names": self._column_names,
                 "skiprows": self.layout["skiprows"],
                 "dtype": "string" if self.preserve_text else {self.id_column: "string"}, "usecols": selected,
@@ -121,7 +130,7 @@ class CatalogSource:
     def inspect(self, *, scan=False):
         """Return schema; scan=True additionally counts records and duplicate IDs."""
         try:
-            sample = pd.read_csv(self.path, nrows=1, **self._kwargs())
+            sample = pd.read_csv(self.path, **{**self._kwargs(), "nrows": 1})
         except (ValueError, pd.errors.ParserError) as exc:
             raise CatalogError(str(exc)) from exc
         output = {"columns": list(sample.columns) + ([self.id_column] if self.generated_id else []), "metadata": dict(self.metadata), "rows": None}

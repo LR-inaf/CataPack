@@ -41,14 +41,48 @@ def test_polynomial_fit_holdout_clipping_and_serialization(tmp_path):
     observed[0] += 100
     result = fit_transform(xy[:120], observed, degree=2)
     assert not result.inliers[0]
-    np.testing.assert_allclose(result.model.apply(xy[120:]), target[120:], atol=1e-10)
+    inside = ~result.model.outside_domain(xy[120:])
+    np.testing.assert_allclose(result.model.apply(xy[120:][inside]), target[120:][inside], atol=1e-10)
     path = tmp_path / "model.json"
     result.model.save(path)
-    np.testing.assert_allclose(PlateTransform.load(path).apply(xy), target, atol=1e-10)
+    loaded = PlateTransform.load(path)
+    assert loaded.extrapolation == "linear" and loaded.domain is not None
+    loaded.extrapolation = "polynomial"
+    np.testing.assert_allclose(loaded.apply(xy), target, atol=1e-10)
     cat = Catalog.from_dataframe(pd.DataFrame({"id": ["a", "b"], "x": xy[:2, 0], "y": xy[:2, 1]}), id_column="id")
     output = transform(cat, result.model)
     assert "x_aligned" not in cat.table and "x_aligned" in output.table
     assert output.source_id == cat.source_id
+
+
+def test_polynomial_continues_linearly_outside_the_fitted_pairs():
+    # Pairs cover a small patch; the catalog extends far beyond it, as when a deep
+    # small field is the reference for a shallow wide survey.
+    rng = np.random.default_rng(3)
+    patch = rng.uniform(-1, 1, (300, 2))
+    truth = lambda xy: xy @ np.array([[1.001, .002], [-.002, .999]]).T + [5., -3.]
+    observed = truth(patch) + rng.normal(0, 1e-3, patch.shape)
+    model = fit_transform(patch, observed, degree=7, clip=False).model
+    far = np.array([[10., 0.], [0., -12.], [-8., 9.], [30., 30.]])
+    assert model.outside_domain(far).all()
+    # Continuation errs in proportion to the distance (edge slope noise) instead of diverging like x**7.
+    distance = np.linalg.norm(far, axis=1)
+    assert (np.linalg.norm(model.apply(far)-truth(far), axis=1) < .03*distance).all()
+    model.extrapolation = "polynomial"
+    assert np.abs(model.apply(far)-truth(far)).max() > 10
+    model.extrapolation = "linear"
+    # Continuous across the domain edge, and identical to the polynomial inside it.
+    edge = np.array(model.domain["hull"][0])
+    step = (edge-patch.mean(axis=0))*1e-6
+    np.testing.assert_allclose(model.apply([edge+step]), model.apply([edge-step]), atol=1e-5)
+    inside = patch[:20]
+    model_poly = PlateTransform(model.degree, model.center, model.scale, model.coefficients, model.unit,
+                                domain=model.domain, extrapolation="polynomial")
+    np.testing.assert_array_equal(model.apply(inside), model_poly.apply(inside))
+    # Streamed fits record only a bounding box: continuation from the clipped position.
+    boxed = PlateTransform(model.degree, model.center, model.scale, model.coefficients, model.unit,
+                           domain={"bounds": model.domain["bounds"], "hull": None})
+    assert (np.linalg.norm(boxed.apply(far)-truth(far), axis=1) < .06*distance).all()
 
 
 def test_degenerate_insufficient_cancel():

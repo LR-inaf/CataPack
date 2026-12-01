@@ -15,6 +15,50 @@ SEPARATORS = {"Auto": {}, "Comma": {"format": "csv", "delimiter": ","},
               "Semicolon": {"format": "csv", "delimiter": ";"},
               "Pipe": {"format": "csv", "delimiter": "|"}}
 HEADERS = {"Auto": "auto", "First record is header": True, "No header": False}
+LAYOUT_FIELDS = (
+    ("header_line", "Names on line", 6,
+     "Number of the file line (see File start) that holds the column names. A leading comment character there "
+     "is removed, so a commented names line such as '#  id  ra  dec' works. Blank: Auto finds a names line "
+     "commented just above the data when it has one label per column."),
+    ("skip_lines", "Skip first lines", 6,
+     "Lines at the start of the file that are never data, whatever they contain. Comment and blank lines "
+     "just after them are skipped too. Blank: only the leading comment and blank lines."),
+    ("skip_footer", "Skip last lines", 6,
+     "Non-blank lines at the end of the file that are not data, such as a summary or totals line."),
+    ("comment", "Comment character", 4,
+     "Lines starting with this character are skipped before the data and, in whitespace tables, the rest "
+     "of a line after it is ignored. Leave it empty if the character can occur in the data."))
+FILE_START_LINES = 15
+
+
+def _layout_options(values):
+    """Text-layout options from the dialog fields (ValueError for a malformed number)."""
+    chosen = {}
+    for key in ("header_line", "skip_lines", "skip_footer"):
+        text = values[key].strip()
+        if text:
+            number = int(text)
+            if number < (1 if key == "header_line" else 0):
+                raise ValueError(key)
+            chosen[key] = number
+    comment = values["comment"].strip()
+    if comment != "#":
+        chosen["comment"] = comment or None
+    return chosen
+
+
+def _file_start(path, count=FILE_START_LINES):
+    """First lines of a text file, numbered, for choosing the names line and lines to skip."""
+    lines = []
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as stream:
+            for number, line in enumerate(stream, 1):
+                if number > count:
+                    break
+                lines.append(f"{number:>4}  {line.rstrip()[:240]}")
+    except OSError as exc:
+        return str(exc)
+    return "\n".join(lines)
 
 
 def configure_import(app, side):
@@ -41,6 +85,9 @@ def configure_import_record(app, record, applied, *, parent=None):
     separator = tk.StringVar(value=next((k for k, v in SEPARATORS.items() if v and
                             all(saved.get(a) == b for a, b in v.items())), "Auto"))
     header = tk.StringVar(value=next((k for k, v in HEADERS.items() if saved.get("header", "auto") == v), "Auto"))
+    layout = {key: tk.StringVar(value="" if saved.get(key) in (None, 0) else str(saved[key]))
+              for key in ("header_line", "skip_lines", "skip_footer")}
+    layout["comment"] = tk.StringVar(value=saved.get("comment", "#") or "")
     owner = parent or app.root
     px = app.ui.px if hasattr(app, "ui") else (lambda v: v)
     window = tk.Toplevel(owner); window.title("Import setup / preview")
@@ -58,6 +105,20 @@ def configure_import_record(app, record, applied, *, parent=None):
         hint(caption,text,app)
         widget = ttk.Combobox(controls, textvariable=variable, values=choices, state="disabled" if fixed else "readonly", width=24)
         widget.pack(side="left", padx=(0, 12)); hint(widget, text, app)
+    if not fixed:
+        lines = ttk.Frame(box); lines.pack(fill="x", pady=(0, 8))
+        for key, label, width, text in LAYOUT_FIELDS:
+            caption = ttk.Label(lines, text=label); caption.pack(side="left", padx=(0, 6))
+            entry = ttk.Entry(lines, textvariable=layout[key], width=width)
+            entry.pack(side="left", padx=(0, 12))
+            hint(caption, text, app); hint(entry, text, app)
+        ttk.Label(box, text="File start", style="Subtitle.TLabel").pack(anchor="w")
+        start = tk.Text(box, height=7, wrap="none", font="TkFixedFont", background=app.colors["panel"],
+                        foreground=app.colors["fg"], insertbackground=app.colors["fg"], relief="flat",
+                        borderwidth=0, highlightthickness=0)
+        start.insert("1.0", _file_start(path)); start.configure(state="disabled")
+        start.pack(fill="x", pady=(2, 8))
+        hint(start, "The first lines of the file with their numbers, to choose the names line and the lines to skip.", app)
     info = tk.StringVar(value="Inspecting a small sample...")
     ttk.Label(box, textvariable=info, wraplength=850, justify="left").pack(anchor="w", fill="x")
     status = tk.StringVar()
@@ -66,11 +127,17 @@ def configure_import_record(app, record, applied, *, parent=None):
     table = app._table(box)
     state = {"options": None}
     def options():
-        return {} if fixed else {**SEPARATORS[separator.get()], "header": HEADERS[header.get()]}
+        if fixed:
+            return {}
+        return {**SEPARATORS[separator.get()], "header": HEADERS[header.get()],
+                **_layout_options({key: variable.get() for key, variable in layout.items()})}
     def refresh():
         if app.busy:
             return
-        chosen = options()
+        try:
+            chosen = options()
+        except ValueError:
+            status.set("Line numbers must be whole numbers (the names line starts at 1)."); return
         settings = dict(chosen)
         if profile == "hugs": settings["profile"] = "hugs"
         if selector:
@@ -91,7 +158,9 @@ def configure_import_record(app, record, applied, *, parent=None):
             state["options"] = chosen
             metadata = result["metadata"]
             layout = f"{metadata.get('storage_format', metadata.get('format', 'table'))}"
-            if "header" in metadata:
+            if metadata.get("header_line"):
+                layout += f" | Names: line {metadata['header_line']}"
+            elif "header" in metadata:
                 layout += " | Header: "+("yes" if metadata["header"] else "no")
             renamed = [m for m in metadata.get("column_name_mapping", []) if m["original"] != m["name"]]
             details = [f"column {m['position']}: {m['original'] or '(blank)'} -> {m['name']}" for m in renamed]
@@ -103,9 +172,12 @@ def configure_import_record(app, record, applied, *, parent=None):
     def apply():
         if app.busy:
             return
-        if state["options"] != options():
+        try:
+            chosen = options()
+        except ValueError:
+            status.set("Line numbers must be whole numbers (the names line starts at 1)."); return
+        if state["options"] != chosen:
             status.set("Update the preview before using the changed settings."); return
-        chosen = options()
         window.destroy()
         applied(chosen)
         if parent is not None:

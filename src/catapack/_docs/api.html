@@ -1257,7 +1257,7 @@ Epoch is an informational string (e.g. 'J2015.0'), not an equinox.</p>
 <h2>CatalogSource<a class="headerlink" href="#catalogsource" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.CatalogSource">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CatalogSource</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">id_column</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sky</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">null_values</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">preserve_text</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">header</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delimiter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CatalogSource" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CatalogSource</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">id_column</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sky</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">null_values</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">preserve_text</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">header</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delimiter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">comment</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'#'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">header_line</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">skip_lines</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">skip_footer</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CatalogSource" title="Link to this definition">¶</a></dt>
 <dd><p>Reusable file source. Construction inspects a bounded layout sample.</p>
 <p>CSV/TSV and explicit whitespace schemas support selected columns and batches.
 Rows count data records, not physical file lines; identity is stable across
@@ -1275,6 +1275,10 @@ batch sizes. Header text and per-column missing-value rules are preserved.</p>
 <li><p><strong>preserve_text</strong> (<em>bool</em><em> | </em><em>None</em>)</p></li>
 <li><p><strong>header</strong> (<em>str</em><em> | </em><em>bool</em>)</p></li>
 <li><p><strong>delimiter</strong> (<em>str</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>comment</strong> (<em>str</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>header_line</strong> (<em>int</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>skip_lines</strong> (<em>int</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>skip_footer</strong> (<em>int</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -1326,6 +1330,26 @@ batch sizes. Header text and per-column missing-value rules are preserved.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="catapack.CatalogSource.delimiter">
 <span class="sig-name descname"><span class="pre">delimiter</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CatalogSource.delimiter" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogSource.comment">
+<span class="sig-name descname"><span class="pre">comment</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'#'</span></em><a class="headerlink" href="#catapack.CatalogSource.comment" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogSource.header_line">
+<span class="sig-name descname"><span class="pre">header_line</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CatalogSource.header_line" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogSource.skip_lines">
+<span class="sig-name descname"><span class="pre">skip_lines</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CatalogSource.skip_lines" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogSource.skip_footer">
+<span class="sig-name descname"><span class="pre">skip_footer</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0</span></em><a class="headerlink" href="#catapack.CatalogSource.skip_footer" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -1786,12 +1810,21 @@ into it), so diagnostics such as <code class="docutils literal notranslate"><spa
 <h2>PlateTransform<a class="headerlink" href="#platetransform" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.PlateTransform">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extrapolation</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'linear'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
 <dd><p>Normalized total-degree polynomial mapping from moving to reference XY.</p>
 <p><code class="docutils literal notranslate"><span class="pre">center</span></code> and <code class="docutils literal notranslate"><span class="pre">scale</span></code> normalize input axes; <code class="docutils literal notranslate"><span class="pre">coefficients</span></code> has one row
 per polynomial term and two output columns. Units label the reference plane,
 not an automatic input conversion. An optional TAN plane enables apply_sky.
 Save/load JSON to preserve normalization, coefficients and projection.</p>
+<p>Outside the valid domain (the region covered by the fitted pairs) the
+high-order terms of a model of degree &gt; 1 are unconstrained and grow without
+bound. There (<code class="docutils literal notranslate"><span class="pre">extrapolation=&quot;linear&quot;</span></code>) the model is the affine fit of the
+same pairs plus their departure from it, continued from the nearest domain
+boundary point along its tangent for a distance extent/(2·degree), the scale
+over which such a polynomial changes, and held constant beyond. Positions stay
+continuous at the boundary and grow only linearly far from it. Without a
+recorded affine fit the whole polynomial continues along its tangent.
+<code class="docutils literal notranslate"><span class="pre">&quot;polynomial&quot;</span></code> evaluates the polynomial everywhere.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1802,6 +1835,7 @@ Save/load JSON to preserve normalization, coefficients and projection.</p>
 <li><p><strong>unit</strong> (<em>str</em>)</p></li>
 <li><p><strong>reference_plane</strong> (<a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><em>TangentPlane</em></a><em> | </em><em>None</em>)</p></li>
 <li><p><strong>domain</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>extrapolation</strong> (<em>str</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -1840,10 +1874,23 @@ Save/load JSON to preserve normalization, coefficients and projection.</p>
 <span class="sig-name descname"><span class="pre">domain</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.PlateTransform.domain" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.PlateTransform.extrapolation">
+<span class="sig-name descname"><span class="pre">extrapolation</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'linear'</span></em><a class="headerlink" href="#catapack.PlateTransform.extrapolation" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.PlateTransform.jacobian">
+<span class="sig-name descname"><span class="pre">jacobian</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.jacobian" title="Link to this definition">¶</a></dt>
+<dd><p>N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(input l).</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.PlateTransform.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.apply" title="Link to this definition">¶</a></dt>
 <dd><p>Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array.</p>
+<p>Positions outside the valid domain follow the linear continuation described
+in the class documentation (degree &gt; 1 with a recorded domain only).</p>
 </dd></dl>
 
 <dl class="py method">
@@ -2646,6 +2693,10 @@ dataset writer when collecting the complete output would exceed available RAM.</
 <li><a class="reference internal" href="#catapack.CatalogSource.preserve_text"><code class="docutils literal notranslate"><span class="pre">CatalogSource.preserve_text</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogSource.header"><code class="docutils literal notranslate"><span class="pre">CatalogSource.header</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogSource.delimiter"><code class="docutils literal notranslate"><span class="pre">CatalogSource.delimiter</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogSource.comment"><code class="docutils literal notranslate"><span class="pre">CatalogSource.comment</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogSource.header_line"><code class="docutils literal notranslate"><span class="pre">CatalogSource.header_line</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogSource.skip_lines"><code class="docutils literal notranslate"><span class="pre">CatalogSource.skip_lines</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogSource.skip_footer"><code class="docutils literal notranslate"><span class="pre">CatalogSource.skip_footer</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogSource.inspect"><code class="docutils literal notranslate"><span class="pre">CatalogSource.inspect()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogSource.iter_batches"><code class="docutils literal notranslate"><span class="pre">CatalogSource.iter_batches()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogSource.read"><code class="docutils literal notranslate"><span class="pre">CatalogSource.read()</span></code></a></li>
@@ -2762,6 +2813,8 @@ dataset writer when collecting the complete output would exceed available RAM.</
 <li><a class="reference internal" href="#catapack.PlateTransform.unit"><code class="docutils literal notranslate"><span class="pre">PlateTransform.unit</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.reference_plane"><code class="docutils literal notranslate"><span class="pre">PlateTransform.reference_plane</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.domain</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.extrapolation"><code class="docutils literal notranslate"><span class="pre">PlateTransform.extrapolation</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.jacobian"><code class="docutils literal notranslate"><span class="pre">PlateTransform.jacobian()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply_sky"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply_sky()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.outside_domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.outside_domain()</span></code></a></li>

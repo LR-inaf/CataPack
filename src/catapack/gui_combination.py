@@ -38,6 +38,14 @@ def describe_source(cat):
         options["header"] = cat.metadata["header"]
     if cat.metadata.get("delimiter") is not None:
         options["delimiter"] = cat.metadata["delimiter"]
+    # Text layout choices (including a column-names line found automatically) replay exactly.
+    if cat.metadata.get("comment", "#") != "#":
+        options["comment"] = cat.metadata["comment"]
+    for key in ("header_line", "skip_lines"):
+        if cat.metadata.get(key) is not None:
+            options[key] = cat.metadata[key]
+    if cat.metadata.get("skip_footer"):
+        options["skip_footer"] = cat.metadata["skip_footer"]
     return {"path": path, "options": options, "roles": roles}
 
 
