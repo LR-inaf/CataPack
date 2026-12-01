@@ -122,6 +122,13 @@ two-pass Auto-align and returns the final `AlignmentResult` plus an
   are skipped. The study table also reports how far each degree
   departs from the affine model over the whole catalog, including outside the
   fitted pairs.
+- **Coordinate grid**: coordinates stored on a coarse grid (float32 RA is a 54 mas
+  grid near 180°, or values written with few decimals) make residuals jump by whole
+  steps, so a median absolute deviation underestimates their spread and true pairs one
+  step apart would be clipped. The grid of both catalogs is detected, carried into the
+  reference plane, and used as a per-axis lower bound of the residual scale and of the
+  clipping spread; the summary notes it. The residual plots then show columns of
+  points one step apart: that is the storage precision of the inputs, not a fit error.
 - **Tolerance**: five times the robust held-out residual scale (never above the
   initial tolerance); **rejection**: RANSAC only for affine fits with more than 20%
   rejected candidates, otherwise clipping.
