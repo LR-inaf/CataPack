@@ -15,6 +15,10 @@ on:
         description: Also rebuild and check the offline manual
         type: boolean
         default: false
+      pytest_args:
+        description: Test selection passed to pytest (default the whole suite), e.g. for a targeted diagnosis
+        type: string
+        default: ""
 permissions:
   contents: read
 env:
@@ -52,12 +56,12 @@ jobs:
       - run: python tools/check_installed_manual.py
       # A desktop-sized virtual screen (xvfb-run's default is 640x480).
       - if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest -q --basetemp .tmp/ci-tests
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest -q --basetemp .tmp/ci-tests ${{ inputs.pytest_args }}
       - if: runner.os == 'Windows'
-        run: python -m pytest -q --basetemp .tmp/ci-tests
+        run: python -m pytest -q --basetemp .tmp/ci-tests ${{ inputs.pytest_args }}
       # macOS: one line per test, so a hang names its test.
       - if: runner.os == 'macOS'
-        run: python -m pytest -v --basetemp .tmp/ci-tests
+        run: python -m pytest -v --basetemp .tmp/ci-tests ${{ inputs.pytest_args }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python -c "import tkinter as tk; from catapack.gui import CataPackApp; r=tk.Tk(); app=CataPackApp(r); r.update(); app._close()"
       - if: runner.os != 'Linux'

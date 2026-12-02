@@ -16,6 +16,10 @@ on:
         type: choice
         options: ['3.12', '3.14']
         default: '3.12'
+      tests:
+        description: Tests to run (blank for the whole suite), e.g. tests/test_gui.py for a targeted diagnosis
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -33,9 +37,11 @@ jobs:
          {"os": "windows-latest", "python": "3.10"}, {"os": "windows-latest", "python": "3.14"}]
       timeout: 25
       documentation: true
+      pytest_args: ${{ inputs.tests }}
   macos:
     if: inputs.scope == 'macos'
     uses: ./.github/workflows/tests.yml
     with:
       matrix: '[{"os": "macos-latest", "python": "${{ inputs.macos_python }}"}]'
       timeout: 15
+      pytest_args: ${{ inputs.tests }}
