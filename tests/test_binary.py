@@ -95,3 +95,18 @@ def test_compressed_fits(tmp_path):
     path = tmp_path / "table.fits.gz"
     write_catalog(cat, path)
     pd.testing.assert_frame_equal(cat.table, read_export(path).table)
+
+
+def test_fits_files_are_released_after_reading(tmp_path):
+    # On Windows a memory-mapped FITS stayed locked while the catalog lived: it could not be
+    # overwritten or deleted (and a temporary folder holding it could not be removed).
+    import os
+    from astropy.table import Table
+    from catapack import Catalog, read_catalog, read_export, write_catalog
+    catalog = Catalog.from_dataframe(pd.DataFrame({"id": ["001", "002"], "mag": [18., 19.]}), id_column="id")
+    write_catalog(catalog, tmp_path/"export.fits")
+    Table({"id": ["001", "002"], "mag": [18., 19.]}).write(tmp_path/"plain.fits")
+    exported, plain = read_export(tmp_path/"export.fits"), read_catalog(tmp_path/"plain.fits")
+    os.remove(tmp_path/"export.fits")
+    os.remove(tmp_path/"plain.fits")
+    assert exported.table.id.tolist() == ["001", "002"] and plain.table.mag.tolist() == [18., 19.]

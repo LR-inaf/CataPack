@@ -7,6 +7,7 @@ are evaluated. FITS selection is explicit when more than one table is present.
 from __future__ import annotations
 
 from dataclasses import asdict
+import gc
 import hashlib
 import json
 import os
@@ -258,6 +259,7 @@ class BinaryCatalogSource:
                                      units={c.name: c.unit for c in h.columns if c.unit})
                 if self.payload:
                     self.columns = list(self.payload["dtypes"]) + [ROW]
+            gc.collect()  # release the memory map (see iter_batches)
         elif self.format == "hdf5":
             h5py = _dependency("h5py")
             with h5py.File(self.path, "r") as handle:
@@ -333,28 +335,37 @@ class BinaryCatalogSource:
                 yield self._catalog(table, start, rows, physical)
                 start += len(table)
         elif self.format == "fits":
-            with fits.open(self.path, memmap=True) as hdus:
-                # Standard FITS scalar columns are sliced before conversion.
-                # Our serialized masks require Astropy's mixin decoder.
-                if self.payload:
-                    for start in range(0, self.nrows, batch_size):
-                        # Keep the serialized mixin metadata but decode only a
-                        # bounded row slice, not the entire exported catalog.
-                        sliced = fits.BinTableHDU(data=hdus[self.hdu].data[start:start+batch_size],
-                                                 header=hdus[self.hdu].header)
-                        part = _table_to_pandas(Table.read(sliced)[storage])
-                        yield self._catalog(part.drop(columns=ROW), start, part[ROW].to_numpy(), physical)
-                else:
-                    for start in range(0, self.nrows, batch_size):
-                        records = hdus[self.hdu].data[start:start+batch_size]
-                        tab = Table({c: records[c] for c in selected})
-                        for col in selected:
-                            sentinel = hdus[self.hdu].columns[col].null
-                            if sentinel is not None:
-                                tab.replace_column(col, MaskedColumn(tab[col], mask=np.asarray(tab[col]) == sentinel))
-                        if any(tab[c].ndim != 1 for c in selected):
-                            raise CatalogError("Vector-valued FITS columns need an explicit scalar mapping.")
-                        yield self._catalog(_table_to_pandas(tab), start, physical=physical)
+            # Batches are copied out of the memory map: a view of it would keep the file open (and, on
+            # Windows, locked against overwriting or deleting) for as long as the catalog lives.
+            # Astropy's HDU objects form reference cycles around the map, released only by a collection.
+            try:
+                with fits.open(self.path, memmap=True) as hdus:
+                    # Standard FITS scalar columns are sliced before conversion.
+                    # Our serialized masks require Astropy's mixin decoder.
+                    if self.payload:
+                        for start in range(0, self.nrows, batch_size):
+                            # Keep the serialized mixin metadata but decode only a
+                            # bounded row slice, not the entire exported catalog.
+                            sliced = fits.BinTableHDU(data=hdus[self.hdu].data[start:start+batch_size],
+                                                     header=hdus[self.hdu].header)
+                            part = _table_to_pandas(Table.read(sliced)[storage]).copy(deep=True)
+                            del sliced
+                            yield self._catalog(part.drop(columns=ROW), start, part[ROW].to_numpy().copy(), physical)
+                    else:
+                        for start in range(0, self.nrows, batch_size):
+                            records = hdus[self.hdu].data[start:start+batch_size]
+                            tab = Table({c: records[c] for c in selected})
+                            for col in selected:
+                                sentinel = hdus[self.hdu].columns[col].null
+                                if sentinel is not None:
+                                    tab.replace_column(col, MaskedColumn(tab[col], mask=np.asarray(tab[col]) == sentinel))
+                            if any(tab[c].ndim != 1 for c in selected):
+                                raise CatalogError("Vector-valued FITS columns need an explicit scalar mapping.")
+                            part = _table_to_pandas(tab).copy(deep=True)
+                            del records, tab
+                            yield self._catalog(part, start, physical=physical)
+            finally:
+                gc.collect()
         else:
             h5py = _dependency("h5py")
             with h5py.File(self.path, "r") as handle:
