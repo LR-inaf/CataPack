@@ -37,6 +37,40 @@ def _fingerprint(catalog):
     return digest.hexdigest()
 
 
+def input_column_specs(selection, catalogs, *, reference="a", taken=()):
+    """Recipe column specs copying input columns unchanged.
+
+    selection maps a catalog alias to the column names to copy. Reference columns
+    keep their names; the others get the alias as suffix (mag -> mag_b). Names
+    already used (taken, or by an earlier column) get a numeric suffix, and the
+    copies never add propagated _ERR columns (copy the uncertainty column too).
+    Internal generated row identifiers are skipped.
+    """
+    import re
+    used, specs = set(taken), []
+    for alias, columns in selection.items():
+        catalog = catalogs[alias]
+        generated = catalog.metadata.get("generated_id_column") if catalog.metadata.get("generated_id") else None
+        for column in columns:
+            if column not in catalog.table or column == generated or str(column).startswith("_catapack"):
+                continue
+            base = str(column) if alias == reference else f"{column}_{alias}"
+            name, number = base, 2
+            while name in used or name == "object_id" or ".__" in name:
+                name = f"{base}_{number}"; number += 1
+            used.add(name)
+            reference_text = f"{alias}.{column}"
+            plain = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", reference_text) and "`" not in reference_text
+            specs.append({"name": name, "expression": reference_text if plain else f"`{reference_text}`",
+                          "uncertainty": False})
+    # An output called x_ERR next to an output x would collide with x's propagated uncertainty.
+    names = {spec["name"] for spec in specs} | used
+    for spec in specs:
+        if spec["name"].endswith("_ERR") and spec["name"][:-4] in names:
+            spec["name"] = f"{spec['name']}_input"
+    return specs
+
+
 @dataclass
 class CombinationResult:
     """Collected combined Catalog and evaluation summary, with table/write access.
@@ -70,8 +104,9 @@ class CombinationRecipe:
     in every catalog that has both; Column roles pair each catalog's magnitude
     with its uncertainty automatically. When every measurement an output depends
     on has an uncertainty, the output gains a ``<name>_ERR`` column with the
-    first-order propagated uncertainty (independent errors). No calibration is
-    inferred.
+    first-order propagated uncertainty (independent errors), unless the spec sets
+    ``"uncertainty": false`` (e.g. a copied input column whose error is copied too).
+    No calibration is inferred.
     """
     columns: list[dict]
     selection: str | None = None
@@ -92,7 +127,7 @@ class CombinationRecipe:
             raise CombinationError("At least one output column is required.")
         names = []
         for spec in self.columns:
-            if not isinstance(spec, dict) or set(spec)-{"name", "expression", "photometry", "unit", "statistics"}:
+            if not isinstance(spec, dict) or set(spec)-{"name", "expression", "photometry", "unit", "statistics", "uncertainty"}:
                 raise CombinationError("Unknown output column option.")
             name = spec.get("name")
             if not isinstance(name, str) or not name.strip() or ".__" in name or name == "object_id":
@@ -218,7 +253,7 @@ class CombinationRecipe:
                     if isinstance(plan, ExpressionPlan):
                         value, stats = plan.evaluate(start, stop, options={**self.statistics, **spec.get("statistics", {})})
                         values, unit = value.data, value.unit
-                        if value.error is not None:
+                        if value.error is not None and spec.get("uncertainty", True):
                             propagated[f"{name}_ERR"] = value.error
                         for label, item in stats.items():
                             for key, series in item["table"].items():
@@ -242,7 +277,7 @@ class CombinationRecipe:
                                   if k not in ("values", "errors", "comparable", "band", "system")}
                         fit = combine_photometry(array, errors=errors, **{"sigma": None, **config})
                         values, unit = fit.table.value.to_numpy(), u.mag
-                        if ee:
+                        if ee and spec.get("uncertainty", True):
                             propagated[f"{name}_ERR"] = fit.table.error.to_numpy()
                         diagnostics.update({f"{name}.__{key}": s.to_numpy() for key, s in fit.table.items() if key != "value"})
                         units.update({f"{name}.__{key}": "mag" for key in ("error", "scatter")})

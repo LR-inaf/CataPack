@@ -1,6 +1,6 @@
 {
   "version": "0.12.0",
-  "source_hash": "ea5adde2f3d35b8cdf482a8298f14edc8298c104907891101ed038e7361adb81",
+  "source_hash": "9c0dcebd538a9eaa953dc1fa29d47ab8adc2146e5a3402bcfd04c9314ea0ee0e",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
@@ -60,7 +60,8 @@
     "AssociationSet",
     "CombinationError",
     "CombinationRecipe",
-    "CombinationResult"
+    "CombinationResult",
+    "input_column_specs"
   ],
   "files": [
     ".buildinfo",

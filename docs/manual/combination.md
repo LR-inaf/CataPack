@@ -36,6 +36,17 @@ write a catalog. Selecting an existing output definition allows editing it.
 **Add band averages** adds one weighted mean per *Band / system label* declared in
 Column roles (see [photometry](photometry.md)).
 
+**Add input columns…** copies columns of the input catalogs unchanged, for example
+every column of the reference next to your own expressions: choose a catalog, select
+its columns (**All**, **None**), then the next catalog, and **Add columns**. Columns of
+the reference keep their names; those of `b`, `c` … get the alias as suffix (`mag_b`),
+and repeated names get a number. Copies keep their type (text stays text) and never
+add an `_ERR` column: copy the uncertainty column as well. **Objects to retain**
+chooses the rows: `common` for matched objects only, `reference` for every reference
+row with empty comparison columns where there is no match. From Python,
+`input_column_specs({"a": [...], "b": [...]}, catalogs)` returns the same column
+definitions.
+
 While you type an expression a list of suggestions opens: after `a.` the columns
 of catalog `a`, after `@` the declared bands, inside `{…}` column names, elsewhere
 functions, aliases and column names. It narrows as you type (names starting with

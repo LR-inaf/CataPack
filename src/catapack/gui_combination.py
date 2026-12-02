@@ -12,7 +12,7 @@ from astropy import units as u
 
 from .associations import AssociationSet, CombinationError
 from .catalog import SkyColumns
-from .combination import CombinationRecipe
+from .combination import CombinationRecipe, input_column_specs
 from .io import read_catalog
 from .matching import crossmatch
 from .gui_help import help_tree, COMMON_HELP, hint, field_help
@@ -156,6 +156,11 @@ class CombinationWorkspace:
         ttk.Label(row, text="Min. measurements").pack(side="left")
         ttk.Entry(row, textvariable=self.minimum, width=4).pack(side="left", padx=5)
         app._button(self.form_actions, "Add / update column", self.add_column).pack(fill="x", pady=(6, 0))
+        inputs = app._button(self.form_actions, "Add input columns…", self.add_input_columns_dialog)
+        inputs.pack(fill="x", pady=(6, 0))
+        hint(inputs, "Copy columns of the input catalogs unchanged into the combined catalog, e.g. every column "
+                     "of the reference next to your expressions. Reference columns keep their names; those of "
+                     "catalog b, c … get the alias as suffix (mag_b). Objects to retain chooses the rows.", app)
         bands = app._button(self.form_actions, "Add band averages", self.add_band_averages)
         bands.pack(fill="x", pady=(6, 0))
         hint(bands, "Add one output column per Band / system label declared in Column roles: the weighted mean "
@@ -284,6 +289,91 @@ class CombinationWorkspace:
         self.specs = specs
         self.refresh_columns()
         self.app.status.set(f"Band averages added: {', '.join(labels)}.")
+
+    def input_columns(self, alias):
+        """Columns of one catalog that can be copied (no generated row identifiers)."""
+        catalog = self.completion_catalogs()[alias]
+        generated = catalog.metadata.get("generated_id_column") if catalog.metadata.get("generated_id") else None
+        return [c for c in catalog.table.columns if c != generated and not str(c).startswith("_catapack")]
+
+    def add_input_columns_dialog(self):
+        """Choose, catalog by catalog, input columns to copy into the combined catalog."""
+        app = self.app
+        catalogs = self.completion_catalogs()
+        if not catalogs:
+            self.error("Add catalogs first."); return None
+        px = app.ui.px
+        names = {a: row[0] for a, row in self.session_aliases().items()} if not self.bound else {}
+        labels = {f"{alias} = {names.get(alias, alias)}": alias for alias in catalogs}
+        selected = {alias: [] for alias in catalogs}
+        window = tk.Toplevel(app.root); window.title("Add input columns"); window.transient(app.root)
+        window.geometry(f"{px(560)}x{px(560)}"); window.minsize(px(420), px(380))
+        window.configure(background=app.colors["bg"])
+        box = ttk.Frame(window, padding=px(14)); box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Copy input columns unchanged into the combined catalog. Columns of the reference (a) "
+                            "keep their names; the others get the catalog alias as suffix (mag → mag_b). Objects "
+                            "to retain decides the rows: common keeps matched objects only.",
+                  wraplength=px(520), justify="left").pack(anchor="w")
+        top = ttk.Frame(box); top.pack(fill="x", pady=(px(10), px(6)))
+        ttk.Label(top, text="Catalog").pack(side="left")
+        current = tk.StringVar(value=next(iter(labels)))
+        chooser = ttk.Combobox(top, textvariable=current, values=list(labels), state="readonly")
+        chooser.pack(side="left", fill="x", expand=True, padx=(px(8), 0))
+        footer = ttk.Frame(box); footer.pack(side="bottom", fill="x", pady=(px(8), 0))
+        summary = tk.StringVar()
+        ttk.Label(box, textvariable=summary, style="Subtitle.TLabel").pack(side="bottom", anchor="w", pady=(px(6), 0))
+        frame = ttk.Frame(box); frame.pack(fill="both", expand=True)
+        listbox = tk.Listbox(frame, selectmode="multiple", exportselection=False, activestyle="none",
+                             background=app.colors["panel"], foreground=app.colors["fg"],
+                             selectbackground=app.colors.get("accent", app.colors["surface"]),
+                             highlightthickness=0, borderwidth=0)
+        bar = ttk.Scrollbar(frame, orient="vertical", command=listbox.yview)
+        listbox.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y"); listbox.pack(side="left", fill="both", expand=True)
+        def alias():
+            return labels[current.get()]
+        def count():
+            chosen = {a: c for a, c in selected.items() if c}
+            summary.set(f"{sum(map(len, chosen.values()))} columns selected in {len(chosen)} catalogs."
+                        if chosen else "No columns selected.")
+        def show(_=None):
+            columns = self.input_columns(alias())
+            listbox.delete(0, "end")
+            for i, column in enumerate(columns):
+                listbox.insert("end", column)
+                if column in selected[alias()]:
+                    listbox.selection_set(i)
+            count()
+        def store(_=None):
+            columns = self.input_columns(alias())
+            selected[alias()] = [columns[i] for i in listbox.curselection()]
+            count()
+        def choose(every):
+            listbox.selection_set(0, "end") if every else listbox.selection_clear(0, "end")
+            store()
+        def add():
+            chosen = {a: c for a, c in selected.items() if c}
+            if not chosen:
+                summary.set("Select at least one column."); return
+            specs = input_column_specs(chosen, catalogs, reference="a", taken={s["name"] for s in self.specs})
+            try:
+                CombinationRecipe(self.specs+specs)
+            except (ValueError, TypeError) as exc:
+                summary.set(str(exc)); return
+            self.specs = self.specs+specs
+            self.refresh_columns()
+            app.status.set(f"{len(specs)} input columns added to the recipe.")
+            window.destroy()
+        chooser.bind("<<ComboboxSelected>>", show)
+        listbox.bind("<<ListboxSelect>>", store)
+        for text, command in (("All", lambda: choose(True)), ("None", lambda: choose(False))):
+            app._button(footer, text, command).pack(side="left", padx=(0, px(6)))
+        app._button(footer, "Add columns", add, style="Accent.TButton").pack(side="right")
+        window.chooser, window.listbox, window.select_all, window.add = chooser, listbox, lambda: choose(True), add
+        window.show, window.store = show, store
+        window.selected = selected
+        show()
+        return window
 
     def uncertainty_pairs(self):
         """{measurement: uncertainty} from the Uncertainties field (ValueError if malformed)."""

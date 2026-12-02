@@ -473,6 +473,8 @@ class CataPackApp:
         self.active_operation=name
         self.cancel_event.clear()
         self.status.set(name)
+        # Buttons of closed dialogs are dropped: they no longer exist.
+        self.actions = [button for button in self.actions if button.winfo_exists()]
         for button in self.actions:
             button.state(["disabled"])
         self.column_editor.set_busy(True)
@@ -498,6 +500,7 @@ class CataPackApp:
         else:
             self.busy = False
             self.progress.stop()
+            self.actions = [button for button in self.actions if button.winfo_exists()]
             for button in self.actions:
                 button.state(["!disabled"])
             if kind == "success":
@@ -1586,6 +1589,7 @@ class CataPackApp:
         export.add_separator()
         export.add_command(label="Alignment model…", command=self.export_model)
         export.add_command(label="Matching results…", command=self.export_matches)
+        export.add_command(label="Matched catalog…", command=self.export_matched_catalog)
         export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
         file.add_cascade(label="Export", menu=export)
         file.add_separator()
@@ -1760,6 +1764,18 @@ class CataPackApp:
         if not self._guard(self.result is not None, "Run matching first."): return
         directory = filedialog.askdirectory(parent=self.root, title="Results folder")
         if directory: self._start("Exporting matches…", lambda: self.result.write(directory), lambda _: None)
+
+    def export_matched_catalog(self):
+        """One row per accepted pair: every reference column, every comparison column with the alias suffix."""
+        if not self._guard(self.result is not None, "Run matching first."): return
+        suffix = "_"+self.combinations.alias(self.active+1)
+        path = self._save_path("Export matched catalog")
+        if path:
+            result = self.result
+            self._start("Exporting matched catalog…",
+                        lambda: write_catalog(result.matched_catalog(suffix=suffix), path, overwrite=True),
+                        lambda _: self.status.set(f"Matched catalog exported: {len(result.matches):,} pairs, "
+                                                  f"comparison columns with suffix {suffix}."))
 
     def export_model(self):
         if not self._guard(self.alignment is not None, "Run alignment first."): return

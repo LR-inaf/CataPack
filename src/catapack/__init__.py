@@ -8,7 +8,7 @@ from .alignment import (AlignmentError, AlignmentResult, FitResult, PlateTransfo
 from .photometry import PhotometryError, PhotometryResult, combine_photometry, combine_matched_photometry
 from .manual import ControlPairs, align_from_pairs
 from .associations import AssociationSet, CombinationError
-from .combination import CombinationRecipe, CombinationResult
+from .combination import CombinationRecipe, CombinationResult, input_column_specs
 from .registration import RegistrationResult, register_catalogs
 from .duplicates import DuplicateReport, find_duplicates
 from .probabilistic import ProbabilisticMatch, counterparts_planar, counterparts_sky, position_covariance
@@ -25,4 +25,5 @@ __all__ = ["crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "Dis
            "AlignmentError", "AlignmentResult", "FitResult", "PlateTransform", "TangentPlane",
            "align", "fit_transform", "project_sky", "transform", "PhotometryError", "PhotometryResult",
            "combine_photometry", "combine_matched_photometry", "ControlPairs", "align_from_pairs",
-           "AssociationSet", "CombinationError", "CombinationRecipe", "CombinationResult"]
+           "AssociationSet", "CombinationError", "CombinationRecipe", "CombinationResult",
+           "input_column_specs"]

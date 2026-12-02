@@ -301,6 +301,16 @@ expressions. <strong>Add / update column</strong> edits the recipe; it does not 
 write a catalog. Selecting an existing output definition allows editing it.
 <strong>Add band averages</strong> adds one weighted mean per <em>Band / system label</em> declared in
 Column roles (see <a class="reference internal" href="photometry.html"><span class="std std-doc">photometry</span></a>).</p>
+<p><strong>Add input columns…</strong> copies columns of the input catalogs unchanged, for example
+every column of the reference next to your own expressions: choose a catalog, select
+its columns (<strong>All</strong>, <strong>None</strong>), then the next catalog, and <strong>Add columns</strong>. Columns of
+the reference keep their names; those of <code class="docutils literal notranslate"><span class="pre">b</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code> … get the alias as suffix (<code class="docutils literal notranslate"><span class="pre">mag_b</span></code>),
+and repeated names get a number. Copies keep their type (text stays text) and never
+add an <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> column: copy the uncertainty column as well. <strong>Objects to retain</strong>
+chooses the rows: <code class="docutils literal notranslate"><span class="pre">common</span></code> for matched objects only, <code class="docutils literal notranslate"><span class="pre">reference</span></code> for every reference
+row with empty comparison columns where there is no match. From Python,
+<code class="docutils literal notranslate"><span class="pre">input_column_specs({&quot;a&quot;:</span> <span class="pre">[...],</span> <span class="pre">&quot;b&quot;:</span> <span class="pre">[...]},</span> <span class="pre">catalogs)</span></code> returns the same column
+definitions.</p>
 <p>While you type an expression a list of suggestions opens: after <code class="docutils literal notranslate"><span class="pre">a.</span></code> the columns
 of catalog <code class="docutils literal notranslate"><span class="pre">a</span></code>, after <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> the declared bands, inside <code class="docutils literal notranslate"><span class="pre">{…}</span></code> column names, elsewhere
 functions, aliases and column names. It narrows as you type (names starting with

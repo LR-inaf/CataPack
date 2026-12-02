@@ -100,6 +100,14 @@ The result exposes `matches`, `candidates`, unmatched tables, `summary()` and
 in `distance_unit`, with searched coordinates and residual components. Use the
 result's `distance_column` rather than assuming a sky-specific column name.
 
+**File → Export → Matched catalog…** writes one catalog with one row per accepted
+pair: every column of the reference with its own name, every column of the selected
+comparison with its Combination alias as suffix (`mag_b`), the pair distance and,
+for the probabilistic policy, the probability; `pair_id` identifies the rows. From
+Python: `result.matched_catalog(suffix="_b")`. To choose columns, combine several
+catalogs or add computed columns, use **Add input columns…** in
+[Combination](combination.md).
+
 An exported result folder contains `candidates.csv`, `matches.csv`,
 `unmatched_left.csv`, `unmatched_right.csv` and `manifest.json`. An isolated CSV
 does not contain all parameters/provenance of this bundle. Exact behavior for
