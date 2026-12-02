@@ -1,4 +1,6 @@
 """Per-monitor DPI changes rescale fonts, wrap lengths, styles and plots in one place."""
+import sys
+
 import pytest
 
 
@@ -14,6 +16,8 @@ def app(tk_root, tmp_path):
     instance._close()
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="Aqua Tk sizes fonts in points regardless of tk scaling; "
+                                                    "macOS scales for Retina displays itself")
 def test_monitor_dpi_change_rescales_the_whole_interface(app):
     from tkinter import ttk
     ui = app.ui
@@ -55,7 +59,7 @@ def test_monitor_change_keeps_apparent_window_size_within_work_area(app, monkeyp
     monkeypatch.setattr(gui_scaling, "monitor_work_area", lambda widget: (0, 0, work, 1900))
     app.root.deiconify(); app.root.geometry(f"{width}x{height}+10+10"); app.root.update()
     app.ui._resize_for_monitor(int(width*.8), int(height*.8)); app.root.update()
-    assert app.root.winfo_width() <= work-16 and app.root.winfo_height() == int(height*.8)
+    assert app.root.winfo_width() <= work-app.ui.px(16) and app.root.winfo_height() == int(height*.8)
     app.root.withdraw()
 
 
