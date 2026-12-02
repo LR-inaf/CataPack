@@ -24,7 +24,11 @@ Detected roles are proposals made from column names only, with generic rules rat
 than names of particular surveys or instruments: an x/y pair with the same qualifier
 (`x`, `xpix`, `X_IMAGE`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
 a magnitude word (`mag`, `Vmag`, `MAG_AUTO`, `F606W_mag`) and its error (`e_Vmag`,
-`MAGERR_AUTO`, `F606W_err`). Always review them.
+`MAGERR_AUTO`, `F606W_err`). Without a magnitude word, a column named like a band is
+proposed (`g`, `r_psf`, `V`, `Ks`, `F606W`, `W1`), with its error (`e_g`, `eg_psf`,
+`g_err`). The *Band / system label* is never guessed, because equal labels declare
+comparable magnitudes: an instrumental `g` and a calibrated SDSS `g` are not.
+Always review them.
 
 Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
@@ -96,7 +100,7 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 | Magnitude / uncertainty | Photometric combination | Primary measurement and its error in magnitude units |
 | Sampling priority | Geometric initialization | Smaller values rank first; blank uses the magnitude; not a full-data filtering rule |
 | Ignore priority values | Known missing-value sentinels | Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as `0`; `none` keeps every value |
-| Band / system label | Combine all by band | Free text such as `F606W (Vega)`; equal labels declare comparable magnitudes |
+| Band / system label | Combination: `@label`, Add band averages | Free text such as `F606W`; equal labels (case-insensitive) declare comparable magnitudes |
 | Positional uncertainty | Optional, probabilistic matching only | Form, 1–3 columns, unit; see below |
 
 IDs preserve exact text, including long numbers and leading zeros. Repeated IDs

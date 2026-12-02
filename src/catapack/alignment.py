@@ -262,7 +262,7 @@ def domain_of(points):
 
 
 def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True,
-                  record_domain=True):
+                  record_domain=True, clip_floor=0.):
     """Fit known pairs with normalized independent polynomial terms (degree 1–9).
 
     errors is a positive N-vector of isotropic reference-plane uncertainties.
@@ -273,6 +273,9 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
     (record_domain=False skips it for throw-away hypotheses). High degrees fit
     any smooth residual field, including real signals such as differential
     proper motions between epochs; validate them on held-out stars.
+    clip_floor is a lower bound on the robust residual spread used for clipping,
+    e.g. the scale of coordinates stored on a coarse grid, whose residuals take a
+    few discrete values that a median absolute deviation does not represent.
     """
     moving, reference = _points(moving), _points(reference)
     if moving.shape != reference.shape:
@@ -307,7 +310,7 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
             break
         median = np.median(distance[mask])
         mad = 1.4826*np.median(np.abs(distance[mask]-median))
-        floor = 64*np.finfo(float).eps*max(1., np.max(np.abs(reference)))
+        floor = max(64*np.finfo(float).eps*max(1., np.max(np.abs(reference))), float(clip_floor))
         new = mask & (distance <= median + sigma*max(mad, floor))
         if np.array_equal(new, mask):
             break
@@ -449,7 +452,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
           descriptor_tolerance=.015, moving_priority=None, reference_priority=None,
           min_matches=6, max_iter=10, unit="pixel", progress=None, cancel=None, initial_pairs=None,
           strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1,
-          initial_tolerance=None, ransac_threshold=None):
+          initial_tolerance=None, ransac_threshold=None, clip_floor=0.):
     """Find moving→reference transformation using bounded triangle hypotheses.
 
     tolerance is in reference-plane units; both inputs are numeric planar arrays.
@@ -467,6 +470,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
     ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
     during refinement; keep it wider than tolerance for distorted (degree > 1)
     fields, whose true pairs deviate from any affine model.
+    clip_floor is passed to fit_transform (lower bound of the clipping spread).
     """
     moving, reference = _points(moving), _points(reference)
     initial_tolerance = tolerance if initial_tolerance is None else initial_tolerance
@@ -508,7 +512,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
                     min_matches=min_matches, unit=unit, cancel=cancel)
             diagnostics["seed_inliers"] = int(mask.sum())
         else:
-            best = fit_transform(moving[seeds[:, 0]], reference[seeds[:, 1]], unit=unit).model
+            best = fit_transform(moving[seeds[:, 0]], reference[seeds[:, 1]], unit=unit, clip_floor=clip_floor).model
             trials = 0
         initialization = "supplied pairs"
     else:
@@ -542,7 +546,7 @@ def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=15
             _, keep, _ = ransac_affine(moving[li], reference[ri], threshold=ransac_threshold,
                   max_trials=max_trials, random_state=random_state, min_matches=min_matches, unit=unit, cancel=cancel)
             li, ri = li[keep], ri[keep]
-        fitted = fit_transform(moving[li], reference[ri], degree=degree, unit=unit)
+        fitted = fit_transform(moving[li], reference[ri], degree=degree, unit=unit, clip_floor=clip_floor)
         li, ri = li[fitted.inliers], ri[fitted.inliers]
         fitted = fit_transform(moving[li], reference[ri], degree=degree, unit=unit, clip=False)
         best = fitted.model

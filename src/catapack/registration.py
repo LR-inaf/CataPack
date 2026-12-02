@@ -71,7 +71,12 @@ def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
     advice = None
     if auto_align:
         from .tuning import auto_align as run_auto
+        reference_rounding = None
+        if plane:
+            from .probabilistic import sky_rounding
+            reference_rounding = sky_rounding(np.column_stack(reference.coordinates_deg()))
         result, advice = run_auto(mxy, rxy, tolerance=options["tolerance"], unit=options["unit"],
+                                  reference_rounding=reference_rounding,
                                   moving_priority=moving_priority, reference_priority=reference_priority,
                                   initial_pairs=options.get("initial_pairs"), max_degree=max_degree,
                                   min_matches=options.get("min_matches", 6), random_state=options.get("random_state", 0),

@@ -308,7 +308,11 @@ scientific operations and exports are not restricted to the preview.</p>
 than names of particular surveys or instruments: an x/y pair with the same qualifier
 (<code class="docutils literal notranslate"><span class="pre">x</span></code>, <code class="docutils literal notranslate"><span class="pre">xpix</span></code>, <code class="docutils literal notranslate"><span class="pre">X_IMAGE</span></code>, <code class="docutils literal notranslate"><span class="pre">x(3)</span></code>), common RA/Dec spellings (<code class="docutils literal notranslate"><span class="pre">ra</span></code>, <code class="docutils literal notranslate"><span class="pre">RAJ2000</span></code>, <code class="docutils literal notranslate"><span class="pre">alpha</span></code>),
 a magnitude word (<code class="docutils literal notranslate"><span class="pre">mag</span></code>, <code class="docutils literal notranslate"><span class="pre">Vmag</span></code>, <code class="docutils literal notranslate"><span class="pre">MAG_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_mag</span></code>) and its error (<code class="docutils literal notranslate"><span class="pre">e_Vmag</span></code>,
-<code class="docutils literal notranslate"><span class="pre">MAGERR_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_err</span></code>). Always review them.</p>
+<code class="docutils literal notranslate"><span class="pre">MAGERR_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_err</span></code>). Without a magnitude word, a column named like a band is
+proposed (<code class="docutils literal notranslate"><span class="pre">g</span></code>, <code class="docutils literal notranslate"><span class="pre">r_psf</span></code>, <code class="docutils literal notranslate"><span class="pre">V</span></code>, <code class="docutils literal notranslate"><span class="pre">Ks</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W</span></code>, <code class="docutils literal notranslate"><span class="pre">W1</span></code>), with its error (<code class="docutils literal notranslate"><span class="pre">e_g</span></code>, <code class="docutils literal notranslate"><span class="pre">eg_psf</span></code>,
+<code class="docutils literal notranslate"><span class="pre">g_err</span></code>). The <em>Band / system label</em> is never guessed, because equal labels declare
+comparable magnitudes: an instrumental <code class="docutils literal notranslate"><span class="pre">g</span></code> and a calibrated SDSS <code class="docutils literal notranslate"><span class="pre">g</span></code> are not.
+Always review them.</p>
 <p>Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
@@ -423,8 +427,8 @@ the previous valid configuration. Applying roles clears analyses tied to old rol
 <td><p>Comma-separated exact values; blank lets Apply pre-fill heavily repeated markers such as <code class="docutils literal notranslate"><span class="pre">0</span></code>; <code class="docutils literal notranslate"><span class="pre">none</span></code> keeps every value</p></td>
 </tr>
 <tr class="row-odd"><td><p>Band / system label</p></td>
-<td><p>Combine all by band</p></td>
-<td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span> <span class="pre">(Vega)</span></code>; equal labels declare comparable magnitudes</p></td>
+<td><p>Combination: <code class="docutils literal notranslate"><span class="pre">&#64;label</span></code>, Add band averages</p></td>
+<td><p>Free text such as <code class="docutils literal notranslate"><span class="pre">F606W</span></code>; equal labels (case-insensitive) declare comparable magnitudes</p></td>
 </tr>
 <tr class="row-even"><td><p>Positional uncertainty</p></td>
 <td><p>Optional, probabilistic matching only</p></td>

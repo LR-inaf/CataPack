@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from astropy import units as u
 
-from . import (__version__, Catalog, CancelledError, SkyColumns, align, combine_matched_photometry,
+from . import (__version__, Catalog, CancelledError, SkyColumns, align,
                crossmatch, crossmatch_planar, project_sky, read_catalog, transform, write_catalog)
 from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences, normalize_theme
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
@@ -45,7 +45,7 @@ class CataPackApp:
         self.theme_name = tk.StringVar(value=saved_theme if saved_theme in THEMES else "Dark")
         self.colors = apply_theme(root, self.theme_name.get(), self.ui)
         self.ui.on_change(self._scale_changed)
-        self.left = self.right = self.result = self.alignment = self.photometry = None
+        self.left = self.right = self.result = self.alignment = None
         # Session: one reference (left) and N comparisons; right is the selected one.
         self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
         self.pending_comparisons = []
@@ -56,11 +56,12 @@ class CataPackApp:
         self.events, self.cancel_event = queue.Queue(), threading.Event()
         self.busy, self.last_error = False, None
         self.worker = None
-        shell = ttk.Frame(root)
+        # The sidebar and the pages share a draggable divider; the sidebar width is remembered.
+        shell = self.shell = ttk.Panedwindow(root, orient="horizontal")
         shell.pack(fill="both", expand=True)
         # Workflow sidebar: numbered steps (and, below them, room for catalog lists).
         self.sidebar = ttk.Frame(shell, style="Sidebar.TFrame", padding=(14, 20, 12, 14))
-        self.sidebar.pack(side="left", fill="y")
+        shell.add(self.sidebar, weight=0)
         self.brand = ttk.Label(self.sidebar, style="SidebarBrand.TLabel")
         self.brand.pack(anchor="w", padx=(6, 0), pady=(0, 6))
         self._apply_icons()
@@ -71,7 +72,8 @@ class CataPackApp:
         self.sidebar_extra = ttk.Frame(self.sidebar, style="Sidebar.TFrame")
         self.sidebar_extra.pack(fill="both", expand=True, pady=(18, 0))
         content = ttk.Frame(shell, padding=(24, 18, 24, 14))
-        content.pack(side="left", fill="both", expand=True)
+        shell.add(content, weight=1)
+        self._restore_sidebar_width()
         header = ttk.Frame(content); header.pack(fill="x", pady=(0, 12))
         self.step_title, self.step_caption = tk.StringVar(), tk.StringVar()
         titles = ttk.Frame(header); titles.pack(side="left", fill="x", expand=True)
@@ -82,10 +84,10 @@ class CataPackApp:
         shell = content  # the footer below belongs to the content column
         self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
-        self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab, self.photo_tab = [ttk.Frame(self.tabs, padding=14) for _ in range(6)]
+        self.catalog_tab, self.visual_tab, self.match_tab, self.align_tab, self.residual_tab = [ttk.Frame(self.tabs, padding=14) for _ in range(5)]
         # Workflow order: registration precedes the association search in the registered plane.
-        for tab, label in zip((self.catalog_tab, self.visual_tab, self.align_tab, self.match_tab, self.residual_tab, self.photo_tab),
-                              ("Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals", "Photometry")):
+        for tab, label in zip((self.catalog_tab, self.visual_tab, self.align_tab, self.match_tab, self.residual_tab),
+                              ("Catalogs", "Fields & pairs", "Alignment", "Matching", "Residuals")):
             self.tabs.add(tab, text=label)
         self.fields, self.actions, self.column_boxes = {}, [], []
         self.field_defaults = {}
@@ -94,7 +96,6 @@ class CataPackApp:
         self._catalog_ui(paths)
         self._match_ui()
         self._align_ui()
-        self._photo_ui()
         self.combination_tab = ttk.Frame(self.tabs, padding=14)
         self.tabs.add(self.combination_tab, text="Combination")
         self.combinations = CombinationWorkspace(self, self.combination_tab)
@@ -131,8 +132,7 @@ class CataPackApp:
             "Matching": "Search for stellar associations within a radius and resolve ambiguous neighbors. After alignment, Auto searches in the registered reference plane, including pixel-only inputs. Select a result row to highlight that pair in Fields & pairs and Residuals. Exports include all results, not only the preview.",
             "Alignment": "Transform the comparison into the reference coordinate system. First apply spatial roles in Catalogs. Choose an initialization method, tolerance and rejection rule, then align and inspect residuals and field coverage. Fitted pairs initialize a model; run Matching afterward for an independent association search. Save the model, transformed data or WCS separately.",
             "Residuals": "Check positional differences after matching or fitting. Choose the source result and one plot at a time. Patterns across the field can reveal remaining distortions; a low training RMS alone does not validate astrometry. Residuals include measurement errors and other effects and are not automatically proper motions.",
-            "Photometry": "Combine the measurements of accepted matched pairs. Assign magnitude and uncertainty columns in Catalogs, run Matching, and confirm that the measurements refer to a comparable band and calibrated system. Different filters may define a color in Combination instead of an average.",
-            "Combination": "Build a new catalog from positional associations and named input columns. Define output columns or CataComb expressions, preview, then Calculate all and Export result. Save recipe preserves the computation and source references; it does not bundle the source files.",
+            "Combination": "Build a new catalog from positional associations: averages of magnitudes by band (Add band averages), colours, any expression over named input columns, with propagated uncertainties. Preview, then Calculate all and Export result. Save recipe preserves the computation and source references; it does not bundle the source files.",
         }
         self.step_buttons = {}
         for number, tab in enumerate(self.tabs.tabs(), start=1):
@@ -144,7 +144,7 @@ class CataPackApp:
             button.pack(side="left", fill="x", expand=True)
             hint(button, workflow_help[label], self)
             self.step_buttons[str(tab)] = (button, marker)
-        hint(self.tabs, "Follow the workflow from Catalogs through alignment, matching and diagnostics to photometry or catalog combination. Hover over a step in the sidebar for its purpose and prerequisites.", self)
+        hint(self.tabs, "Follow the workflow from Catalogs through alignment, matching and diagnostics to the combined catalog. Hover over a step in the sidebar for its purpose and prerequisites.", self)
         self._sync_steps()
         self.catalog_list = CatalogList(self, self.sidebar_extra)
         self._build_menu()
@@ -168,7 +168,7 @@ class CataPackApp:
             label=self.tabs.tab(self.tabs.select(),"text")
             topic={"Catalogs":"roles" if self.catalog_setup.select()==str(self.roles_page) else "catalogs",
                    "Fields & pairs":"fields","Matching":"matching","Alignment":"alignment",
-                   "Residuals":"residuals","Photometry":"photometry","Combination":"combination"}.get(label,"index")
+                   "Residuals":"residuals","Combination":"combination"}.get(label,"index")
         try:
             open_documentation(topic)
         except (RuntimeError,ValueError) as exc:
@@ -361,7 +361,6 @@ class CataPackApp:
         self.reference_name, self.reference_source, self.left = entry.name, entry.source, entry.catalog
         self.comparisons[index] = previous
         self.active, self.right = index, previous.catalog
-        self.same_band.set(False)
         self._install_session(clear=True)
         self.status.set(f"{entry.name} is now the reference and {previous.name} a comparison. Align and match again.")
 
@@ -467,29 +466,6 @@ class CataPackApp:
         self.align_table = self._table(self.align_tab)
         self.align_table.bind("<<TreeviewSelect>>", lambda _: self._inspect_table_pair("Alignment"))
 
-    def _photo_ui(self):
-        ttk.Label(self.photo_tab, text="Combine measurements of accepted pairs. Both columns must represent comparable photometric measurements.", wraplength=1040).pack(anchor="w")
-        for key in ("left_mag", "left_error", "right_mag", "right_error"):
-            self.fields[key] = tk.StringVar()
-        ttk.Label(self.photo_tab, textvariable=self.role_info, wraplength=1000).pack(anchor="w", pady=8)
-        self._button(self.photo_tab, "Edit column roles in Catalogs", self.choose_columns).pack(anchor="w", pady=(0,8))
-        row = ttk.Frame(self.photo_tab); row.pack(fill="x")
-        for label, key, default, choices in (("Average in", "space", "magnitude", ["magnitude", "flux"]),
-                                              ("Clipping σ (blank: none)", "sigma", "", None),
-                                              ("Minimum valid measurements", "min_count", "2", None)):
-            box, _ = self._entry(row, label, key, default, width=20, choices=choices); box.pack(side="left", padx=(0, 14))
-        self.same_band = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.photo_tab, text="The selected measurements are comparable in the same band and photometric system.", variable=self.same_band).pack(anchor="w", pady=12)
-        row = ttk.Frame(self.photo_tab); row.pack(fill="x")
-        self._button(row, "Combine photometry", self.combine, style="Accent.TButton").pack(side="left")
-        bands = self._button(row, "Combine all by band", self.combine_by_band)
-        bands.pack(side="left", padx=(8, 0))
-        hint(bands, "Average, for each Band / system label declared in Column roles, the magnitudes of the reference and of every matched comparison carrying that label. One output column group per band; the sigma, minimum count and space settings above apply. Comparisons without a match result or band label are listed and skipped.", self)
-        self._button(row, "Export photometry…", self.export_photometry).pack(side="left", padx=10)
-        self.photo_info = tk.StringVar(value="Missing, zero and negative uncertainties are excluded from weights. The minimum count is enforced after clipping.")
-        ttk.Label(self.photo_tab, textvariable=self.photo_info, wraplength=1040).pack(anchor="w", pady=(12, 0))
-        self.photo_table = self._table(self.photo_tab)
-
     def _start(self, name, operation, accept):
         if self.busy:
             return
@@ -497,6 +473,8 @@ class CataPackApp:
         self.active_operation=name
         self.cancel_event.clear()
         self.status.set(name)
+        # Buttons of closed dialogs are dropped: they no longer exist.
+        self.actions = [button for button in self.actions if button.winfo_exists()]
         for button in self.actions:
             button.state(["disabled"])
         self.column_editor.set_busy(True)
@@ -522,6 +500,7 @@ class CataPackApp:
         else:
             self.busy = False
             self.progress.stop()
+            self.actions = [button for button in self.actions if button.winfo_exists()]
             for button in self.actions:
                 button.state(["!disabled"])
             if kind == "success":
@@ -602,7 +581,6 @@ class CataPackApp:
         self.comparisons = [CatalogEntry(name_for(i), cat, sources[i]) for i, cat in enumerate(catalogs[1:], start=1)]
         self.active = 0
         self.left, self.right = catalogs[0], catalogs[1]
-        self.same_band.set(False)
         self._install_session(clear=True)
 
     def _install_session(self, *, clear):
@@ -610,16 +588,15 @@ class CataPackApp:
         self.selected_pair = None
         self.match_rows, self.alignment_rows = {}, {}
         if clear:
-            self.result = self.alignment = self.photometry = self.transformed = None
+            self.result = self.alignment = self.transformed = None
             self.astrometry = None
             self.alignment_reference_xy = None
             for entry in self.comparisons:
                 entry.clear_results(); entry.controls = None
-        for table in (self.match_table, self.align_table, self.photo_table):
+        for table in (self.match_table, self.align_table):
             table.delete(*table.get_children())
         self.match_info.set("New catalogs loaded: run matching again.")
         self.align_info.set("New catalogs loaded: run alignment again.")
-        self.photo_info.set("Pair photometry uses the selected comparison; Combine all by band uses every matched catalog.")
         self._update_catalog_info()
         self.refresh_catalog_previews()
         for widget, side in self.column_boxes:
@@ -674,14 +651,13 @@ class CataPackApp:
         self.right = entry.catalog
         for name in STATE:
             setattr(self, name, getattr(entry, name))
-        self.photometry = None
         self._restore_views(entry)
         self.status.set(f"Selected comparison: {entry.name}" + (f" · last error: {entry.error}" if entry.error else ""))
 
     def _restore_views(self, entry):
         self.selected_pair = None
         self.match_rows, self.alignment_rows = {}, {}
-        for table in (self.match_table, self.align_table, self.photo_table):
+        for table in (self.match_table, self.align_table):
             table.delete(*table.get_children())
         self._update_catalog_info()
         self.refresh_catalog_previews()
@@ -704,7 +680,6 @@ class CataPackApp:
             self._show_match(self.result)
         else:
             self.match_info.set("This comparison has no matching result yet.")
-        self.photo_info.set("Pair photometry uses the selected comparison; Combine all by band uses every matched catalog.")
         self.combinations.result = None
         self.workspace.pair_source.set("Alignment" if self.alignment is not None and self.result is None else
                                        "Matching" if self.result is not None else "Manual")
@@ -809,7 +784,6 @@ class CataPackApp:
             self.right = entry.catalog
             for name in STATE:
                 setattr(self, name, getattr(entry, name))
-            self.photometry = None
             self._restore_views(entry)
         self.combinations.update_references()
         self.status.set(f"Removed {removed.name} from the session." +
@@ -820,8 +794,7 @@ class CataPackApp:
         self.match_rows, self.alignment_rows = {}, {}
         for name in STATE:
             setattr(self, name, None)
-        self.photometry = None
-        for table in (self.match_table, self.align_table, self.photo_table):
+        for table in (self.match_table, self.align_table):
             table.delete(*table.get_children())
         self.refresh_catalog_previews()
         self.sync_role_bindings()
@@ -871,8 +844,6 @@ class CataPackApp:
         self.left, self.right = left, right
         for name in STATE:
             setattr(self, name, None)
-        self.photometry = None
-        self.same_band.set(False)
         self._install_session(clear=False)
 
     def session_catalogs(self):
@@ -896,7 +867,6 @@ class CataPackApp:
             columns=(cat.sky.ra,cat.sky.dec) if roles.spatial=="Sky" and cat.sky else (roles.x,roles.y)
             self.fields[prefix+"_x"].set(columns[0]); self.fields[prefix+"_y"].set(columns[1])
             self.fields[prefix+"_priority"].set(roles.sampling)
-            self.fields[side+"_mag"].set(roles.magnitude); self.fields[side+"_error"].set(roles.error)
             descriptions.append(("Reference: " if side=="left" else "Comparison: ")+roles.description(cat))
             if side=="left": self.tan.set(roles.spatial=="Sky")
         self.role_info.set("\n".join(descriptions))
@@ -1190,7 +1160,7 @@ class CataPackApp:
             self.selected_pair=None;self.residuals.draw_selection()
             for table in (self.match_table,self.align_table):
                 if table.selection():table.selection_remove(*table.selection())
-            self.result,self.photometry=result,None;self.combinations.result=None
+            self.result=result;self.combinations.result=None
             if self.comparisons: self.comparisons[self.active].error=None
             self._show_match(result)
             self._stash_active()
@@ -1480,7 +1450,6 @@ class CataPackApp:
             entry = self.comparisons[self.active]
             for name in STATE:
                 setattr(self, name, getattr(entry, name))
-            self.photometry = None
             self._restore_views(entry)
             self.match_info.set(summary + (f" · selected: {self.match_info.get()}" if entry.result is not None else ""))
         self._run_all("Match all", job, accept_entry, finish)
@@ -1551,9 +1520,7 @@ class CataPackApp:
         for table in (self.match_table, self.align_table):
             if table.selection(): table.selection_remove(*table.selection())
         if self.result is not None and self.result.config.get("context",{}).get("frame")=="aligned":
-            self.result=self.photometry=None;self.match_rows={};self.match_table.delete(*self.match_table.get_children())
-            self.photo_table.delete(*self.photo_table.get_children())
-            self.photo_info.set("Alignment updated: rerun matching and photometry.")
+            self.result=None;self.match_rows={};self.match_table.delete(*self.match_table.get_children())
             self.match_info.set("Alignment updated: run matching again in the new registered plane.")
         self.alignment, self.transformed = result, catalog
         self.refresh_match_frame()
@@ -1602,8 +1569,7 @@ class CataPackApp:
         "Matching": "Associate sources within a radius and review ambiguous neighbours.",
         "Alignment": "Transform the comparison into the reference coordinate system.",
         "Residuals": "Check positional differences after matching or fitting.",
-        "Photometry": "Combine comparable magnitudes of associated sources.",
-        "Combination": "Build a new catalog from associations, named columns and expressions.",
+        "Combination": "Combine magnitudes and other columns of associated sources into a new catalog.",
     }
 
     def _build_menu(self):
@@ -1623,7 +1589,7 @@ class CataPackApp:
         export.add_separator()
         export.add_command(label="Alignment model…", command=self.export_model)
         export.add_command(label="Matching results…", command=self.export_matches)
-        export.add_command(label="Photometry…", command=self.export_photometry)
+        export.add_command(label="Matched catalog…", command=self.export_matched_catalog)
         export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
         file.add_cascade(label="Export", menu=export)
         file.add_separator()
@@ -1755,8 +1721,27 @@ class CataPackApp:
             else: self.residuals.theme_changed()
         self._save_preferences()
 
+    SIDEBAR_WIDTH = (150, 640)  # limits, in 96-DPI pixels
+
+    def _restore_sidebar_width(self):
+        """Apply the saved sidebar width once the window has its size; keep it within limits."""
+        saved = self.preferences.get("sidebar_width")
+        low, high = self.SIDEBAR_WIDTH
+        def apply(_event=None):
+            if self.shell.winfo_width() < self.ui.px(low+300):
+                return
+            self.shell.unbind("<Configure>")
+            if isinstance(saved, (int, float)) and low <= saved <= high:
+                self.shell.sashpos(0, self.ui.px(saved))
+        self.shell.bind("<Configure>", apply)
+
+    def sidebar_width(self):
+        """Current sidebar width in 96-DPI pixels, within the allowed limits."""
+        low, high = self.SIDEBAR_WIDTH
+        return int(min(high, max(low, round(self.shell.sashpos(0)/self.ui.factor))))
+
     def _save_preferences(self):
-        preferences = {"theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
+        preferences = {"sidebar_width": self.sidebar_width(), "theme": self.theme_name.get(), "point_limit": self.workspace.point_limit.get(),
                        "field_aspect": self.workspace.aspect.get(),
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
                        "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),
@@ -1764,45 +1749,6 @@ class CataPackApp:
         try: write_preferences(self.settings_path, preferences)
         except OSError as exc:
             if hasattr(self, "status"): self.status.set(f"Preferences apply to this session; saving failed: {exc}")
-
-    def combine(self):
-        if not self._guard(self.result is not None, "Run matching first."): return
-        if not self._guard(self.same_band.get(), "Confirm that the selected measurements are photometrically comparable."): return
-        try:
-            options = {key: self.fields[key].get().strip() or None for key in ("left_error", "right_error")}
-            options.update(left_column=self.fields["left_mag"].get(), right_column=self.fields["right_mag"].get(),
-                           space=self.fields["space"].get(), min_count=int(self.fields["min_count"].get()),
-                           sigma=float(self.fields["sigma"].get()) if self.fields["sigma"].get().strip() else None)
-        except ValueError:
-            self.status.set("Check sigma and minimum measurement count."); return
-        def accept(value):
-            self.photometry = value
-            self.photo_info.set(f"{int(value.table.valid.sum()):,} valid results out of {len(value.table):,} pairs · average in {value.config['space']}")
-            self._show(self.photo_table, value.table)
-        self._start("Combining photometry…", lambda: combine_matched_photometry(self.result, **options), accept)
-
-    def combine_by_band(self):
-        if not self._guard(self.left is not None, "Add catalogs first (File → Add catalogs…)."): return
-        try:
-            space, min_count = self.fields["space"].get(), int(self.fields["min_count"].get())
-            sigma = float(self.fields["sigma"].get()) if self.fields["sigma"].get().strip() else None
-        except ValueError:
-            self.status.set("Check sigma and minimum measurement count."); return
-        rows = self.session_catalogs()
-        reference = (rows[0][0], self.left)
-        comparisons = [(name, catalog, entry.result if entry is not None else self.result) for name, entry, catalog in rows[1:]]
-        def operation():
-            from .gui_session import combine_by_band
-            return combine_by_band(reference, comparisons, space=space, sigma=sigma, min_count=min_count)
-        def accept(value):
-            result, notes = value
-            self.photometry = result
-            bands = result.config["bands"]
-            self.photo_info.set(f"{len(result.table):,} reference objects · bands: " +
-                ", ".join(f"{b} ({len(v['catalogs'])} catalog{'s' if len(v['catalogs']) != 1 else ''})" for b, v in bands.items()) +
-                (" · skipped/notes: " + "; ".join(notes[:4]) + (" …" if len(notes) > 4 else "") if notes else ""))
-            self._show(self.photo_table, result.table)
-        self._start("Combining photometry by band…", operation, accept)
 
     def _save_path(self, title):
         return filedialog.asksaveasfilename(parent=self.root, title=title, defaultextension=".parquet",
@@ -1819,25 +1765,22 @@ class CataPackApp:
         directory = filedialog.askdirectory(parent=self.root, title="Results folder")
         if directory: self._start("Exporting matches…", lambda: self.result.write(directory), lambda _: None)
 
+    def export_matched_catalog(self):
+        """One row per accepted pair: every reference column, every comparison column with the alias suffix."""
+        if not self._guard(self.result is not None, "Run matching first."): return
+        suffix = "_"+self.combinations.alias(self.active+1)
+        path = self._save_path("Export matched catalog")
+        if path:
+            result = self.result
+            self._start("Exporting matched catalog…",
+                        lambda: write_catalog(result.matched_catalog(suffix=suffix), path, overwrite=True),
+                        lambda _: self.status.set(f"Matched catalog exported: {len(result.matches):,} pairs, "
+                                                  f"comparison columns with suffix {suffix}."))
+
     def export_model(self):
         if not self._guard(self.alignment is not None, "Run alignment first."): return
         path = filedialog.asksaveasfilename(parent=self.root, title="Save model", defaultextension=".json", filetypes=[("CataPack model", "*.json")])
         if path: self._start("Saving model…", lambda: self.alignment.model.save(path, overwrite=True), lambda _: None)
-
-    def export_photometry(self):
-        if not self._guard(self.photometry is not None, "Combine measurements first."): return
-        path = self._save_path("Export photometry")
-        if path:
-            frame = self.photometry.table.copy()
-            frame.insert(0, "result_id", np.arange(len(frame)).astype(str))
-            if self.photometry.config.get("mode") == "bands":
-                units = {c: "mag" for c in frame if c.endswith((".mag", ".error", ".scatter"))}
-                metadata = {"photometry": self.photometry.config, "units": units, "reference_source": self.left.source_id}
-            else:
-                metadata = {"photometry": self.photometry.config, "units": {c: "mag" for c in ("value", "error", "scatter")},
-                            "matching": self.result.config, "left_source": self.left.source_id, "right_source": self.right.source_id}
-            catalog = Catalog.from_dataframe(frame, id_column="result_id", metadata=metadata)
-            self._start("Exporting photometry…", lambda: write_catalog(catalog, path, overwrite=True), lambda _: None)
 
     def _close(self):
         if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "

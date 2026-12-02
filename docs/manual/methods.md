@@ -155,7 +155,14 @@ mean `Σ(wᵢ xᵢ)/Σwᵢ`, and propagated mean error `sqrt(1/Σwᵢ)` in its w
 Flux-space averaging propagates magnitude errors into flux and back. Observed
 scatter, propagated error and systematic uncertainty are distinct. Neither clipping
 nor an output error estimate calibrates different filters or removes correlated
-systematics. See [Photometry](photometry.md) before averaging catalogs.
+systematics. See [photometry](photometry.md) before averaging catalogs.
+
+Output uncertainties (`<name>_ERR`) are first-order: `σ² = Σₖ (∂f/∂xₖ)² σₖ²` over
+the measurement columns `xₖ` the output depends on, with derivatives taken after
+clipping (the weights `wᵢ/Σw` for means, the selected value for the median,
+minimum and maximum). Measurement errors of different columns are assumed
+independent; a column used twice contributes coherently. Strongly non-linear
+expressions with large errors are only approximated.
 
 ## Further reading
 

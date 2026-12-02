@@ -80,9 +80,6 @@ def test_gui_registered_match_without_moving_sky_and_downstream(tk_root,tmp_path
         app.fields["radius"].set(".001");app.match();wait()
         assert len(app.result.matches)==50 and app.result.left is app.left and app.result.right is app.right
         assert app.right.sky is None
-        app.same_band.set(True);app.combine();wait()
-        expected=15+app.result.matches.left_index.to_numpy()*.1+.1
-        np.testing.assert_allclose(app.photometry.table.value,expected)
         app.combinations.link_mode.set("Matching")
         from catapack import CombinationRecipe
         app.combinations.specs=CombinationRecipe.from_catacomb("a.mag",names=["reference_mag"]).columns
@@ -94,8 +91,8 @@ def test_gui_registered_match_without_moving_sky_and_downstream(tk_root,tmp_path
         app.match_table.selection_set(app.match_table.get_children()[0]);app._inspect_table_pair("Matching")
         assert app.selected_pair is not None and app.workspace.selection_artists and app.residuals.selection_artists
         app.align_catalogs();wait()
-        assert app.result is None and app.photometry is None
-        assert not app.match_table.get_children() and not app.photo_table.get_children()
+        assert app.result is None
+        assert not app.match_table.get_children()
         app.match_mode.set("Original sky");app.refresh_match_frame();app.match()
         assert not app.busy and "Original sky requires" in app.last_error
     finally:app._close()

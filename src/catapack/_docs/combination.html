@@ -298,48 +298,127 @@ transitive identities among unmatched rows in different secondary catalogs.</p>
 <h2>Define output columns<a class="headerlink" href="#define-output-columns" title="Link to this heading">¶</a></h2>
 <p>Choose an output name and an operation, or import semicolon-separated CataComb
 expressions. <strong>Add / update column</strong> edits the recipe; it does not calculate or
-write a catalog. Selecting an existing output definition allows editing it.</p>
+write a catalog. Selecting an existing output definition allows editing it.
+<strong>Add band averages</strong> adds one weighted mean per <em>Band / system label</em> declared in
+Column roles (see <a class="reference internal" href="photometry.html"><span class="std std-doc">photometry</span></a>).</p>
+<p><strong>Add input columns…</strong> copies columns of the input catalogs unchanged, for example
+every column of the reference next to your own expressions: choose a catalog, select
+its columns (<strong>All</strong>, <strong>None</strong>), then the next catalog, and <strong>Add columns</strong>. Columns of
+the reference keep their names; those of <code class="docutils literal notranslate"><span class="pre">b</span></code>, <code class="docutils literal notranslate"><span class="pre">c</span></code> … get the alias as suffix (<code class="docutils literal notranslate"><span class="pre">mag_b</span></code>),
+and repeated names get a number. Copies keep their type (text stays text) and never
+add an <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> column: copy the uncertainty column as well. <strong>Objects to retain</strong>
+chooses the rows: <code class="docutils literal notranslate"><span class="pre">common</span></code> for matched objects only, <code class="docutils literal notranslate"><span class="pre">reference</span></code> for every reference
+row with empty comparison columns where there is no match. From Python,
+<code class="docutils literal notranslate"><span class="pre">input_column_specs({&quot;a&quot;:</span> <span class="pre">[...],</span> <span class="pre">&quot;b&quot;:</span> <span class="pre">[...]},</span> <span class="pre">catalogs)</span></code> returns the same column
+definitions.</p>
+<p>While you type an expression a list of suggestions opens: after <code class="docutils literal notranslate"><span class="pre">a.</span></code> the columns
+of catalog <code class="docutils literal notranslate"><span class="pre">a</span></code>, after <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> the declared bands, inside <code class="docutils literal notranslate"><span class="pre">{…}</span></code> column names, elsewhere
+functions, aliases and column names. It narrows as you type (names starting with
+the typed text first, then names containing it). <strong>Tab</strong> or <strong>Enter</strong> inserts the
+highlighted entry, the arrows choose another, <strong>Esc</strong> closes the list.</p>
+<section id="referring-to-columns-in-many-catalogs">
+<h3>Referring to columns in many catalogs<a class="headerlink" href="#referring-to-columns-in-many-catalogs" title="Link to this heading">¶</a></h3>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
-<tr class="row-odd"><th class="head"><p>Expression / operation</p></th>
+<tr class="row-odd"><th class="head"><p>Reference</p></th>
 <th class="head"><p>Meaning</p></th>
 </tr>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">a.mag</span></code></p></td>
-<td><p>Extract a named input column</p></td>
+<td><p>Column <code class="docutils literal notranslate"><span class="pre">mag</span></code> of catalog <code class="docutils literal notranslate"><span class="pre">a</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">a.mag-b.mag</span></code></p></td>
-<td><p>Difference, or a color when the chosen bands justify it</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mag</span></code></p></td>
+<td><p>Column <code class="docutils literal notranslate"><span class="pre">mag</span></code> of every catalog that has it</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mag_[1-3]</span></code></p></td>
-<td><p>First valid magnitude in the ordered input range</p></td>
+<td><p>Column <code class="docutils literal notranslate"><span class="pre">mag</span></code> of catalogs 1 to 3 (order of the sidebar)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">AVE(mag_[1-3])</span></code></p></td>
-<td><p>Average valid values</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;F606W</span></code></p></td>
+<td><p>In every catalog, the magnitude whose Column roles declare band <code class="docutils literal notranslate"><span class="pre">F606W</span></code> (any column name; <code class="docutils literal notranslate"><span class="pre">&#64;`V</span> <span class="pre">(Vega)`</span></code> for other characters)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">WAVE(mag_[1-3]:err_[1-3])</span></code></p></td>
-<td><p>Inverse-variance weighted average</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{sharp,shp,SHARP}</span></code></p></td>
+<td><p>In every catalog, the first of these column names that exists</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">N_PRESENT</span></code></p></td>
-<td><p>Number of input catalogs containing the object</p></td>
-</tr>
-<tr class="row-even"><td><p>Selection <code class="docutils literal notranslate"><span class="pre">IN2</span></code></p></td>
-<td><p>Keep objects present in at least two inputs</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&#64;F606W_[1-5]</span></code>, <code class="docutils literal notranslate"><span class="pre">{sharp,shp}_[2-4]</span></code></p></td>
+<td><p>The same, restricted to a range of catalogs</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>Outside a function a list gives the first valid value in catalog order. Inside a
+function that combines measurements, arithmetic applies <strong>catalog by catalog</strong>,
+so no lambda is needed: <code class="docutils literal notranslate"><span class="pre">AVE(10^(-0.4*&#64;F606W))</span></code> averages fluxes and
+<code class="docutils literal notranslate"><span class="pre">AVE(&#64;F606W</span> <span class="pre">-</span> <span class="pre">&#64;F814W)</span></code> averages the colour of each catalog (two lists are paired
+by catalog; catalogs missing from one of them do not contribute).</p>
+</section>
+<section id="functions">
+<h3>Functions<a class="headerlink" href="#functions" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Function</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">AVE</span></code>, <code class="docutils literal notranslate"><span class="pre">WAVE</span></code></p></td>
+<td><p>Mean; inverse-variance weighted mean (the plain mean without uncertainties)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">MEDIAN</span></code>, <code class="docutils literal notranslate"><span class="pre">MIN</span></code>, <code class="docutils literal notranslate"><span class="pre">MAX</span></code>, <code class="docutils literal notranslate"><span class="pre">SUM</span></code></p></td>
+<td><p>Median, minimum, maximum, sum of the valid values</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">QSUM</span></code></p></td>
+<td><p>Square root of the sum of squares, e.g. errors added in quadrature</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">STDEV</span></code>, <code class="docutils literal notranslate"><span class="pre">WSTDEV</span></code>, <code class="docutils literal notranslate"><span class="pre">NMAD</span></code></p></td>
+<td><p>Scatter: standard deviation, weighted, robust (1.4826 × median absolute deviation)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">STERR</span></code>, <code class="docutils literal notranslate"><span class="pre">WSTERR</span></code></p></td>
+<td><p>Standard error of the mean from the scatter</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">CHI2R</span></code></p></td>
+<td><p>Reduced χ² of the measurements about their weighted mean</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">COUNT</span></code></p></td>
+<td><p>Number of valid measurements</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">SQRT</span></code>, <code class="docutils literal notranslate"><span class="pre">ABS</span></code>, <code class="docutils literal notranslate"><span class="pre">EXP</span></code>, <code class="docutils literal notranslate"><span class="pre">LOG</span></code>, <code class="docutils literal notranslate"><span class="pre">LOG10</span></code>, <code class="docutils literal notranslate"><span class="pre">LOG2</span></code></p></td>
+<td><p>Mathematical functions; <code class="docutils literal notranslate"><span class="pre">^</span></code> raises to a power</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">N_PRESENT</span></code>, <code class="docutils literal notranslate"><span class="pre">ID</span></code>, <code class="docutils literal notranslate"><span class="pre">NS</span></code></p></td>
+<td><p>Catalogs containing the object, association ID, presence bit mask</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Clipping σ, minimum measurements and <strong>Average in</strong> (magnitude or flux) apply to
+the functions that combine measurements. <code class="docutils literal notranslate"><span class="pre">^</span></code> keeps the legacy left associativity:
+<code class="docutils literal notranslate"><span class="pre">2^3^2</span></code> is <code class="docutils literal notranslate"><span class="pre">(2^3)^2</span></code>. Selection <code class="docutils literal notranslate"><span class="pre">IN2</span></code> keeps objects present in at least two
+inputs. Use the supported expression language, not arbitrary Python.</p>
+</section>
+<section id="uncertainties-and-err-columns">
+<h3>Uncertainties and <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> columns<a class="headerlink" href="#uncertainties-and-err-columns" title="Link to this heading">¶</a></h3>
+<p>Uncertainties are optional. Each catalog's magnitude is paired with the
+<em>Uncertainty</em> of its Column roles; other columns are paired in the
+<strong>Uncertainties</strong> field as <code class="docutils literal notranslate"><span class="pre">measurement=uncertainty</span></code> (for example <code class="docutils literal notranslate"><span class="pre">I=eI</span></code>), in every
+catalog that has both. Weighted functions also accept explicit lists,
+<code class="docutils literal notranslate"><span class="pre">WAVE(a.mag,</span> <span class="pre">b.mag</span> <span class="pre">:</span> <span class="pre">a.err,</span> <span class="pre">b.err)</span></code>; a column right after the measurement is used
+only when its name looks like an uncertainty (<code class="docutils literal notranslate"><span class="pre">err</span></code>, <code class="docutils literal notranslate"><span class="pre">sig</span></code>, <code class="docutils literal notranslate"><span class="pre">unc</span></code>, <code class="docutils literal notranslate"><span class="pre">e&lt;name&gt;</span></code>).</p>
+<p>When every measurement an output depends on has an uncertainty, the output gets a
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_ERR</span></code> column with the first-order propagated uncertainty: catalogs are
+assumed independent, and a measurement used twice is correlated with itself
+(<code class="docutils literal notranslate"><span class="pre">a.mag*a.mag</span></code> gives <code class="docutils literal notranslate"><span class="pre">2|m|σ</span></code>). Outputs that measure dispersion or count values
+(<code class="docutils literal notranslate"><span class="pre">STDEV</span></code>, <code class="docutils literal notranslate"><span class="pre">NMAD</span></code>, <code class="docutils literal notranslate"><span class="pre">CHI2R</span></code>, <code class="docutils literal notranslate"><span class="pre">COUNT</span></code>, comparisons) have no <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> column; output
+names ending in <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> are reserved for them.</p>
 <p>Legacy physical-column references such as <code class="docutils literal notranslate"><span class="pre">C2_1</span></code> refer to columns by input/physical
-position. Prefer named <code class="docutils literal notranslate"><span class="pre">alias.column</span></code> references for readable new recipes. Use
-the supported CataComb expression language, not arbitrary Python. Missing values,
-clipping and minimum counts affect statistics; inspect diagnostic columns. Explicit
-photometry definitions require declared comparable band/system and an averaging
-space; mathematical expressions do not infer those physical declarations.</p>
+position; prefer named references for readable new recipes. Missing values,
+clipping and minimum counts affect statistics; inspect the diagnostic columns.</p>
 <p>Preview the recipe, then <strong>Calculate all</strong> and <strong>Export result</strong> for the full table.
 Objects/block and numeric-work budget alter execution sizing, not object membership.
 Input catalogs, association indices and collected outputs still occupy memory.</p>
+</section>
 </section>
 <section id="save-the-right-artifact">
 <h2>Save the right artifact<a class="headerlink" href="#save-the-right-artifact" title="Link to this heading">¶</a></h2>
@@ -422,7 +501,12 @@ row access must remain on disk. See the executable tutorial for an end-to-end ex
             <ul>
 <li><a class="reference internal" href="#">Building a combined catalog</a><ul>
 <li><a class="reference internal" href="#associate-the-inputs">Associate the inputs</a></li>
-<li><a class="reference internal" href="#define-output-columns">Define output columns</a></li>
+<li><a class="reference internal" href="#define-output-columns">Define output columns</a><ul>
+<li><a class="reference internal" href="#referring-to-columns-in-many-catalogs">Referring to columns in many catalogs</a></li>
+<li><a class="reference internal" href="#functions">Functions</a></li>
+<li><a class="reference internal" href="#uncertainties-and-err-columns">Uncertainties and <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> columns</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#save-the-right-artifact">Save the right artifact</a></li>
 </ul>
 </li>

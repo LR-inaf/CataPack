@@ -88,7 +88,7 @@ def test_precedence_domain_strings_and_units():
         CombinationRecipe.from_catacomb("a.id+1").execute(assoc)
 
 
-def test_photometry_requires_declarations_and_returns_used_masks():
+def test_photometry_returns_used_masks_and_errors_without_declarations():
     assoc = AssociationSet.from_ids(catalogs())
     config = {"values": ["a.mag", "b.mag"], "errors": ["a.err", "b.err"],
               "band": "V", "system": "Vega", "comparable": True, "min_count": 2, "space": "flux"}
@@ -99,8 +99,11 @@ def test_photometry_requires_declarations_and_returns_used_masks():
     np.testing.assert_allclose(result.table.V.iloc[0], expected)
     assert result.table.V.iloc[1:].isna().all()
     assert result.table["V.__n_used"].tolist() == [2, 1, 1]
-    with pytest.raises(CombinationError, match="comparable"):
-        CombinationRecipe([{"name": "V", "photometry": {**config, "comparable": False}}]).execute(assoc)
+    assert result.table["V_ERR"].iloc[1:].isna().all() and np.isfinite(result.table["V_ERR"].iloc[0])
+    # Band/system labels are optional documentation: choosing comparable measurements is the user's call.
+    bare = {k: v for k, v in config.items() if k not in ("band", "system", "comparable")}
+    again = CombinationRecipe([{"name": "V", "photometry": bare}]).execute(assoc, batch_size=1)
+    pd.testing.assert_series_equal(again.table.V, result.table.V)
 
 
 def test_recipe_roundtrip_binding_changes_and_empty(tmp_path):

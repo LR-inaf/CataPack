@@ -20,7 +20,7 @@ def test_gui_recipe_builder_worker_and_loaded_binding(tk_root, tmp_path):
         workspace.values["name"].set("mean")
         workspace.values["operation"].set("Weighted mean")
         workspace.values["values"].set("a.mag,b.mag")
-        workspace.values["errors"].set("a.err,b.err")
+        workspace.uncertainties.set("mag=err")
         workspace.add_column()
         def finish():
             deadline = time.monotonic()+15
@@ -32,6 +32,7 @@ def test_gui_recipe_builder_worker_and_loaded_binding(tk_root, tmp_path):
         assert len(workspace.preview_table.get_children()) == 2
         workspace.run(); finish()
         np.testing.assert_allclose(workspace.result.table["mean"], [10.1, 12.1])
+        np.testing.assert_allclose(workspace.result.table["mean_ERR"], [.1/np.sqrt(2), .2/np.sqrt(2)])
         workspace.selection.set("a.mag < 11")
         assert workspace.result is None  # never export a stale result after changing a recipe
         workspace.run(); finish()
@@ -43,6 +44,7 @@ def test_gui_recipe_builder_worker_and_loaded_binding(tk_root, tmp_path):
         recipe.save(tmp_path/"definition.json")
         workspace.load_recipe(tmp_path/"definition.json"); finish()
         assert workspace.loaded_recipe.selection == "a.mag < 11"
+        assert workspace.uncertainties.get() == "mag=err"
         workspace.run(); finish()
         assert len(workspace.result.table) == 1
         app.change_theme()

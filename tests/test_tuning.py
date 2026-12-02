@@ -181,6 +181,23 @@ def test_auto_align_widens_a_tolerance_that_truncates_the_pairs():
     assert len(result.pairs) >= .95*true
 
 
+def test_auto_align_keeps_pairs_of_coordinates_stored_on_a_coarse_grid():
+    # As float32 RA in both catalogs (54 mas steps near 180 deg) with 5 mas errors: X residuals are 0
+    # or one whole step. A tolerance or clipping spread set by the 5 mas scatter drops every pair
+    # one step apart (27% of the true pairs in a real JWST pair of catalogs).
+    rng = np.random.default_rng(6)
+    reference = rng.uniform(0, 100, (3000, 2))
+    moving = reference+[3., -2.]+rng.normal(0, .005, reference.shape)
+    step = .054
+    for xy in (reference, moving):
+        xy[:, 0] = np.round(xy[:, 0]/step)*step
+    magnitude = rng.uniform(14, 22, len(reference))
+    result, advice = auto_align(moving, reference, tolerance=.3, moving_priority=magnitude, reference_priority=magnitude)
+    assert len(result.pairs) >= .99*len(reference)
+    assert advice.sigma[0] >= step/np.sqrt(6)*.9 and any("grid" in w for w in advice.warnings)
+    assert advice.settings["tolerance"] > step
+
+
 LEGACY_RUN = DATA/"catapack_legacy_output"
 
 
@@ -214,3 +231,18 @@ def test_auto_align_ngc4068_chooses_the_cubic_model():
     offset = np.hypot((table.ra_aligned-table.ra)*np.cos(np.radians(table.dec)), table.dec_aligned-table.dec)*3600
     assert manual.alignment.model.outside_domain(table[["ra", "dec"]].to_numpy(float)).mean() > .5
     assert offset.max() < 10
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not (LEGACY_RUN/"N4351_F115W.dat").exists(), reason="Legacy comparison catalogs are not distributed")
+def test_auto_align_n4351_keeps_pairs_one_float32_step_apart():
+    # Two JWST catalogs with float32 RA/Dec: RA steps of 54 mas, true scatter about 5 mas.
+    import astropy.units as u
+    from catapack import SkyColumns, read_catalog, register_catalogs
+    read = lambda name: read_catalog(LEGACY_RUN/name, sky=SkyColumns("ra", "dec", "icrs"))
+    registered = register_catalogs(read("N4351_F150W.dat"), read("N4351_F115W.dat"), moving_columns=("ra", "dec"),
+                                   reference_columns=("ra", "dec"), reference_sky=True, sky_seed_radius=.5*u.arcsec,
+                                   tolerance=.3, auto_align=True)
+    pairs = registered.alignment.pairs
+    assert len(pairs) > 31500  # it kept only those with identical RA (25,546) before
+    assert (pairs.residual_x.abs() > .04).mean() > .1  # pairs one RA step apart are kept

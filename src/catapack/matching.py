@@ -89,6 +89,41 @@ class MatchResult:
         rt = rt.iloc[pairs["right_index"].to_numpy()].reset_index(drop=True).add_prefix("right.")
         return pd.concat([pairs, lt, rt], axis=1)
 
+    def matched_catalog(self, *, suffix="_b", left_columns=None, right_columns=None):
+        """Accepted pairs as one catalog: reference columns unchanged, comparison columns with suffix.
+
+        Each row is one accepted pair with its distance (and probability for the
+        probabilistic policy); pair_id identifies rows, since external IDs may repeat.
+        Generated local row identifiers are left out. Returns a Catalog.
+        """
+        from .catalog import Catalog
+        pairs = self.matches
+        def columns(catalog, chosen):
+            generated = catalog.metadata.get("generated_id_column") if catalog.metadata.get("generated_id") else None
+            names = list(catalog.table) if chosen is None else list(chosen)
+            return [c for c in names if c != generated and not str(c).startswith("_catapack")]
+        lc, rc = columns(self.left, left_columns), columns(self.right, right_columns)
+        left = self.left.table[lc].iloc[pairs["left_index"].to_numpy()].reset_index(drop=True)
+        right = self.right.table[rc].iloc[pairs["right_index"].to_numpy()].reset_index(drop=True)
+        renamed, used = {}, set(lc) | {"pair_id"}
+        for column in rc:
+            name, number = f"{column}{suffix}", 2
+            while name in used:
+                name = f"{column}{suffix}_{number}"; number += 1
+            renamed[column] = name; used.add(name)
+        right = right.rename(columns=renamed)
+        extra = [c for c in (self.distance_column, "probability") if c in pairs]
+        frame = pd.concat([pd.DataFrame({"pair_id": np.arange(len(pairs)).astype(str)}), left, right,
+                           pairs[extra].reset_index(drop=True)], axis=1)
+        units = dict(self.left.metadata.get("units", {}))
+        units.update({renamed[c]: unit for c, unit in self.right.metadata.get("units", {}).items() if c in renamed})
+        if self.distance_column in frame:
+            units[self.distance_column] = self.distance_unit
+        metadata = {"units": units, "matching": dict(self.config), "left_source": self.left.source_id,
+                    "right_source": self.right.source_id, "comparison_suffix": suffix}
+        sky = self.left.sky if self.left.sky is not None and {self.left.sky.ra, self.left.sky.dec} <= set(lc) else None
+        return Catalog.from_dataframe(frame, id_column="pair_id", sky=sky, metadata=metadata)
+
     def write(self, directory, *, overwrite=False):
         """Explicitly write results and provenance. Existing outputs are protected."""
         directory = Path(directory)

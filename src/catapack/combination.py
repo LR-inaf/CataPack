@@ -37,6 +37,40 @@ def _fingerprint(catalog):
     return digest.hexdigest()
 
 
+def input_column_specs(selection, catalogs, *, reference="a", taken=()):
+    """Recipe column specs copying input columns unchanged.
+
+    selection maps a catalog alias to the column names to copy. Reference columns
+    keep their names; the others get the alias as suffix (mag -> mag_b). Names
+    already used (taken, or by an earlier column) get a numeric suffix, and the
+    copies never add propagated _ERR columns (copy the uncertainty column too).
+    Internal generated row identifiers are skipped.
+    """
+    import re
+    used, specs = set(taken), []
+    for alias, columns in selection.items():
+        catalog = catalogs[alias]
+        generated = catalog.metadata.get("generated_id_column") if catalog.metadata.get("generated_id") else None
+        for column in columns:
+            if column not in catalog.table or column == generated or str(column).startswith("_catapack"):
+                continue
+            base = str(column) if alias == reference else f"{column}_{alias}"
+            name, number = base, 2
+            while name in used or name == "object_id" or ".__" in name:
+                name = f"{base}_{number}"; number += 1
+            used.add(name)
+            reference_text = f"{alias}.{column}"
+            plain = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", reference_text) and "`" not in reference_text
+            specs.append({"name": name, "expression": reference_text if plain else f"`{reference_text}`",
+                          "uncertainty": False})
+    # An output called x_ERR next to an output x would collide with x's propagated uncertainty.
+    names = {spec["name"] for spec in specs} | used
+    for spec in specs:
+        if spec["name"].endswith("_ERR") and spec["name"][:-4] in names:
+            spec["name"] = f"{spec['name']}_input"
+    return specs
+
+
 @dataclass
 class CombinationResult:
     """Collected combined Catalog and evaluation summary, with table/write access.
@@ -61,16 +95,24 @@ class CombinationResult:
 class CombinationRecipe:
     """Columns are named expression specs or explicit photometry specs.
 
-    Expression specs contain name, expression, optional unit/statistics options.
-    Photometry specs contain name and a photometry mapping with values, errors,
-    comparable, band, system and averaging space.
+    Expression specs contain name, expression, optional unit/statistics options
+    (statistics may set ``space="flux"`` to average magnitudes in flux).
+    Photometry specs contain name and a photometry mapping with values, optional
+    errors and averaging space (band/system labels are optional documentation).
 
-    band/system are required declarations; no calibration is inferred.
+    uncertainties maps a measurement column name to its uncertainty column name,
+    in every catalog that has both; Column roles pair each catalog's magnitude
+    with its uncertainty automatically. When every measurement an output depends
+    on has an uncertainty, the output gains a ``<name>_ERR`` column with the
+    first-order propagated uncertainty (independent errors), unless the spec sets
+    ``"uncertainty": false`` (e.g. a copied input column whose error is copied too).
+    No calibration is inferred.
     """
     columns: list[dict]
     selection: str | None = None
     statistics: dict = field(default_factory=lambda: {"sigma": None, "min_count": 1})
     schema_version: int = 1
+    uncertainties: dict | None = None
 
     def __post_init__(self):
         # Copy through JSON to isolate mutable callers and reject Python objects.
@@ -85,7 +127,7 @@ class CombinationRecipe:
             raise CombinationError("At least one output column is required.")
         names = []
         for spec in self.columns:
-            if not isinstance(spec, dict) or set(spec)-{"name", "expression", "photometry", "unit", "statistics"}:
+            if not isinstance(spec, dict) or set(spec)-{"name", "expression", "photometry", "unit", "statistics", "uncertainty"}:
                 raise CombinationError("Unknown output column option.")
             name = spec.get("name")
             if not isinstance(name, str) or not name.strip() or ".__" in name or name == "object_id":
@@ -97,12 +139,21 @@ class CombinationRecipe:
             raise CombinationError("Output column names must be unique.")
         if self.selection is not None and not isinstance(self.selection, str):
             raise CombinationError("selection must be an expression string.")
-        allowed = {"sigma", "min_count", "max_iter", "invalid_errors"}
+        if self.uncertainties is not None and (not isinstance(self.uncertainties, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) and k and v for k, v in self.uncertainties.items())):
+            raise CombinationError("uncertainties must map measurement column names to uncertainty column names.")
+        errors = {f"{n}_ERR" for n in names} & set(names)
+        if errors:
+            raise CombinationError(f"Output names ending in _ERR are reserved for uncertainties: {', '.join(sorted(errors))}.")
+        allowed = {"sigma", "min_count", "max_iter", "invalid_errors", "space"}
         if not isinstance(self.statistics, dict) or set(self.statistics)-allowed:
             raise CombinationError("Unknown statistics option.")
         for spec in self.columns:
             if "statistics" in spec and (not isinstance(spec["statistics"], dict) or set(spec["statistics"])-allowed):
                 raise CombinationError("Unknown per-column statistics option.")
+        for options in [self.statistics]+[spec.get("statistics", {}) for spec in self.columns]:
+            if options.get("space", "magnitude") not in ("magnitude", "flux"):
+                raise CombinationError("space must be 'magnitude' or 'flux'.")
 
     @classmethod
     def from_catacomb(cls, expressions, *, names=None, selection=None, **kwargs):
@@ -125,7 +176,7 @@ class CombinationRecipe:
         plans = []
         for spec in self.columns:
             if "expression" in spec:
-                plans.append(ExpressionPlan(spec["expression"], associations))
+                plans.append(ExpressionPlan(spec["expression"], associations, uncertainties=self.uncertainties))
             else:
                 config = spec["photometry"]
                 if not isinstance(config, dict):
@@ -134,8 +185,6 @@ class CombinationRecipe:
                            "max_iter", "invalid_errors", "zero_point"}
                 if set(config)-allowed:
                     raise CombinationError("Unknown photometry option.")
-                if config.get("comparable") is not True or not config.get("band") or not config.get("system"):
-                    raise CombinationError("Photometry requires comparable=true and explicit band/system declarations.")
                 values, errors = config.get("values"), config.get("errors")
                 if not isinstance(values, list) or not values or not all(isinstance(x, str) for x in values):
                     raise CombinationError("Photometry values must be a nonempty reference list.")
@@ -197,13 +246,15 @@ class CombinationRecipe:
                 raise CancelledError("Combination cancelled.")
             stop = min(total, start+batch_size)
             frame = associations.provenance(start, stop)
-            units, diagnostics = {}, {}
+            units, diagnostics, propagated = {}, {}, {}
             for spec, plan in zip(self.columns, plans):
                 name = spec["name"]
                 try:
                     if isinstance(plan, ExpressionPlan):
                         value, stats = plan.evaluate(start, stop, options={**self.statistics, **spec.get("statistics", {})})
                         values, unit = value.data, value.unit
+                        if value.error is not None and spec.get("uncertainty", True):
+                            propagated[f"{name}_ERR"] = value.error
                         for label, item in stats.items():
                             for key, series in item["table"].items():
                                 diagnostics[f"{name}.__{label}_{key}"] = series.to_numpy()
@@ -226,11 +277,14 @@ class CombinationRecipe:
                                   if k not in ("values", "errors", "comparable", "band", "system")}
                         fit = combine_photometry(array, errors=errors, **{"sigma": None, **config})
                         values, unit = fit.table.value.to_numpy(), u.mag
+                        if ee and spec.get("uncertainty", True):
+                            propagated[f"{name}_ERR"] = fit.table.error.to_numpy()
                         diagnostics.update({f"{name}.__{key}": s.to_numpy() for key, s in fit.table.items() if key != "value"})
                         units.update({f"{name}.__{key}": "mag" for key in ("error", "scatter")})
                         for i in range(fit.used_mask.shape[1]):
                             diagnostics[f"{name}.__used_{i+1}"] = fit.used_mask[:, i]
                     dtype = plan.output_dtype if isinstance(plan, ExpressionPlan) else "float64"
+                    value_unit = unit
                     if spec.get("unit"):
                         declared = u.Unit(spec["unit"])
                         if unit is not None:
@@ -244,6 +298,15 @@ class CombinationRecipe:
                     frame[name] = values
                     if unit is not None:
                         units[name] = str(unit)
+                    if f"{name}_ERR" in propagated:
+                        if f"{name}_ERR" in frame:
+                            raise CombinationError(f"{name}_ERR is already an output column.")
+                        error = np.array(propagated[f"{name}_ERR"], dtype=float)
+                        if spec.get("unit") and unit is not None and value_unit is not None:
+                            error = error*value_unit.to(unit)
+                        frame[f"{name}_ERR"] = error
+                        if unit is not None:
+                            units[f"{name}_ERR"] = str(unit)
                 except (ValueError, TypeError, KeyError) as exc:
                     raise CombinationError(f"Output {name!r}: {exc}") from exc
             for key, value in diagnostics.items():
@@ -253,7 +316,9 @@ class CombinationRecipe:
                 selected, _ = selection.evaluate(start, stop, options=self.statistics)
                 mask = Evaluator(associations, start, stop, {}).truth(selected)
                 frame, rows = frame.loc[mask].reset_index(drop=True), rows[mask]
-            metadata = {"recipe": self.to_dict(), "units": units, "associations": {"reference": associations.reference,
+            warnings = [w for plan in plans if isinstance(plan, ExpressionPlan) for w in plan.warnings]
+            metadata = {"recipe": self.to_dict(), "units": units, "warnings": warnings,
+                        "associations": {"reference": associations.reference,
                         "join": associations.join, "sources": {a: {"source_id": c.source_id, "metadata": c.metadata}
                                                                for a, c in associations.catalogs.items()}},
                         "uncertainty_note": "Formal weighted errors assume independent measurements; systematic errors are not inferred.",

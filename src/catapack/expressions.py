@@ -13,11 +13,26 @@ from .photometry import combine_photometry
 
 
 STATISTICS = {"AVE": "value", "WAVE": "value", "STDEV": "scatter", "STERR": "error",
-              "WSTDEV": "scatter", "WSTERR": "error"}
-FUNCTIONS = set(STATISTICS) | {"LOG", "LOG2", "LOG10", "EXP", "SQRT", "ABS", "C_SIGN", "COUNT", "MEDIAN"}
+              "WSTDEV": "scatter", "WSTERR": "error", "CHI2R": "chi2_reduced"}
+# Statistics accepting (or deriving) per-measurement uncertainties.
+WEIGHTED = {"WAVE", "WSTDEV", "WSTERR", "CHI2R"}
+# Combine the measurements of one object; arithmetic inside their arguments applies catalog by catalog.
+REDUCTIONS = set(STATISTICS) | {"COUNT", "MEDIAN", "MIN", "MAX", "SUM", "QSUM", "NMAD"}
+SCALAR_FUNCTIONS = {"LOG", "LOG2", "LOG10", "EXP", "SQRT", "ABS", "C_SIGN"}
+FUNCTIONS = REDUCTIONS | SCALAR_FUNCTIONS
+ARITHMETIC = {"+", "-", "*", "/", "^", "e", "l"}
 TOKEN = re.compile(r"\s*(?:(?P<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|"
+                   r"(?P<band>@(?:`[^`]+`|[A-Za-z0-9.]+(?:_[A-Za-z0-9.]+)*)(?:_\[[0-9,\-]+\])?)|"
+                   r"(?P<nameset>\{[^{}]*\}(?:_\[[0-9,\-]+\])?)|"
                    r"(?P<name>[A-Za-z_][A-Za-z0-9_.]*(?:\[[0-9,\-]+\])?)|"
                    r"(?P<quoted>`[^`]+`)|(?P<op>\&\&|\|\||!=|==|<=|>=|[+*/^(),:!<>=\-]))")
+
+
+def error_like(value, candidate):
+    """Whether candidate is named like the uncertainty of value (legacy next-column convention)."""
+    v, c = value.lower(), candidate.lower()
+    return (c in (f"e{v}", f"e_{v}", f"err{v}", f"err_{v}", f"{v}err", f"{v}_err", f"{v}_error", f"sig{v}",
+                  f"sig_{v}", f"{v}_sig", f"s{v}") or any(tag in c for tag in ("err", "sig", "unc", "rms")))
 
 
 def file_numbers(text, count):
@@ -85,6 +100,8 @@ class Parser:
             if not np.isfinite(value):
                 raise CombinationError(f"Nonfinite literal at position {pos+1}.")
             node = ("number", value)
+        elif kind in ("band", "nameset"):
+            node = (kind, text)
         elif kind in ("name", "quoted"):
             if self.tokens[self.index][1] == "(" and kind == "name":
                 name = text.upper()
@@ -126,6 +143,7 @@ class Value:
     literal: bool = False
     identifier: bool = False
     parse_text: bool = False
+    error: np.ndarray | None = None
 
 
 def valid(data):
@@ -135,16 +153,35 @@ def valid(data):
 
 
 class ExpressionPlan:
-    def __init__(self, expression, associations, *, selection=False):
+    def __init__(self, expression, associations, *, selection=False, uncertainties=None):
+        """uncertainties maps a measurement column name to its uncertainty column name, in every
+        catalog that has both; Column roles (magnitude → uncertainty) apply first."""
         self.expression = expression
         self.associations = associations
         self.aliases = list(associations.catalogs)
         self.references = set()
+        self.warnings = []
+        self.error_map = {}
+        for alias, cat in associations.catalogs.items():
+            roles = cat.metadata.get("gui_column_roles") or {}
+            value, error = roles.get("magnitude"), roles.get("error")
+            if value and error and value in cat.table and error in cat.table:
+                self.error_map[(alias, value)] = (alias, error)
+        for value, error in (uncertainties or {}).items():
+            for alias, cat in associations.catalogs.items():
+                if value in cat.table and error in cat.table:
+                    self.error_map[(alias, value)] = (alias, error)
         node = Parser(expression).compile()
         if selection:
             node = self._presence_atoms(node)
         self.node = self._resolve(node)
         self.output_dtype = self._dtype(self.node)
+        keys = self._differentiable(self.node)
+        # A propagated uncertainty (output column <name>_ERR) needs every contributing measurement's error.
+        self.propagates = bool(keys) and all(k in self.error_map for k in keys)
+        if self.propagates:
+            for key in keys:
+                self.references.add(self.error_map[key])
 
     def _dtype(self, node):
         """Choose a stable physical output type before examining any block."""
@@ -218,6 +255,121 @@ class ExpressionPlan:
             return ("unary", "!", self._presence_atoms(node[2]))
         return node
 
+    def _range(self, text):
+        found = re.fullmatch(r"(.*?)(?:_\[([0-9,\-]+)\])?", text, re.S)
+        if found[2]:
+            return found[1], file_numbers(found[2], len(self.aliases)), True
+        return found[1], list(range(1, len(self.aliases)+1)), False
+
+    def _band(self, text):
+        """@label: the magnitude column whose Column roles declare this band label, in every catalog."""
+        label, numbers, explicit = self._range(text[1:])
+        label = label.strip("`").strip()
+        nodes = []
+        for number in numbers:
+            alias = self.aliases[number-1]
+            cat = self.associations.catalogs[alias]
+            roles = cat.metadata.get("gui_column_roles") or {}
+            if str(roles.get("band", "")).strip().casefold() == label.casefold() and roles.get("magnitude") in cat.table:
+                nodes.append(self._column(alias, roles["magnitude"]))
+            elif explicit:
+                raise CombinationError(f"Catalog {alias} declares no band {label!r} in Column roles.")
+        if not nodes:
+            raise CombinationError(f"No catalog declares the band {label!r} in Column roles (Band / system label).")
+        return nodes[0] if len(nodes) == 1 else ("list", tuple(nodes))
+
+    def _nameset(self, text):
+        """{a,b,c}: in every catalog, the first of these column names that exists."""
+        body, numbers, explicit = self._range(text)
+        names = [n.strip().strip("`") for n in body.strip()[1:-1].split(",") if n.strip()]
+        if not names:
+            raise CombinationError("A name set {…} needs at least one column name.")
+        nodes = []
+        for number in numbers:
+            alias = self.aliases[number-1]
+            table = self.associations.catalogs[alias].table
+            column = next((n for n in names if n in table), None)
+            if column is not None:
+                nodes.append(self._column(alias, column))
+            elif explicit:
+                raise CombinationError(f"Catalog {alias} has none of the columns {{{', '.join(names)}}}.")
+        if not nodes:
+            raise CombinationError(f"No catalog has any of the columns {{{', '.join(names)}}}.")
+        return nodes[0] if len(nodes) == 1 else ("list", tuple(nodes))
+
+    @staticmethod
+    def _catalogs_of(node):
+        if node[0] == "column":
+            return {node[1]}
+        found = set()
+        for child in node[1:]:
+            if isinstance(child, tuple):
+                if child and isinstance(child[0], str):
+                    found |= ExpressionPlan._catalogs_of(child)
+                else:
+                    for item in child:
+                        if isinstance(item, tuple):
+                            found |= ExpressionPlan._catalogs_of(item)
+        return found
+
+    def _pair(self, a, b):
+        """Pair two per-catalog element lists by catalog (else by position)."""
+        if len(a) == 1:
+            return [(a[0], y) for y in b]
+        if len(b) == 1:
+            return [(x, b[0]) for x in a]
+        ka = [self._catalogs_of(x) for x in a]
+        kb = [self._catalogs_of(y) for y in b]
+        if all(len(k) == 1 for k in ka+kb):
+            ka, kb = [next(iter(k)) for k in ka], [next(iter(k)) for k in kb]
+            if len(set(ka)) == len(ka) and len(set(kb)) == len(kb):
+                index = dict(zip(kb, b))
+                pairs = [(x, index[k]) for x, k in zip(a, ka) if k in index]
+                if not pairs:
+                    raise CombinationError("These per-catalog lists have no catalog in common.")
+                return pairs
+        if len(a) != len(b):
+            raise CombinationError("Lists of different lengths cannot be combined catalog by catalog.")
+        return list(zip(a, b))
+
+    def _elements(self, node):
+        """Per-catalog elements of a reduction argument: arithmetic on lists applies element by element."""
+        kind = node[0]
+        if kind == "list":
+            return [e for item in node[1] for e in self._elements(item)]
+        if kind == "binary" and node[1] in ARITHMETIC:
+            a, b = self._elements(node[2]), self._elements(node[3])
+            if len(a) == 1 and len(b) == 1:
+                return [node]
+            return [("binary", node[1], x, y) for x, y in self._pair(a, b)]
+        if kind == "unary" and node[1] in ("+", "-"):
+            return [("unary", node[1], e) for e in self._elements(node[2])]
+        if kind == "function" and node[1] in SCALAR_FUNCTIONS:
+            return [("function", node[1], e, None) for e in self._elements(node[2])]
+        return [node]
+
+    def _differentiable(self, node):
+        """Measurement columns an output depends on smoothly, or None if it has no uncertainty."""
+        kind = node[0]
+        if kind == "number":
+            return set()
+        if kind == "column":
+            return {(node[1], node[2])}
+        if kind == "list":
+            parts = [self._differentiable(n) for n in node[1]]
+        elif kind == "unary" and node[1] in ("+", "-"):
+            parts = [self._differentiable(node[2])]
+        elif kind == "binary" and node[1] in ARITHMETIC:
+            parts = [self._differentiable(node[2]), self._differentiable(node[3])]
+        elif kind == "function" and (node[1] in SCALAR_FUNCTIONS or
+                                     node[1] in ("AVE", "WAVE", "MEDIAN", "MIN", "MAX", "SUM", "QSUM")):
+            parts = [self._differentiable(n) for n in self.flatten(node[2])]
+        else:
+            return None
+        if any(part is None for part in parts):
+            return None
+        return set().union(*parts)
+
     def _column(self, alias, column):
         if alias not in self.associations.catalogs or column not in self.associations.catalogs[alias].table:
             raise CombinationError(f"Unknown column {alias}.{column} in {self.expression!r}.")
@@ -277,6 +429,10 @@ class ExpressionPlan:
         kind = node[0]
         if kind == "symbol":
             return self._symbol(node[1])
+        if kind == "band":
+            return self._band(node[1])
+        if kind == "nameset":
+            return self._nameset(node[1])
         if kind == "binary":
             a, b = self._resolve(node[2]), self._resolve(node[3])
             if node[1] == ",":
@@ -287,36 +443,163 @@ class ExpressionPlan:
         if kind == "function":
             name, values = node[1], self._resolve(node[2])
             errors = self._resolve(node[3]) if node[3] is not None else None
-            if name.startswith("W") and errors is None:
-                inferred = []
-                for item in self.flatten(values):
-                    if item[0] != "column":
-                        raise CombinationError("Implicit errors require physical column references.")
-                    columns = list(self.associations.catalogs[item[1]].table)
-                    index = columns.index(item[2])+1
-                    if index >= len(columns):
-                        raise CombinationError(f"No next-column uncertainty for {item[1]}.{item[2]}.")
-                    inferred.append(self._column(item[1], columns[index]))
-                errors = ("list", tuple(inferred))
-            if errors is not None and not name.startswith("W"):
+            if name in REDUCTIONS:
+                elements = self._elements(values)
+                values = elements[0] if len(elements) == 1 else ("list", tuple(elements))
+                self._check_bands(name, elements)
+            if errors is not None and name not in WEIGHTED:
                 raise CombinationError(f"{name} does not accept an uncertainty list.")
             if errors is not None and len(self.flatten(values)) != len(self.flatten(errors)):
                 raise CombinationError(f"{name}: values and uncertainty lists have different lengths.")
+            if errors is not None:
+                for item, error in zip(self.flatten(values), self.flatten(errors)):
+                    if item[0] == "column" and error[0] == "column":
+                        self.error_map[(item[1], item[2])] = (error[1], error[2])
+            elif name in WEIGHTED:
+                # Legacy convention: an uncertainty column right after the measurement, if it is named like one.
+                for item in self.flatten(values):
+                    if item[0] == "column" and (item[1], item[2]) not in self.error_map:
+                        columns = list(self.associations.catalogs[item[1]].table)
+                        index = columns.index(item[2])+1
+                        if index < len(columns) and error_like(item[2], columns[index]):
+                            self.error_map[(item[1], item[2])] = (item[1], columns[index])
             return (kind, name, values, errors)
         return node
 
+    def _check_bands(self, name, elements):
+        """Warn when one reduction mixes magnitudes whose Column roles declare different bands."""
+        bands = set()
+        for item in elements:
+            if item[0] == "column":
+                roles = self.associations.catalogs[item[1]].metadata.get("gui_column_roles") or {}
+                if roles.get("magnitude") == item[2] and str(roles.get("band", "")).strip():
+                    bands.add(str(roles["band"]).strip())
+        if len(bands) > 1:
+            self.warnings.append(f"{name} combines different declared bands: {', '.join(sorted(bands))}.")
+
     def evaluate(self, start, stop, *, options=None):
-        evaluator = Evaluator(self.associations, start, stop, options or {})
+        """Return (Value, diagnostics). Value.error holds the propagated uncertainty when available."""
+        evaluator = Evaluator(self.associations, start, stop, options or {}, self.error_map)
         value = evaluator.run(self.node)
+        if self.propagates:
+            value.error = evaluator.uncertainty(self.node)
         return value, evaluator.diagnostics
 
 
 class Evaluator:
-    def __init__(self, associations, start, stop, options):
+    def __init__(self, associations, start, stop, options, error_map=None):
         self.associations, self.start, self.stop = associations, start, stop
         self.index = associations.indices.iloc[start:stop]
         self.n = len(self.index)
         self.options, self.cache, self.diagnostics = options, {}, {}
+        self.error_map = error_map or {}
+
+    def factors(self, values):
+        """Unit conversion factor applied to each value by compatible()."""
+        known = [v.unit for v in values if v.unit is not None and not v.literal]
+        unit = known[0] if known else None
+        return [value.unit.to(unit) if unit is not None and value.unit is not None else 1. for value in values]
+
+    @staticmethod
+    def _accumulate(total, gradient, scale):
+        for key, derivative in gradient.items():
+            term = np.where(scale != 0, derivative*scale, 0.)
+            total[key] = total[key]+term if key in total else term
+
+    def sigma_of(self, key):
+        """Uncertainty of one measurement column, in the measurement's unit."""
+        alias, column = self.error_map[key]
+        error = self.run(("column", alias, column))
+        value = self.run(("column",)+key)
+        data = self.numeric(error)
+        if value.unit is not None and error.unit is not None:
+            data = data*error.unit.to(value.unit)
+        return np.where(data > 0, data, np.nan)
+
+    def uncertainty(self, node):
+        """First-order propagated uncertainty, for independent measurement errors."""
+        gradient = self.gradient(node)
+        if gradient is None or any(key not in self.error_map for key in gradient):
+            return None
+        variance = np.zeros(self.n)
+        for key, derivative in gradient.items():
+            sigma = self.sigma_of(key)
+            variance = variance+np.where(derivative != 0, (derivative*sigma)**2, 0.)
+        return np.sqrt(variance)
+
+    def gradient(self, node):
+        """Derivatives of a node with respect to every measurement column, or None."""
+        key = ("gradient", node)
+        if key in self.cache:
+            return self.cache[key]
+        kind, result = node[0], None
+        with np.errstate(all="ignore"):
+            if kind == "number":
+                result = {}
+            elif kind == "column":
+                result = {(node[1], node[2]): np.ones(self.n)}
+            elif kind == "list":
+                values = [self.run(n) for n in node[1]]
+                taken, result = np.zeros(self.n, dtype=bool), {}
+                for child, value, factor in zip(node[1], values, self.factors(values)):
+                    part = self.gradient(child)
+                    if part is None:
+                        result = None; break
+                    take = ~taken & valid(value.data)
+                    self._accumulate(result, part, factor*take)
+                    taken |= take
+            elif kind == "unary" and node[1] in ("+", "-"):
+                part = self.gradient(node[2])
+                if part is not None:
+                    result = {}
+                    self._accumulate(result, part, np.full(self.n, -1. if node[1] == "-" else 1.))
+            elif kind == "binary" and node[1] in ARITHMETIC:
+                ga, gb = self.gradient(node[2]), self.gradient(node[3])
+                if ga is not None and gb is not None:
+                    a, b = self.run(node[2]), self.run(node[3])
+                    x, y, op, result = self.numeric(a), self.numeric(b), node[1], {}
+                    if op in ("+", "-"):
+                        fa, fb = self.factors([a, b])
+                        self._accumulate(result, ga, np.full(self.n, fa))
+                        self._accumulate(result, gb, np.full(self.n, fb*(1. if op == "+" else -1.)))
+                    elif op == "*":
+                        self._accumulate(result, ga, y); self._accumulate(result, gb, x)
+                    elif op == "/":
+                        self._accumulate(result, ga, 1/y); self._accumulate(result, gb, -x/y**2)
+                    elif op in ("^", "e"):
+                        self._accumulate(result, ga, y*x**(y-1))
+                        if gb:
+                            self._accumulate(result, gb, x**y*np.log(x))
+                    else:
+                        self._accumulate(result, ga, 1/(x*np.log(y)))
+                        if gb:
+                            self._accumulate(result, gb, -np.log(x)/(y*np.log(y)**2))
+            elif kind == "function" and node[1] in SCALAR_FUNCTIONS:
+                part = self.gradient(node[2])
+                if part is not None:
+                    x = self.numeric(self.run(node[2]))
+                    derivative = {"LOG": 1/x, "LOG2": 1/(x*np.log(2)), "LOG10": 1/(x*np.log(10)), "EXP": np.exp(x),
+                                  "SQRT": .5/np.sqrt(x), "ABS": np.sign(x), "C_SIGN": -np.ones(self.n)}[node[1]]
+                    result = {}
+                    self._accumulate(result, part, derivative)
+            elif kind == "function" and node[1] in ("AVE", "WAVE", "MEDIAN", "MIN", "MAX", "SUM", "QSUM"):
+                self.run(node)
+                items = ExpressionPlan.flatten(node[2])
+                parts = [self.gradient(n) for n in items]
+                if all(part is not None for part in parts):
+                    weights, factors = self.cache[("weights", node)]
+                    result = {}
+                    for i, part in enumerate(parts):
+                        self._accumulate(result, part, weights[:, i]*factors[i])
+        self.cache[key] = result
+        return result
+
+    def _element_errors(self, node, items, unit):
+        """Uncertainties of derived reduction elements, propagated from declared measurement errors."""
+        if not all(self.gradient(item) is not None and all(k in self.error_map for k in self.gradient(item))
+                   for item in items):
+            return None
+        return np.column_stack([self.uncertainty(item) for item in items])
 
     def numeric(self, value):
         if value.identifier:
@@ -503,15 +786,47 @@ class Evaluator:
 
     def function(self, node):
         name = node[1]
-        if name in STATISTICS or name in ("COUNT", "MEDIAN"):
-            values = [self.run(n) for n in ExpressionPlan.flatten(node[2])]
+        if name in REDUCTIONS:
+            items = ExpressionPlan.flatten(node[2])
+            values = [self.run(n) for n in items]
             data, unit = self.compatible(values)
+            factors = self.factors(values)
             matrix = np.column_stack([self.numeric(Value(d, identifier=v.identifier, parse_text=v.parse_text)) for d, v in zip(data, values)])
+            present = np.isfinite(matrix)
+            enough = present.sum(axis=1) >= self.options.get("min_count", 1)
             if name == "COUNT":
-                return Value(np.isfinite(matrix).sum(axis=1))
-            if name == "MEDIAN":
-                # pandas handles empty rows without warning.
-                return Value(pd.DataFrame(matrix).median(axis=1).to_numpy(), unit)
+                return Value(present.sum(axis=1))
+            if name in ("MEDIAN", "MIN", "MAX", "SUM", "QSUM", "NMAD"):
+                weights = np.zeros_like(matrix)
+                rows = np.flatnonzero(present.any(axis=1))
+                with np.errstate(all="ignore"):
+                    if name == "MEDIAN":
+                        # pandas handles empty rows without warning.
+                        out = pd.DataFrame(matrix).median(axis=1).to_numpy()
+                        order = np.argsort(np.where(present, matrix, np.inf), axis=1, kind="stable")
+                        count = present.sum(axis=1)
+                        for r in rows:
+                            k = count[r]
+                            middle = [(k-1)//2] if k % 2 else [k//2-1, k//2]
+                            weights[r, order[r, middle]] = 1/len(middle)
+                    elif name in ("MIN", "MAX"):
+                        out = np.full(self.n, np.nan)
+                        pick = (np.nanargmin if name == "MIN" else np.nanargmax)(matrix[rows], axis=1)
+                        out[rows] = matrix[rows, pick]
+                        weights[rows, pick] = 1.
+                    elif name == "SUM":
+                        out = np.where(present.any(axis=1), np.nansum(matrix, axis=1), np.nan)
+                        weights = present.astype(float)
+                    elif name == "QSUM":
+                        out = np.where(present.any(axis=1), np.sqrt(np.nansum(matrix**2, axis=1)), np.nan)
+                        weights = np.where(present, matrix/out[:, None], 0.)
+                    else:
+                        center = np.nanmedian(np.where(present, matrix, np.nan)[rows], axis=1)
+                        out = np.full(self.n, np.nan)
+                        out[rows] = 1.4826*np.nanmedian(np.abs(matrix[rows]-center[:, None]), axis=1)
+                out = np.where(enough, out, np.nan)
+                self.cache[("weights", node)] = (np.where(enough[:, None], weights, 0.), factors)
+                return Value(out, unit)
             errors = None
             if node[3] is not None:
                 ev = [self.run(n) for n in ExpressionPlan.flatten(node[3])]
@@ -529,13 +844,27 @@ class Evaluator:
                         raise CombinationError("Measurement unit is unknown but uncertainty unit is declared.")
                     converted.append(data)
                 errors = np.column_stack(converted)
+            elif name in WEIGHTED:
+                errors = self._element_errors(node, items, unit)
+                if errors is not None:
+                    errors = errors*np.array(factors)[None, :]
             options = {"sigma": None, "min_count": 1, **self.options}
-            # AVE is arithmetic on supplied values. Flux averaging is a separate,
-            # explicit photometric recipe operation, never an inferred conversion.
+            # Averaging in flux ("space": "flux") is an explicit column option, never an inferred conversion.
             fit = combine_photometry(matrix, errors=errors, **options)
             label = f"stat{len(self.diagnostics)+1}"
-            self.diagnostics[label] = {"function": name, "table": fit.table,
+            self.diagnostics[label] = {"function": name, "table": fit.table, "weighted": errors is not None,
                                        "used_mask": fit.used_mask, "node": node, "unit": unit}
+            used = fit.used_mask & fit.table.valid.to_numpy()[:, None]
+            with np.errstate(all="ignore"):
+                if options.get("space") == "flux":
+                    flux = 10**(-.4*matrix)
+                    w = np.where(used, (1/(flux*errors**2) if errors is not None else flux), 0.)
+                else:
+                    w = np.where(used, (1/errors**2 if errors is not None else 1.), 0.)
+                w = np.nan_to_num(w/w.sum(axis=1, keepdims=True), nan=0.)
+            self.cache[("weights", node)] = (w, factors)
+            if name == "CHI2R":
+                return Value(fit.table["chi2_reduced"].to_numpy())
             return Value(fit.table[STATISTICS[name]].to_numpy(), unit)
         value = self.run(node[2])
         data, unit = self.numeric(value), value.unit

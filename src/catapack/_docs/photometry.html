@@ -255,17 +255,33 @@
         <article role="main" id="furo-main-content">
           <section id="combining-photometric-measurements">
 <h1>Combining photometric measurements<a class="headerlink" href="#combining-photometric-measurements" title="Link to this heading">¶</a></h1>
-<p>The Photometry step combines measurements for <strong>accepted Matching pairs</strong>. First
-assign a magnitude column and, when available, its uncertainty for each catalog in
-Catalogs → Column roles; apply the roles and run Matching. Alignment pairs alone
-are not a substitute for the accepted matching result used by this step.</p>
+<p>Magnitudes are combined in the <a class="reference internal" href="combination.html"><span class="std std-doc">Combination</span></a> step, like any other
+column. First assign, for each catalog in Catalogs → Column roles, the magnitude
+column, its uncertainty when available, and a <em>Band / system label</em> such as
+<code class="docutils literal notranslate"><span class="pre">F606W</span></code> or <code class="docutils literal notranslate"><span class="pre">G</span></code>; apply the roles, then run Matching (or Alignment) so that the
+catalogs are associated.</p>
+<section id="average-by-band">
+<h2>Average by band<a class="headerlink" href="#average-by-band" title="Link to this heading">¶</a></h2>
+<p><strong>Add band averages</strong> in Combination adds, for every band label declared in
+Column roles, one output column named after the label: the weighted mean
+<code class="docutils literal notranslate"><span class="pre">WAVE(&#64;label)</span></code> of that band's magnitudes in every associated catalog, whatever the
+column is called in each file. When the magnitudes have uncertainties the output
+also gets <code class="docutils literal notranslate"><span class="pre">&lt;label&gt;_ERR</span></code>, the propagated error of the mean. Catalogs without that
+label simply do not contribute. Preview, then <strong>Calculate all</strong> and <strong>Export
+result</strong>.</p>
+<p>The same can be written by hand, for example <code class="docutils literal notranslate"><span class="pre">WAVE(&#64;F606W)</span></code>, <code class="docutils literal notranslate"><span class="pre">MEDIAN(&#64;F606W)</span></code> or
+<code class="docutils literal notranslate"><span class="pre">WAVE(&#64;F606W_[1-5])</span></code> for the first five catalogs only. See
+<a class="reference internal" href="combination.html#define-output-columns"><span class="std std-ref">expressions</span></a>.</p>
+</section>
 <section id="decide-whether-averaging-is-meaningful">
 <h2>Decide whether averaging is meaningful<a class="headerlink" href="#decide-whether-averaging-is-meaningful" title="Link to this heading">¶</a></h2>
-<p>Confirm <strong>The selected measurements are comparable in the same band and photometric
-system</strong> only if that is physically justified. Gaia G and an HST filter are not
-interchangeable measurements of one band. Different filters can define a color or
-remain separate output columns in Combination. CataPack does not infer bandpasses,
-zero-point transformations, extinction corrections or color calibrations.</p>
+<p>Averaging is meaningful only for measurements of the same band in the same
+photometric system: choosing them is up to you. Gaia G and an HST filter are not
+interchangeable measurements of one band; two different filters define a colour
+(<code class="docutils literal notranslate"><span class="pre">a.F606W</span> <span class="pre">-</span> <span class="pre">a.F814W</span></code>) rather than an average. CataPack does not infer bandpasses,
+zero-point transformations, extinction corrections or colour calibrations. When one
+average mixes magnitudes whose Column roles declare different bands, the result
+summary notes it.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -274,58 +290,46 @@ zero-point transformations, extinction corrections or color calibrations.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>magnitude</p></td>
-<td><p>Average supplied magnitudes directly</p></td>
+<tr class="row-even"><td><p>Average in: magnitude</p></td>
+<td><p>Average the magnitudes directly</p></td>
 </tr>
-<tr class="row-odd"><td><p>flux</p></td>
-<td><p>Convert magnitudes to relative flux, average there, convert back</p></td>
+<tr class="row-odd"><td><p>Average in: flux</p></td>
+<td><p>Convert to relative flux, average there, convert back</p></td>
 </tr>
-<tr class="row-even"><td><p>Sigma</p></td>
-<td><p>Iterative clipping threshold; blank disables clipping where offered</p></td>
+<tr class="row-even"><td><p>Clipping σ</p></td>
+<td><p>Iterative clipping threshold; blank disables clipping</p></td>
 </tr>
-<tr class="row-odd"><td><p>Minimum count</p></td>
+<tr class="row-odd"><td><p>Min. measurements</p></td>
 <td><p>Minimum usable measurements <strong>after</strong> clipping</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>These averaging spaces are different estimators. In relative-flux mode,
-<code class="docutils literal notranslate"><span class="pre">f</span> <span class="pre">=</span> <span class="pre">10</span> <span class="pre">**</span> <span class="pre">(-0.4</span> <span class="pre">*</span> <span class="pre">(m</span> <span class="pre">-</span> <span class="pre">zero_point))</span></code>. The inverse conversion is
-<code class="docutils literal notranslate"><span class="pre">m</span> <span class="pre">=</span> <span class="pre">zero_point</span> <span class="pre">-</span> <span class="pre">2.5</span> <span class="pre">*</span> <span class="pre">log10(f)</span></code>. A zero point defines this mathematical scale;
-it does not calibrate incompatible measurements.</p>
-<p>Provided errors must be finite positive magnitude uncertainties. Invalid errors
-are excluded by default rather than silently receiving arbitrary weights.
-Weighted means use inverse variance in the selected combination space. Scatter
-describes observed dispersion, whereas error of the mean describes propagated
-uncertainty under the assumed errors/independence. Neither detects every systematic
-or variability effect. With only two measurements robust clipping has limited
-diagnostic power; inspect discrepancies rather than relying only on rejection.</p>
-<p>Run <strong>Combine photometry</strong>, inspect counts, validity and rejection diagnostics,
-then <strong>Export photometry</strong>. The exported table is the calculated result, not a
-recipe or a photometric calibration.</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">combine_matched_photometry</span>
-<span class="n">photo</span> <span class="o">=</span> <span class="n">combine_matched_photometry</span><span class="p">(</span><span class="n">matches</span><span class="p">,</span>
-    <span class="n">left_column</span><span class="o">=</span><span class="s2">"mag"</span><span class="p">,</span> <span class="n">right_column</span><span class="o">=</span><span class="s2">"mag"</span><span class="p">,</span> <span class="n">left_error</span><span class="o">=</span><span class="s2">"err"</span><span class="p">,</span> <span class="n">right_error</span><span class="o">=</span><span class="s2">"err"</span><span class="p">,</span>
-    <span class="n">space</span><span class="o">=</span><span class="s2">"flux"</span><span class="p">,</span> <span class="n">sigma</span><span class="o">=</span><span class="mf">3.0</span><span class="p">,</span> <span class="n">min_count</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<span class="n">photo</span><span class="o">.</span><span class="n">table</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="s2">"photometry.csv"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<p>These averaging spaces are different estimators. In relative-flux mode
+<code class="docutils literal notranslate"><span class="pre">f</span> <span class="pre">=</span> <span class="pre">10</span> <span class="pre">**</span> <span class="pre">(-0.4</span> <span class="pre">*</span> <span class="pre">m)</span></code> and the mean is converted back with <code class="docutils literal notranslate"><span class="pre">m</span> <span class="pre">=</span> <span class="pre">-2.5</span> <span class="pre">*</span> <span class="pre">log10(f)</span></code>; the
+zero point cancels, so none is needed.</p>
+<p>Uncertainties must be finite and positive; invalid ones are excluded rather than
+silently receiving arbitrary weights. Without uncertainties a weighted mean is the
+plain mean. Scatter (<code class="docutils literal notranslate"><span class="pre">STDEV</span></code>, <code class="docutils literal notranslate"><span class="pre">NMAD</span></code>) describes the observed dispersion, whereas the
+<code class="docutils literal notranslate"><span class="pre">_ERR</span></code> column describes the propagated uncertainty under the assumed independent
+errors; <code class="docutils literal notranslate"><span class="pre">CHI2R</span></code> compares the two. None of them detects every systematic or
+variability effect. With only two measurements clipping has limited diagnostic
+power: inspect discrepancies rather than relying only on rejection.</p>
+</section>
+<section id="from-python">
+<h2>From Python<a class="headerlink" href="#from-python" title="Link to this heading">¶</a></h2>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">AssociationSet</span><span class="p">,</span> <span class="n">CombinationRecipe</span>
+<span class="n">recipe</span> <span class="o">=</span> <span class="n">CombinationRecipe</span><span class="p">([{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"F606W"</span><span class="p">,</span> <span class="s2">"expression"</span><span class="p">:</span> <span class="s2">"WAVE(@F606W)"</span><span class="p">,</span>
+                             <span class="s2">"statistics"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"space"</span><span class="p">:</span> <span class="s2">"flux"</span><span class="p">,</span> <span class="s2">"sigma"</span><span class="p">:</span> <span class="mf">3.0</span><span class="p">,</span> <span class="s2">"min_count"</span><span class="p">:</span> <span class="mi">2</span><span class="p">}}])</span>
+<span class="n">result</span> <span class="o">=</span> <span class="n">recipe</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="n">associations</span><span class="p">)</span>   <span class="c1"># columns F606W, F606W_ERR and diagnostics</span>
 </pre></div>
 </div>
-<p>For repeated measurements already arranged as an N-object × M-measurement array,
-use <code class="docutils literal notranslate"><span class="pre">combine_photometry(values,</span> <span class="pre">errors=...,</span> <span class="pre">...)</span></code>. The result also records the
-used-measurement mask and configuration. Association correctness remains the
+<p>For a single matched pair, <code class="docutils literal notranslate"><span class="pre">combine_matched_photometry(matches,</span> <span class="pre">left_column=...,</span> <span class="pre">right_column=...,</span> <span class="pre">left_error=...,</span> <span class="pre">right_error=...)</span></code> remains available. For
+repeated measurements already arranged as an N-object × M-measurement array, use
+<code class="docutils literal notranslate"><span class="pre">combine_photometry(values,</span> <span class="pre">errors=...,</span> <span class="pre">space=...,</span> <span class="pre">sigma=...,</span> <span class="pre">min_count=...)</span></code>; the
+result also records the used-measurement mask. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.</p>
-</section>
-<section id="combine-all-catalogs-by-band">
-<h2>Combine all catalogs by band<a class="headerlink" href="#combine-all-catalogs-by-band" title="Link to this heading">¶</a></h2>
-<p><strong>Combine all by band</strong> averages, for each <em>Band / system label</em> declared in
-Column roles, the magnitudes of the reference and of every matched comparison
-carrying exactly that label. Each band yields <code class="docutils literal notranslate"><span class="pre">&lt;band&gt;.mag</span></code>, <code class="docutils literal notranslate"><span class="pre">.error</span></code>, <code class="docutils literal notranslate"><span class="pre">.scatter</span></code>
-and <code class="docutils literal notranslate"><span class="pre">.n_used</span></code> columns, one row per reference object. Weights are used only when
-every catalog of the band declares an uncertainty column. The sigma, minimum-count
-and magnitude/flux settings above apply to each band. Comparisons without a match
-result, a magnitude role or a band label are listed and skipped; matches with
-many-to-many candidates (policy <code class="docutils literal notranslate"><span class="pre">all</span></code>) cannot define one object per row.</p>
 </section>
 </section>
 
@@ -385,8 +389,9 @@ many-to-many candidates (policy <code class="docutils literal notranslate"><span
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Combining photometric measurements</a><ul>
+<li><a class="reference internal" href="#average-by-band">Average by band</a></li>
 <li><a class="reference internal" href="#decide-whether-averaging-is-meaningful">Decide whether averaging is meaningful</a></li>
-<li><a class="reference internal" href="#combine-all-catalogs-by-band">Combine all catalogs by band</a></li>
+<li><a class="reference internal" href="#from-python">From Python</a></li>
 </ul>
 </li>
 </ul>

@@ -370,6 +370,13 @@ catalog row. A declared unit labels the metric; it does not convert arbitrary ar
 <code class="docutils literal notranslate"><span class="pre">joined()</span></code>. Sky distances are <code class="docutils literal notranslate"><span class="pre">separation_arcsec</span></code>; planar distances are <code class="docutils literal notranslate"><span class="pre">distance</span></code>
 in <code class="docutils literal notranslate"><span class="pre">distance_unit</span></code>, with searched coordinates and residual components. Use the
 result's <code class="docutils literal notranslate"><span class="pre">distance_column</span></code> rather than assuming a sky-specific column name.</p>
+<p><strong>File → Export → Matched catalog…</strong> writes one catalog with one row per accepted
+pair: every column of the reference with its own name, every column of the selected
+comparison with its Combination alias as suffix (<code class="docutils literal notranslate"><span class="pre">mag_b</span></code>), the pair distance and,
+for the probabilistic policy, the probability; <code class="docutils literal notranslate"><span class="pre">pair_id</span></code> identifies the rows. From
+Python: <code class="docutils literal notranslate"><span class="pre">result.matched_catalog(suffix=&quot;_b&quot;)</span></code>. To choose columns, combine several
+catalogs or add computed columns, use <strong>Add input columns…</strong> in
+<a class="reference internal" href="combination.html"><span class="std std-doc">Combination</span></a>.</p>
 <p>An exported result folder contains <code class="docutils literal notranslate"><span class="pre">candidates.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">matches.csv</span></code>,
 <code class="docutils literal notranslate"><span class="pre">unmatched_left.csv</span></code>, <code class="docutils literal notranslate"><span class="pre">unmatched_right.csv</span></code> and <code class="docutils literal notranslate"><span class="pre">manifest.json</span></code>. An isolated CSV
 does not contain all parameters/provenance of this bundle. Exact behavior for

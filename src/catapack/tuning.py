@@ -255,13 +255,18 @@ class AlignmentAdvice:
 
 def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=None, reference_priority=None,
                max_degree=DEFAULT_MAX_DEGREE, min_pairs_per_term=10, min_matches=6, random_state=0,
-               workers=1, cancel=None, extent=None, initial_pairs=None):
+               workers=1, cancel=None, extent=None, initial_pairs=None, reference_rounding=None):
     """Two-pass alignment with data-driven settings; returns (AlignmentResult, AlignmentAdvice).
 
     tolerance is the initial search radius in reference-plane units (generous is
     fine: it only needs to contain the true pairs of the affine registration).
     initial_pairs (moving_index, reference_index), e.g. unique sky matches, replace
     the triangle ladder in pass 1; the chance test still applies.
+    Coordinates stored on a coarse grid (e.g. float32 RA, 54 mas near 180°) make
+    residuals jump by whole grid steps: the rounding scale of both catalogs in the
+    reference plane (moving grid carried through the model; reference_rounding as
+    covariance xx, yy, xy if the reference was projected, else detected) bounds the
+    residual scale and the clipping spread from below, so such pairs are kept.
     """
     moving, reference = _points(moving), _points(reference)
     if not np.isfinite(tolerance) or tolerance <= 0:
@@ -304,6 +309,23 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
                                        for a in attempts))
     record = attempts[-1]
     warnings = []
+    from .probabilistic import coordinate_step, rounding_covariance
+    rounding = (np.asarray(reference_rounding, float) if reference_rounding is not None else
+                rounding_covariance(coordinate_step(reference[:, 0]), coordinate_step(reference[:, 1])))
+    rounding = rounding+rounding_covariance(coordinate_step(moving[:, 0]), coordinate_step(moving[:, 1]),
+                                            first.model.apply, moving)
+    grid = np.sqrt(np.maximum(rounding[:2], 0.))  # per-axis rounding scale in the reference plane
+    floor = float(np.hypot(*grid))
+    if floor > 0:
+        warnings.append(f"Coordinates are stored on a grid (rounding ≈ {grid[0]:.3g} / {grid[1]:.3g} {unit} in X/Y "
+                        "in the reference plane); it bounds the residual scale from below.")
+        try:
+            first = align(moving, reference, tolerance=max(tolerance, 3*floor), degree=1, initial_model=first.model,
+                          strategy="icp", rejection="clip", min_matches=min_matches, unit=unit, cancel=cancel,
+                          workers=workers, clip_floor=floor)
+            tolerance = max(tolerance, 3*floor)
+        except AlignmentError:
+            pass
     # A search radius that is too tight truncates the separations of true pairs (and may leave too few
     # pairs for the degree study): widen it while the extra pairs clearly exceed the extra chance pairs.
     needed = 4*min_pairs_per_term  # an affine degree study trains on 3/4 of the pairs, 3 terms each
@@ -316,7 +338,8 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
         wider = 2*tolerance
         try:
             trial = align(moving, reference, tolerance=wider, degree=1, initial_model=first.model, strategy="icp",
-                          rejection="clip", min_matches=min_matches, unit=unit, cancel=cancel, workers=workers)
+                          rejection="clip", min_matches=min_matches, unit=unit, cancel=cancel, workers=workers,
+                          clip_floor=floor)
         except AlignmentError:
             break
         aligned = first.model.apply(moving)
@@ -345,7 +368,7 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
                               min_pairs_per_term=min_pairs_per_term, extent=extent, unit=unit)
         held = study.heldout_residuals[np.isfinite(study.heldout_residuals).all(axis=1)]
         sigma = 1.4826*np.median(np.abs(held-np.median(held, axis=0)), axis=0)
-        sigma = np.maximum(sigma, 1e-6*float(np.max(np.ptp(reference[ri], axis=0))))
+        sigma = np.maximum(np.maximum(sigma, grid), 1e-6*float(np.max(np.ptp(reference[ri], axis=0))))
         return study, sigma, float(5*sigma.max())
 
     study, sigma, refined = assess(first)
@@ -360,7 +383,8 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
         warnings.append(f"{outliers:.0%} of the initial candidate pairs were rejected; robust clipping is used "
                         "because an affine RANSAC would also reject genuinely distorted stars.")
     options = dict(strategy="icp", rejection=rejection, ransac_threshold=float(tolerance), unit=unit,
-                   min_matches=min_matches, random_state=random_state, cancel=cancel, workers=workers)
+                   min_matches=min_matches, random_state=random_state, cancel=cancel, workers=workers,
+                   clip_floor=floor)
     final = align(moving, reference, tolerance=refined, degree=study.chosen, initial_model=first.model, **options)
     # Refined pairs usually reach further into distorted field edges: re-assess once.
     again, sigma_again, refined_again = assess(final)

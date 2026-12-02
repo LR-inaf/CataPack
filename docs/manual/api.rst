@@ -363,3 +363,8 @@ CombinationResult
 .. autoclass:: catapack.CombinationResult
    :members:
    :undoc-members:
+
+input_column_specs
+------------------
+
+.. autofunction:: catapack.input_column_specs

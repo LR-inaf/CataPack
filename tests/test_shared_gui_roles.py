@@ -44,19 +44,20 @@ def test_one_post_import_assignment_drives_all_consumers(tk_root,tmp_path,monkey
         assert app.fields["moving_x"].get()=="det_u"
         assert app.workspace.views["left"].columns==("det_u","det_v")
         assert not app.tan.get()
-        assert app.fields["left_mag"].get()=="phot" and app.fields["right_error"].get()=="unc"
         assert app.left.table.star.iloc[0]=="00000"
-        assert not any(isinstance(w,ttk.Combobox) and w.get() in ("det_u","det_v","phot","unc") for panel in (app.align_tab,app.photo_tab) for w in walk(panel))
+        assert not any(isinstance(w,ttk.Combobox) and w.get() in ("det_u","det_v","phot","unc") for panel in (app.align_tab,) for w in walk(panel))
         app.fields["tolerance"].set(".01");app.align_catalogs();wait(app)
         assert app.last_error is None and len(app.alignment.pairs)==30
         app.fields["radius"].set(".001");app.match();wait(app);assert len(app.result.matches)==30
-        app.same_band.set(True);app.combine();wait(app)
-        assert app.last_error is None
-        np.testing.assert_allclose(app.photometry.table.value,15+app.result.matches.left_index.to_numpy()*.1+.05)
+        # Column roles pair each magnitude with its uncertainty in the combination too.
+        app.combinations.specs=[{"name":"phot","expression":"WAVE(a.phot, b.phot)"}]
+        app.combinations.run();wait(app)
+        assert app.last_error is None and "phot_ERR" in app.combinations.result.table
+        matched=app.combinations.result.table.dropna(subset=["phot"])
+        assert len(matched)==30
         for side in ("left","right"):app.column_editor.fields[side]["spatial"].set("Sky")
         app.column_editor.apply();wait(app)
-        assert app.result is None and app.alignment is None and app.photometry is None
-        assert not app.same_band.get()
+        assert app.result is None and app.alignment is None
         assert app.tan.get() and app.workspace.mode["left"].get()=="TAN"
         app.workspace.display_mode.set("Columns");app.workspace._display_changed()
         assert app.workspace.mode["left"].get()=="TAN"

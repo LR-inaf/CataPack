@@ -91,7 +91,7 @@ catapack align tutorial-run/detector.csv tutorial-run/reference.csv --reference-
    results for associations. These are different products: see [exports](alignment.md#saving-results).
 
 For a standard astrometric header, continue to [WCS calibration](wcs.md). To combine
-measurements, follow [Photometry](photometry.md) and [Combination](combination.md).
+measurements, follow [Combination](combination.md) and [photometry](photometry.md).
 
 ## Other starting situations
 
@@ -110,9 +110,8 @@ field overlap and role assignments before changing algorithms.
 ## A view of the desktop
 
 The window is organized as a numbered workflow. The sidebar lists the steps
-(Catalogs, Fields & pairs, Alignment, Matching, Residuals, Photometry,
-Combination); hover over a step for its purpose and prerequisites, or press
-Ctrl+1…7. Below them the sidebar lists the session catalogs. The menu bar holds
+(Catalogs, Fields & pairs, Alignment, Matching, Residuals, Combination); hover
+over a step for its purpose and prerequisites, or press Ctrl+1…6. Below them the sidebar lists the session catalogs; drag its right edge to widen it (the width is remembered). The menu bar holds
 **File** (Add catalogs… Ctrl+O, large-catalog workflow, combination recipes,
 Export), **View** (step, **Theme**: Dark, Light or Midnight Sky Blues, **Text size** 100–150% applied to
 controls, tables and plots; both saved locally) and **Help** (help for the current

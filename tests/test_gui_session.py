@@ -80,12 +80,15 @@ def test_align_all_continues_after_failures_then_match_combine_and_photometry(se
     combination.run(); wait(app)
     assert app.last_error is None and len(combination.result.table) == 80
     assert "noise" in combination.info.get()  # skipped: no matching result
-    # Photometry averages per declared band across all matched catalogs.
-    app.combine_by_band(); wait(app)
-    table = app.photometry.table
-    assert {"V.mag", "I.mag"} <= set(table) and app.photometry.config["bands"]["V"]["catalogs"] == ["ref", "f1", "f2"]
-    np.testing.assert_allclose(table["V.n_used"], 3)
-    np.testing.assert_allclose(table["V.mag"], catalogs[0].table.mag+.03, atol=1e-9)
+    # Band averages: one column per declared band, over every matched catalog carrying it.
+    combination.specs = []
+    combination.add_band_averages()
+    assert [s["expression"] for s in combination.specs] == ["WAVE(@V)", "WAVE(@I)"]
+    combination.run(); wait(app)
+    table = combination.result.table
+    assert {"V", "V_ERR", "I", "I_ERR"} <= set(table)
+    np.testing.assert_allclose(table["V.__stat1_n_used"], 3)
+    np.testing.assert_allclose(table["V"], catalogs[0].table.mag+.03, atol=1e-9)
 
 
 def test_roles_copy_to_compatible_catalogs_and_add_more(session, tmp_path):
@@ -266,7 +269,14 @@ def test_role_suggestions_are_generic():
              ("ID", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"): ("", "", "RA [deg]", "Dec [deg]", "F606W_mag", "F606W_err"),
              ("source_id", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"): ("", "", "ra", "dec", "phot_g_mean_mag", "phot_g_mean_mag_error"),
              ("xcentroid", "ycentroid", "mag_flag", "magnitude", "sigma_mag"): ("xcentroid", "ycentroid", "", "", "magnitude", "sigma_mag"),
-             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", "")}
+             ("image", "x", "y", "xerr", "yerr"): ("x", "y", "", "", "", ""),
+             # Band names without a "mag" word.
+             ("n", "RA", "Dec", "g", "r"): ("", "", "RA", "Dec", "g", ""),
+             ("n", "RA", "Dec", "g_psf", "eg_psf", "gK", "r_psf", "er_psf"): ("", "", "RA", "Dec", "g_psf", "eg_psf"),
+             ("id", "x", "y", "V", "e_V", "I", "e_I"): ("x", "y", "", "", "V", "e_V"),
+             ("ra", "dec", "F606W", "F606W_err", "F814W"): ("", "", "ra", "dec", "F606W", "F606W_err"),
+             ("x", "y", "Ks", "sigKs"): ("x", "y", "", "", "Ks", "sigKs"),
+             ("x", "y", "radius", "rank"): ("x", "y", "", "", "", "")}
     for columns, expected in cases.items():
         guess = suggest_roles(columns)
         assert tuple(guess[k] for k in ("x", "y", "ra", "dec", "magnitude", "error")) == expected, columns

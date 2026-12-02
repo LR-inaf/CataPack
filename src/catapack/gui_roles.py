@@ -31,6 +31,26 @@ def _is_error(tokens):
                                (t.startswith("mag") and t[3:].startswith(("err", "sig", "unc"))) for t in tokens)
 
 
+# Common photometric band names: SDSS/Pan-STARRS/LSST, Johnson-Cousins, 2MASS, Gaia, WISE, GALEX, HST/JWST filters.
+_BAND = re.compile(r"^(?:[ugrizy]|[UBVRIJHKGY]|Ks|KS|BP|RP|W[1-4]|NUV|FUV|[Ff]\d{3,4}[A-Za-z]{1,2}\d?)$")
+# Words that may follow a band name in a magnitude column: g_psf, V_auto, F606W_vega, r_ap3.
+_QUALIFIER = re.compile(r"^(?:psf|ap|aper|apr|auto|iso|kron|petro|model|cmodel|fib|fiber|best|mean|vega|ab|st|tot|total"
+                        r"|corr|cor|cal|inst|calib)\d*$")
+
+
+def _band_magnitude(name):
+    """Whether a column is named like a band magnitude: a band name, optionally with qualifier words."""
+    parts = [t for t in re.split(r"[^0-9A-Za-z]+", re.sub(r"\[[^\]]*\]", "", str(name))) if t]
+    return bool(parts) and bool(_BAND.match(parts[0])) and all(_QUALIFIER.match(t.lower()) for t in parts[1:])
+
+
+def _band_error(magnitude, columns, keys):
+    """Uncertainty column of a band magnitude: e_g, eg_psf, g_err, gerr, sig_V ..."""
+    k = keys[magnitude]
+    names = [p+k for p in ("e", "err", "sig", "sigma", "unc", "d")] + [k+s for s in ("err", "error", "sig", "sigma", "unc")]
+    return next((c for name in names for c in columns if c != magnitude and keys[c] == name), "")
+
+
 def _sky_name(key, names):
     return key in names or key.rstrip("0123456789") in names
 
@@ -44,7 +64,9 @@ def suggest_roles(columns):
     first column with a word starting or ending in "mag" (mag, Vmag, MAG_AUTO,
     F606W_mag) and no error or flag word; its error: a column with such a word and
     an error word (err, sigma, unc, e_ prefix), preferring one that contains the
-    magnitude's name.
+    magnitude's name. Without such a column, the first column named like a band
+    (g, r_psf, V, Ks, F606W, W1), with its error named e_g, eg_psf, g_err ...
+    The band label itself is never guessed: it declares comparability.
     """
     columns = [str(c) for c in columns or ()]
     keys = {c: _key(c) for c in columns}
@@ -64,6 +86,12 @@ def suggest_roles(columns):
     def magnitude_like(c):
         return any(_is_magnitude(t) for t in tokens[c]) and not any(t.startswith(("flag", "lim")) for t in tokens[c])
     magnitude = next((c for c in columns if magnitude_like(c) and not _is_error(tokens[c])), "")
+    if not magnitude:
+        # No "mag" word: a column named like a band (g, r_psf, V, F606W), not used for positions.
+        used = {x, y, ra, dec}
+        magnitude = next((c for c in columns if c not in used and _band_magnitude(c)), "")
+        error = _band_error(magnitude, columns, keys) if magnitude else ""
+        return {"x": x, "y": y, "ra": ra, "dec": dec, "magnitude": magnitude, "error": error}
     stem = keys.get(magnitude, "")
     band = stem.replace("mag", "")  # e.g. "f606w" for F606W_mag, so that F606W_err is found too
     errors = [c for c in columns if c != magnitude and _is_error(tokens[c]) and

@@ -308,28 +308,31 @@
 <tr class="row-even"><td><p>WCS off by roughly one pixel</p></td>
 <td><p>Verify origin 0/1 with the catalog producer; use the same convention when applying the WCS</p></td>
 </tr>
-<tr class="row-odd"><td><p>Photometry unavailable</p></td>
-<td><p>Apply magnitude/error roles, compute accepted Matching pairs and confirm comparable band/system</p></td>
+<tr class="row-odd"><td><p>No band averages</p></td>
+<td><p>Declare magnitude, uncertainty and Band / system label in Column roles, then compute accepted Matching pairs</p></td>
 </tr>
-<tr class="row-even"><td><p>Recipe will not reload</p></td>
+<tr class="row-even"><td><p>No <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> column</p></td>
+<td><p>Some measurement in the expression has no uncertainty: add it in Column roles or the Uncertainties field</p></td>
+</tr>
+<tr class="row-odd"><td><p>Recipe will not reload</p></td>
 <td><p>Keep original source files/sidecars unchanged; fingerprints protect association identity</p></td>
 </tr>
-<tr class="row-odd"><td><p>Memory use exceeds working budget</p></td>
+<tr class="row-even"><td><p>Memory use exceeds working budget</p></td>
 <td><p>Budget is not a hard process limit; avoid collected outputs and inspect candidate volume</p></td>
 </tr>
-<tr class="row-even"><td><p>Output already exists</p></td>
+<tr class="row-odd"><td><p>Output already exists</p></td>
 <td><p>Choose a new folder or an explicitly supported overwrite option; do not erase inputs to retry</p></td>
 </tr>
-<tr class="row-odd"><td><p>GUI will not start</p></td>
+<tr class="row-even"><td><p>GUI will not start</p></td>
 <td><p>Install the Python distributor's Tkinter/Tcl/Tk components; use CLI/API meanwhile</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">catapack</span></code> command not found</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">catapack</span></code> command not found</p></td>
 <td><p>Activate the environment or try <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">catapack</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Documentation browser fails</p></td>
+<tr class="row-even"><td><p>Documentation browser fails</p></td>
 <td><p>Use <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">docs</span> <span class="pre">--path</span></code> and open that HTML file manually</p></td>
 </tr>
-<tr class="row-even"><td><p>Manual missing or version mismatch</p></td>
+<tr class="row-odd"><td><p>Manual missing or version mismatch</p></td>
 <td><p>Reinstall the matching wheel; developers rebuild with <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">tools/build_manual.py</span></code></p></td>
 </tr>
 </tbody>

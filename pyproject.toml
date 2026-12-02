@@ -29,9 +29,9 @@ docs = ["sphinx==8.2.3; python_version >= '3.11'", "myst-parser==4.0.1; python_v
 catapack = "catapack.cli:main"
 
 [project.urls]
-Repository = "https://github.com/RhoLuke/CataPack"
-Issues = "https://github.com/RhoLuke/CataPack/issues"
-Documentation = "https://github.com/RhoLuke/CataPack/blob/main/docs/manual/index.md"
+Repository = "https://github.com/LR-inaf/CataPack"
+Issues = "https://github.com/LR-inaf/CataPack/issues"
+Documentation = "https://github.com/LR-inaf/CataPack/blob/main/docs/manual/index.md"
 
 [project.gui-scripts]
 catapack-gui = "catapack.gui:main"
