@@ -1,12 +1,12 @@
 # CataPack 0.12.0 beta testing
 
 This is an invited beta of the Python suite, before a public PyPI release.
-You need access to the private [repository](https://github.com/RhoLuke/CataPack).
+You need access to the private [repository](https://github.com/LR-inaf/CataPack).
 Do not share catalog data in reports unless you have permission.
 
 ## Install the prerelease wheel
 
-1. Open [GitHub Releases](https://github.com/RhoLuke/CataPack/releases) while signed
+1. Open [GitHub Releases](https://github.com/LR-inaf/CataPack/releases) while signed
    in to the invited GitHub account.
 2. Download `catapack-0.12.0-py3-none-any.whl` and optionally `SHA256SUMS.txt`.
 3. Create a fresh environment using Python **3.12** for the initially verified path:
@@ -49,7 +49,7 @@ state the actual combination you tested.
 
 ## Report a problem
 
-Open a [Bug report](https://github.com/RhoLuke/CataPack/issues/new/choose), including
+Open a [Bug report](https://github.com/LR-inaf/CataPack/issues/new/choose), including
 CataPack version, OS/Python, workflow, input format, column roles/units, parameters,
 expected result and actual error. Prefer the synthetic tutorial or an anonymized
 minimal reproducer. Screenshots are useful alongside the exact error and settings.
@@ -60,7 +60,7 @@ Keep credentials, private paths and unpublished catalog contents out of attachme
 After accepting the repository invitation and authenticating GitHub:
 
 ```console
-git clone https://github.com/RhoLuke/CataPack.git
+git clone https://github.com/LR-inaf/CataPack.git
 cd CataPack
 python -m venv .venv
 ```

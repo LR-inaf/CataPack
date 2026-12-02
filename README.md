@@ -15,7 +15,7 @@ the project has not been published on PyPI and is not yet a 1.0 release.
 
 ## Install and start
 
-Download the wheel from [GitHub Releases](https://github.com/RhoLuke/CataPack/releases)
+Download the wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases)
 while signed in to your invited GitHub account. Python **3.12** is the recommended
 starting point; the package supports Python 3.10+.
 
@@ -98,7 +98,7 @@ OS/Python/pandas combinations as untested until a successful workflow run is lin
 After accepting a repository invitation and authenticating GitHub:
 
 ```console
-git clone https://github.com/RhoLuke/CataPack.git
+git clone https://github.com/LR-inaf/CataPack.git
 cd CataPack
 python -m venv .venv
 ```
