@@ -1644,7 +1644,7 @@ class CataPackApp:
             "Astronomical catalog registration, matching, photometry and combination.\n\n"
             "Original CataPack: Paolo Montegriffo, 2001–2006 INAF — Osservatorio Astronomico di Bologna.\n"
             "Python modernization: Luca Rosignoli and contributors.\n\n"
-            "Licensed under GPL-2.0-or-later. Private beta: validate associations and WCS before scientific use.",
+            "Licensed under GPL-2.0-or-later. Beta: validate associations and WCS before scientific use.",
             parent=self.root)
 
     def _sync_steps(self):

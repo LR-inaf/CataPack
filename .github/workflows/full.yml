@@ -1,6 +1,7 @@
 name: Verify (full, manual)
 # Start from Actions → "Verify (full, manual)" → Run workflow, before a release or a beta
-# distribution. Never automatic: macOS minutes count 10x and Windows 2x in private repositories.
+# distribution. Never automatic: the whole matrix is long (and, in private repositories, macOS minutes
+# count 10x and Windows 2x).
 #   full  : Linux 3.10–3.14 + Windows 3.10/3.14 + manual   (about 40 billed minutes)
 #   macos : macOS with one Python, stopped after 15 minutes (about 40–150 billed minutes)
 on:
