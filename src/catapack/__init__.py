@@ -18,7 +18,7 @@ from .disk import DiskMatchResult, crossmatch_to_disk, crossmatch_planar_to_disk
 from .storage import DiskCatalog, DiskAssociations
 from .source_registration import DiskRegistrationResult, register_sources
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 __all__ = ["crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "DuplicateReport", "find_duplicates", "ProbabilisticMatch", "counterparts_planar", "counterparts_sky", "position_covariance", "AlignmentAdvice", "DegreeStudy", "DistortionMap", "auto_align", "distortion_map", "select_degree", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
            "open_catalog", "read_catalog", "write_catalog", "read_export", "crossmatch",
            "CataPackError", "CatalogError", "MatchError", "CandidateLimitError", "CancelledError",

@@ -5,10 +5,24 @@ You need access to the private [repository](https://github.com/LR-inaf/CataPack)
 the collaborator invitation from the e-mail or the GitHub page. Do not share catalog
 data in reports unless you have permission.
 
-The latest features are on the `main` branch; the 0.12.0 wheel on
-[GitHub Releases](https://github.com/LR-inaf/CataPack/releases) predates them. Test
-`main` unless you were asked to test the wheel. The version number still reads 0.12.0:
-always report the commit you tested (see [Report a problem](#report-a-problem)).
+Install the latest wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases)
+(0.13.0) or, to test changes made after it, the `main` branch. `main` keeps the
+release's version number until the next release: when testing `main`, always report
+the commit (see [Report a problem](#report-a-problem)).
+
+## Install the 0.13.0 wheel
+
+Download `catapack-0.13.0-py3-none-any.whl` (and optionally `SHA256SUMS.txt`) from
+Releases while signed in, then in a fresh environment:
+
+```console
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install ./catapack-0.13.0-py3-none-any.whl
+.venv\Scripts\python.exe -m catapack gui
+```
+
+If PowerShell activation is restricted, call `.venv\Scripts\python.exe` directly, as
+above, instead of changing the execution policy.
 
 ## Install `main`
 
@@ -83,8 +97,8 @@ smaller than on other systems: say so if it is hard to read.
 
 Open a [Bug report](https://github.com/LR-inaf/CataPack/issues/new/choose), including:
 
-- the commit you tested (`git rev-parse --short HEAD` in the cloned folder; with a
-  ZIP, its download date) or the wheel version;
+- the wheel version, or for `main` the commit you tested (`git rev-parse --short HEAD`
+  in the cloned folder; with a ZIP, its download date);
 - operating system, Python and pandas versions;
 - the workflow, input format (and number of sources), column roles/units and
   parameters;
@@ -93,14 +107,6 @@ Open a [Bug report](https://github.com/LR-inaf/CataPack/issues/new/choose), incl
 Prefer the synthetic tutorial (Help → Getting started) or an anonymized minimal
 reproducer; screenshots help alongside the exact error and settings. Keep
 credentials, private paths and unpublished catalog contents out of attachments.
-
-## Installing the 0.12.0 wheel
-
-If asked to test the released wheel: download `catapack-0.12.0-py3-none-any.whl` (and
-optionally `SHA256SUMS.txt`) from Releases while signed in, then in a fresh
-environment `python -m pip install ./catapack-0.12.0-py3-none-any.whl` and
-`python -m catapack gui`. If PowerShell activation is restricted, call
-`.venv\Scripts\python.exe` directly instead of changing the execution policy.
 
 This beta is relative catalog registration/analysis, not a validated proper-motion
 pipeline or blind plate solver. Small training residuals do not certify absolute
