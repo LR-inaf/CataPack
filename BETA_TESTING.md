@@ -49,9 +49,10 @@ No Sphinx installation is needed: the manual opens from **Help** or with
 ## Verified platforms
 
 The full test suite passes on Linux with Python 3.10–3.14 (pandas 2 with Astropy 6 on
-3.10, pandas 3 on the newest) and on Windows with Python 3.10 and 3.14. macOS is under
-investigation: reports from macOS, and from any combination of operating system,
-Python and pandas version, are especially valuable; always state what you used.
+3.10, pandas 3 on the newest), on Windows with Python 3.10 and 3.14, and on macOS with
+Python 3.12. Reports from any combination of operating system, Python and pandas
+version are valuable; always state what you used. On macOS the interface may look
+smaller than on other systems: say so if it is hard to read.
 
 ## What to try
 
