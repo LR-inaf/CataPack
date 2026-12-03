@@ -124,7 +124,7 @@ class CatalogList:
             if event.width != self._width:
                 self._width = event.width
                 self.tree.column("#0", width=max(px(60), event.width-px(46)))
-                self.tree.after_idle(self.refresh)
+                self.tree.after_idle(lambda: self.refresh(keep_selection=True))
         self.tree.bind("<Configure>", resized, add="+")
         self.tree.bind("<<TreeviewSelect>>", self._selected)
         for sequence in ("<Button-3>", "<Button-2>" if app.root.tk.call("tk", "windowingsystem") == "aqua" else "<Shift-F10>"):
@@ -139,9 +139,11 @@ class CatalogList:
         self._updating = False
         self.refresh()
 
-    def refresh(self):
+    def refresh(self, *, keep_selection=False):
+        """Rebuild the rows. keep_selection keeps the selected row when only the names' width changed."""
         app = self.app
         self._updating = True
+        selected = self.tree.selection() if keep_selection else ()
         try:
             self.tree.delete(*self.tree.get_children())
             self.tree.tag_configure("failed", foreground=app.colors["selected"])
@@ -161,7 +163,9 @@ class CatalogList:
                 self.tree.insert("", "end", iid=f"c{index}", text=fit(entry.name, index == app.active),
                                  values=(entry.status(),), tags=tags)
             self.count.set(f"{len(app.comparisons)+1}")
-            if app.comparisons:
+            if selected and self.tree.exists(selected[0]):
+                self.tree.selection_set(selected[0]); self.tree.see(selected[0])
+            elif app.comparisons:
                 self.tree.selection_set(f"c{app.active}"); self.tree.see(f"c{app.active}")
         finally:
             self._updating = False
