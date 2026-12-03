@@ -7,7 +7,7 @@
 
 # CataPack
 
-**Astronomical catalog registration, matching, photometry and combination — Python beta 0.12.0.**
+**Astronomical catalog registration, matching, photometry and combination — Python beta 0.13.0.**
 
 CataPack provides an interactive desktop GUI, a CLI and the same scientific API for
 Python scripts and Jupyter notebooks. This private beta is for invited testers;
@@ -27,7 +27,7 @@ Activate with `.venv\Scripts\Activate.ps1` on Windows PowerShell or
 `source .venv/bin/activate` on Linux/macOS. From the wheel's download directory:
 
 ```console
-python -m pip install ./catapack-0.12.0-py3-none-any.whl
+python -m pip install ./catapack-0.13.0-py3-none-any.whl
 python -m catapack gui
 python -m catapack docs
 ```
@@ -36,7 +36,7 @@ The GUI requires Tkinter/Tcl/Tk from your Python distributor (Debian/Ubuntu:
 `python3-tk`). The normal package includes FITS, Parquet and HDF5 dependencies.
 The built manual is included; reading it needs neither Sphinx nor an Internet
 connection. See [beta testing instructions](BETA_TESTING.md) for installation,
-suggested checks and reporting problems.
+suggested checks, reporting problems and testing the newest `main` between releases.
 
 ## What you can do
 
@@ -82,16 +82,15 @@ proper-motion measurement, blind sky solving, GPU mode, image-FITS modification 
 automatic calibration between photometric bands. Working-memory settings are not
 hard process-RAM limits. Validate your associations and WCS before scientific use.
 
-Local verification before this beta included 210 tests, executable Python/Jupyter
-tutorials, offline browser search and clean wheel/source installs without Sphinx.
-See [validation details](analysis/VALIDAZIONE_0.12.0.md). Continuous integration has
+The full test suite (over 300 tests) passes on Linux with Python 3.10–3.14 (pandas 2
+with Astropy 6 on 3.10, pandas 3 on the newest), on Windows with Python 3.10 and 3.14
+and on macOS with Python 3.12; the 0.12.0 validation is described in
+[validation details](analysis/VALIDAZIONE_0.12.0.md). Continuous integration has
 three levels, to keep billed minutes low: every ready pull request runs Linux with
-Python 3.10 (pandas 2, Astropy 6) and 3.14 plus the manual (`verify.yml`); the complete
-Linux 3.10–3.14 and Windows 3.10/3.14 matrix and a single macOS job run only on demand
-(`full.yml`, Actions → Run workflow). The first remote runs found pandas 2
-incompatibilities (now fixed) and GUI tests that hang on macOS (under investigation).
-Locally, Windows with Python 3.12 and pandas 3 (or pandas 2) passes. Treat other
-OS/Python/pandas combinations as untested until a successful workflow run is linked.
+Python 3.10 and 3.14 plus the manual (`verify.yml`); the complete Linux and Windows
+matrix and a single macOS job run only on demand (`full.yml`, Actions → Run workflow,
+optionally on selected test files). Report any other OS/Python/pandas combination you
+use.
 
 ## Develop from source
 
