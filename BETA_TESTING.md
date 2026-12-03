@@ -1,9 +1,8 @@
 # CataPack beta testing
 
-This is an invited beta of the Python suite, before a public PyPI release.
-You need access to the private [repository](https://github.com/LR-inaf/CataPack): accept
-the collaborator invitation from the e-mail or the GitHub page. Do not share catalog
-data in reports unless you have permission.
+This is a beta of the Python suite, before a PyPI release; the
+[repository](https://github.com/LR-inaf/CataPack) and its issues are public. Do not
+share catalog data in reports unless you have permission.
 
 Install the latest wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases)
 (0.13.0) or, to test changes made after it, the `main` branch. `main` keeps the
@@ -13,7 +12,7 @@ the commit (see [Report a problem](#report-a-problem)).
 ## Install the 0.13.0 wheel
 
 Download `catapack-0.13.0-py3-none-any.whl` (and optionally `SHA256SUMS.txt`) from
-Releases while signed in, then in a fresh environment:
+Releases, then in a fresh environment:
 
 ```console
 python -m venv .venv
@@ -40,7 +39,7 @@ python -m venv .venv
 .venv\Scripts\python.exe -m catapack gui
 ```
 
-The first clone may open the GitHub sign-in in the browser. To update, run `git pull`
+To update, run `git pull`
 in the `CataPack` folder. With [uv](https://docs.astral.sh/uv/) instead of pip:
 `uv sync --all-extras`, then `uv run --all-extras catapack gui` (the extras keep the
 test and manual tools in the environment).

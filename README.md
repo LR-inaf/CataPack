@@ -10,13 +10,13 @@
 **Astronomical catalog registration, matching, photometry and combination — Python beta 0.13.0.**
 
 CataPack provides an interactive desktop GUI, a CLI and the same scientific API for
-Python scripts and Jupyter notebooks. This private beta is for invited testers;
-the project has not been published on PyPI and is not yet a 1.0 release.
+Python scripts and Jupyter notebooks. It is a public beta: the project has not been
+published on PyPI and is not yet a 1.0 release.
 
 ## Install and start
 
-Download the wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases)
-while signed in to your invited GitHub account. Python **3.12** is the recommended
+Download the wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases).
+Python **3.12** is the recommended
 starting point; the package supports Python 3.10+.
 
 ```console
@@ -93,8 +93,6 @@ optionally on selected test files). Report any other OS/Python/pandas combinatio
 use.
 
 ## Develop from source
-
-After accepting a repository invitation and authenticating GitHub:
 
 ```console
 git clone https://github.com/LR-inaf/CataPack.git

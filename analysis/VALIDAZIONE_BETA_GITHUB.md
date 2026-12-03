@@ -1,5 +1,8 @@
 # Preparazione beta GitHub 0.12.0
 
+> Nota (dicembre 2026): il repository è stato poi trasferito all'account `LR-inaf` e reso
+> pubblico come `LR-inaf/CataPack`; questo documento descrive la beta privata della 0.12.0.
+
 Destinazione autorizzata: repository privata `RhoLuke/CataPack`, distinta dalle
 repository precedenti. Licenza GPL-2.0-or-later; attribuzione originale Paolo
 Montegriffo / INAF Osservatorio Astronomico di Bologna conservata.
