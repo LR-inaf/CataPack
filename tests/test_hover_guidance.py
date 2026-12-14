@@ -103,3 +103,19 @@ def test_contextual_labels_and_disk_controls(tk_root,tmp_path):
         assert 'External HDF5 files require this path' in FIELD_HELP['selector']
     finally:
         app._close()
+
+
+def test_alignment_tolerances_are_ordered_and_explained_separately(tk_root,tmp_path):
+    from catapack.gui_help import field_help
+    root=tk.Toplevel(tk_root); root.withdraw()
+    app=CataPackApp(root,settings_path=tmp_path/'ui.json')
+    try:
+        labels={w.cget('text'):w for w in descendants(app.align_tab) if isinstance(w,ttk.Label)}
+        initial,fit=labels['Initial search tolerance'],labels['Fit tolerance']
+        assert 'Plane tolerance' not in labels and initial.master.master is fit.master.master
+        row=initial.master.master.pack_slaves()
+        assert row.index(initial.master)<row.index(fit.master)  # left to right
+        assert initial.tooltip.text==field_help('initial_tolerance')!=field_help('tolerance')==fit.tooltip.text
+        assert 'first, rough solution' in initial.tooltip.text and 'Final pairing distance' in fit.tooltip.text
+    finally:
+        app._close()
