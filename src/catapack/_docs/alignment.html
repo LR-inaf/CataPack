@@ -300,23 +300,27 @@ different depth can make initialization difficult even when most stars are valid
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>Plane tolerance</p></td>
-<td><p>Maximum correspondence distance in the reference plane</p></td>
-<td><p>Based on expected centroid/registration error; TAN uses arcsec</p></td>
+<tr class="row-even"><td><p>Initial search tolerance</p></td>
+<td><p>Distance used only to find the first, rough solution; blank uses the Fit tolerance</p></td>
+<td><p>Generous, larger than the Fit tolerance, so an imprecise starting geometry still succeeds</p></td>
 </tr>
-<tr class="row-odd"><td><p>Polynomial degree</p></td>
+<tr class="row-odd"><td><p>Fit tolerance</p></td>
+<td><p>Final pairing distance: only pairs within it are fitted and reported</p></td>
+<td><p>A few times the expected centroid/registration error; TAN uses arcsec</p></td>
+</tr>
+<tr class="row-even"><td><p>Polynomial degree</p></td>
 <td><p>Complexity of final spatial model</p></td>
 <td><p>1 (affine), then justify added terms from residual patterns and validation</p></td>
 </tr>
-<tr class="row-even"><td><p>Sample stars</p></td>
+<tr class="row-odd"><td><p>Sample stars</p></td>
 <td><p>Bound on triangle initialization sample</p></td>
 <td><p>80; use well-chosen priorities for differing catalog depths</p></td>
 </tr>
-<tr class="row-odd"><td><p>Initialization</p></td>
+<tr class="row-even"><td><p>Initialization</p></td>
 <td><p>Unknown-correspondence discovery</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">auto</span></code> tries local triangles then complete bounded triangles on failure</p></td>
 </tr>
-<tr class="row-even"><td><p>Outlier rejection</p></td>
+<tr class="row-odd"><td><p>Outlier rejection</p></td>
 <td><p>Candidate consistency check</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">clip</span></code>; inspect whether an affine RANSAC consensus is appropriate</p></td>
 </tr>
@@ -399,8 +403,8 @@ protects existing columns against accidental replacement.</p>
 <section id="auto-align-data-driven-settings">
 <h2>Auto-align: data-driven settings<a class="headerlink" href="#auto-align-data-driven-settings" title="Link to this heading">¶</a></h2>
 <p><strong>Auto-align</strong> on the Alignment step chooses the settings from the data instead of
-asking for them. Set a generous <strong>Plane tolerance</strong> (or <strong>Initial search tolerance</strong>,
-used only as the starting radius) and, if needed, <strong>Auto-align up to degree</strong>
+asking for them. Set a generous <strong>Initial search tolerance</strong> (or, if it is blank, <strong>Fit tolerance</strong>),
+used only as the starting radius, and, if needed, <strong>Auto-align up to degree</strong>
 (default 7, at most 9), then press <strong>Auto-align</strong>. When it finishes, the chosen
 tolerance, degree, sample size, initialization and outlier rejection are written
 into the fields, and the summary line reports the degree, tolerance, residual scale,
@@ -424,7 +428,7 @@ truncates the separations of true pairs (five times their typical value exceeds
 it), or keeps too few pairs for the degree study, is doubled up to four times while
 the extra pairs clearly exceed the extra chance pairs; the summary notes the
 widened value. In the GUI, sky-seeded runs start from at least the Matching radius
-that found the seeds, so a Plane tolerance narrowed by hand does not stop
+that found the seeds, so a Fit tolerance narrowed by hand does not stop
 Auto-align.</p></li>
 <li><p><strong>Degree</strong>: <code class="docutils literal notranslate"><span class="pre">select_degree</span></code> fits degrees 1 to 7 (<code class="docutils literal notranslate"><span class="pre">max_degree</span></code>, up to 9) on the
 pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold

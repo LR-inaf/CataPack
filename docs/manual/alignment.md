@@ -21,7 +21,8 @@ different depth can make initialization difficult even when most stars are valid
 
 | Setting | Effect | Useful starting point |
 |---|---|---|
-| Plane tolerance | Maximum correspondence distance in the reference plane | Based on expected centroid/registration error; TAN uses arcsec |
+| Initial search tolerance | Distance used only to find the first, rough solution; blank uses the Fit tolerance | Generous, larger than the Fit tolerance, so an imprecise starting geometry still succeeds |
+| Fit tolerance | Final pairing distance: only pairs within it are fitted and reported | A few times the expected centroid/registration error; TAN uses arcsec |
 | Polynomial degree | Complexity of final spatial model | 1 (affine), then justify added terms from residual patterns and validation |
 | Sample stars | Bound on triangle initialization sample | 80; use well-chosen priorities for differing catalog depths |
 | Initialization | Unknown-correspondence discovery | `auto` tries local triangles then complete bounded triangles on failure |
@@ -86,8 +87,8 @@ protects existing columns against accidental replacement.
 ## Auto-align: data-driven settings
 
 **Auto-align** on the Alignment step chooses the settings from the data instead of
-asking for them. Set a generous **Plane tolerance** (or **Initial search tolerance**,
-used only as the starting radius) and, if needed, **Auto-align up to degree**
+asking for them. Set a generous **Initial search tolerance** (or, if it is blank, **Fit tolerance**),
+used only as the starting radius, and, if needed, **Auto-align up to degree**
 (default 7, at most 9), then press **Auto-align**. When it finishes, the chosen
 tolerance, degree, sample size, initialization and outlier rejection are written
 into the fields, and the summary line reports the degree, tolerance, residual scale,
@@ -112,7 +113,7 @@ two-pass Auto-align and returns the final `AlignmentResult` plus an
   it), or keeps too few pairs for the degree study, is doubled up to four times while
   the extra pairs clearly exceed the extra chance pairs; the summary notes the
   widened value. In the GUI, sky-seeded runs start from at least the Matching radius
-  that found the seeds, so a Plane tolerance narrowed by hand does not stop
+  that found the seeds, so a Fit tolerance narrowed by hand does not stop
   Auto-align.
 - **Degree**: `select_degree` fits degrees 1 to 7 (`max_degree`, up to 9) on the
   pass-1 pairs with four Latin-square spatial folds, repeated on three shifted fold
