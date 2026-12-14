@@ -20,6 +20,25 @@ def _vectors(ra, dec):
     return np.column_stack((np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)))
 
 
+def _take_rows(table, positions):
+    """Rows at positions, in order; -1 gives an empty row.
+
+    Integers and booleans become nullable when a row is empty, so large IDs
+    (such as Gaia source_id) are not rounded through float.
+    """
+    positions = np.asarray(positions, dtype=np.int64)
+    table = table.reset_index(drop=True)
+    if not (positions < 0).any():
+        return table.iloc[positions].reset_index(drop=True)
+    nullable = {}
+    for name, dtype in table.dtypes.items():
+        if dtype.kind == "b":
+            nullable[name] = "boolean"
+        elif dtype.kind in "iu":
+            nullable[name] = ("UInt" if dtype.kind == "u" else "Int") + str(dtype.itemsize * 8)
+    return table.astype(nullable).reindex(positions).reset_index(drop=True)
+
+
 def _check_cancel(cancel):
     if cancel is not None and cancel():
         raise CancelledError("Crossmatch cancelled by the caller.")
@@ -89,23 +108,49 @@ class MatchResult:
         rt = rt.iloc[pairs["right_index"].to_numpy()].reset_index(drop=True).add_prefix("right.")
         return pd.concat([pairs, lt, rt], axis=1)
 
-    def matched_catalog(self, *, suffix="_b", left_columns=None, right_columns=None):
+    def matched_catalog(self, *, suffix="_b", left_columns=None, right_columns=None, rows="common"):
         """Accepted pairs as one catalog: reference columns unchanged, comparison columns with suffix.
 
-        Each row is one accepted pair with its distance (and probability for the
-        probabilistic policy); pair_id identifies rows, since external IDs may repeat.
-        Generated local row identifiers are left out. Returns a Catalog.
+        rows chooses which objects are kept, with the same names as Combination:
+        common (default) keeps one row per accepted pair; reference keeps every
+        reference row, with empty comparison columns where no pair was accepted;
+        outer also appends each unpaired comparison row as a row of its own.
+        common rows are identified by pair_id; reference and outer rows by row_id,
+        with a match_status column (matched, reference_only, comparison_only).
+        The distance (and probability for the probabilistic policy) is empty for
+        unpaired rows. Generated local row identifiers are left out. Returns a Catalog.
         """
         from .catalog import Catalog
+        if rows not in ("common", "reference", "outer"):
+            raise MatchError("rows must be common, reference or outer.")
         pairs = self.matches
+        if rows == "common":
+            id_column, status = "pair_id", None
+            left_pos, right_pos = pairs["left_index"].to_numpy(), pairs["right_index"].to_numpy()
+            pair_pos = np.arange(len(pairs))
+        else:
+            from .associations import AssociationSet, CombinationError
+            try:
+                indices = AssociationSet.from_links({"a": self.left, "b": self.right}, {"b": self}, reference="a",
+                                                    join=rows).indices
+            except CombinationError as exc:
+                raise MatchError("Reference and outer rows need one-to-one pairs; the 'all' policy can link a star "
+                                 "to several others. Use unique, greedy or probabilistic, or export common rows.") from exc
+            left_pos, right_pos = indices["a"].to_numpy(), indices["b"].to_numpy()
+            # One extra -1 at the end, so position -1 (no reference row) maps to no pair.
+            pair_of_left = np.full(len(self.left) + 1, -1, dtype=np.int64)
+            pair_of_left[pairs["left_index"].to_numpy()] = np.arange(len(pairs))
+            pair_pos = pair_of_left[left_pos]
+            id_column = "row_id"
+            status = np.where(pair_pos >= 0, "matched", np.where(left_pos >= 0, "reference_only", "comparison_only"))
         def columns(catalog, chosen):
             generated = catalog.metadata.get("generated_id_column") if catalog.metadata.get("generated_id") else None
             names = list(catalog.table) if chosen is None else list(chosen)
             return [c for c in names if c != generated and not str(c).startswith("_catapack")]
         lc, rc = columns(self.left, left_columns), columns(self.right, right_columns)
-        left = self.left.table[lc].iloc[pairs["left_index"].to_numpy()].reset_index(drop=True)
-        right = self.right.table[rc].iloc[pairs["right_index"].to_numpy()].reset_index(drop=True)
-        renamed, used = {}, set(lc) | {"pair_id"}
+        left = _take_rows(self.left.table[lc], left_pos)
+        right = _take_rows(self.right.table[rc], right_pos)
+        renamed, used = {}, set(lc) | {id_column} | ({"match_status"} if status is not None else set())
         for column in rc:
             name, number = f"{column}{suffix}", 2
             while name in used:
@@ -113,16 +158,18 @@ class MatchResult:
             renamed[column] = name; used.add(name)
         right = right.rename(columns=renamed)
         extra = [c for c in (self.distance_column, "probability") if c in pairs]
-        frame = pd.concat([pd.DataFrame({"pair_id": np.arange(len(pairs)).astype(str)}), left, right,
-                           pairs[extra].reset_index(drop=True)], axis=1)
+        head = pd.DataFrame({id_column: np.arange(len(left_pos)).astype(str)})
+        if status is not None:
+            head["match_status"] = status
+        frame = pd.concat([head, left, right, _take_rows(pairs[extra], pair_pos)], axis=1)
         units = dict(self.left.metadata.get("units", {}))
         units.update({renamed[c]: unit for c, unit in self.right.metadata.get("units", {}).items() if c in renamed})
         if self.distance_column in frame:
             units[self.distance_column] = self.distance_unit
         metadata = {"units": units, "matching": dict(self.config), "left_source": self.left.source_id,
-                    "right_source": self.right.source_id, "comparison_suffix": suffix}
+                    "right_source": self.right.source_id, "comparison_suffix": suffix, "rows": rows}
         sky = self.left.sky if self.left.sky is not None and {self.left.sky.ra, self.left.sky.dec} <= set(lc) else None
-        return Catalog.from_dataframe(frame, id_column="pair_id", sky=sky, metadata=metadata)
+        return Catalog.from_dataframe(frame, id_column=id_column, sky=sky, metadata=metadata)
 
     def write(self, directory, *, overwrite=False):
         """Explicitly write results and provenance. Existing outputs are protected."""
