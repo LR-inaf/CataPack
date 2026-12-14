@@ -191,7 +191,7 @@ class CombinationWorkspace:
         self.spec_table.pack(fill="both", expand=True, pady=(8, 0))
         self.spec_table.bind("<<TreeviewSelect>>", self.edit_column)
         ttk.Label(preview, text="PREVIEW AND RESULTS", style="Subtitle.TLabel").pack(anchor="w")
-        self.preview_table = app._table(preview)
+        self.preview_table = app._table(preview, paged=True)
         for widget,description in zip(self.binding_boxes,(
             "Matching uses the accepted result from the Matching tab, whether original sky, registered plane or an explicitly common native plane. Alignment uses accepted correspondences from the fitted geometric model, including pixel-only data. Explicit IDs joins exact external identifiers; these must be unique and have the same meaning across inputs, and generated local indices cannot identify stars across catalogs. Loaded recipes retain their verified associations until Use current catalogs is selected.",
             "reference retains every row of reference a, with missing values where secondary catalogs have no match. common retains only objects present in every catalog. outer also appends unmatched secondary sources as separate objects; it does not infer transitive links between different secondary catalogs. Each object has at most one row per input catalog.")):

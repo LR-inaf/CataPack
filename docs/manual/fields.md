@@ -30,7 +30,8 @@ A sparse display is not evidence that the backend discarded most sources.
 aligned when it has a usable alignment in this frame, otherwise native — to check
 coverage; picking, pairs and residuals still refer to the selected comparison.
 
-Select a row in Matching to highlight that exact pair here and in Residuals.
+Select a row in Matching or Alignment, or find a star by ID there, to highlight
+that exact pair here and in Residuals.
 Its information box identifies both sources and the applicable separation or
 residual. The highlight can show a pair outside the ordinary drawing sample.
 **Clear highlight** removes only the inspection marker, never an accepted match.

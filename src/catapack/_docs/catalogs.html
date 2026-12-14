@@ -262,8 +262,25 @@ Ctrl+O) opens one import window for any number of files. In a new session the
 <strong>first file becomes the reference</strong>, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use <em>Move
 up / Move down</em>). Later imports add comparisons to the current reference. Import
-does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
-scientific operations and exports are not restricted to the preview.</p>
+does not require IDs, RA/Dec, X/Y or magnitudes.</p>
+<section id="browsing-a-table">
+<h3>Browsing a table<a class="headerlink" href="#browsing-a-table" title="Link to this heading">¶</a></h3>
+<p>The catalog tables, and the Alignment, Matching and Combination tables, hold every
+row and show 200 at a time; the arrows below a table move between pages.</p>
+<ul class="simple">
+<li><p><strong>Sort:</strong> click a column heading to sort the whole table by that column, and click
+again to reverse it (▲ ascending, ▼ descending). Empty values go last, and IDs
+read as text but made of digits sort as numbers. Ties keep the catalog order.</p></li>
+<li><p><strong>Find in:</strong> choose a column (the catalog ID by default) and type a value, then
+press Enter or <strong>Find</strong>. The table jumps to the page holding that row and
+selects it; Enter again finds the next row with the same value. An exact value
+wins, and numbers compare by value; otherwise the first row containing the text
+is found.</p></li>
+<li><p><strong>Filter:</strong> the Matching table can show all candidates, only accepted pairs,
+only those not accepted, or only ambiguous ones.</p></li>
+</ul>
+<p>Sorting, finding and filtering change only what you see: catalogs, results and
+exports keep their own order and every row.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -374,6 +391,7 @@ External HDF5 files require an explicit path. CataPack's own HDF5 export can sel
 its embedded catalog automatically. A supported column group contains equal-length
 one-dimensional column datasets; a supported structured dataset is a one-dimensional
 record array. This field is not the path of a second file.</p>
+</section>
 </section>
 <section id="column-roles">
 <h2>Column roles<a class="headerlink" href="#column-roles" title="Link to this heading">¶</a></h2>
@@ -614,7 +632,10 @@ only part of a multi-file product can lose that context.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Importing catalogs and assigning roles</a><ul>
-<li><a class="reference internal" href="#the-import-window">The import window</a></li>
+<li><a class="reference internal" href="#the-import-window">The import window</a><ul>
+<li><a class="reference internal" href="#browsing-a-table">Browsing a table</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#column-roles">Column roles</a></li>
 <li><a class="reference internal" href="#several-comparison-catalogs">Several comparison catalogs</a></li>
 <li><a class="reference internal" href="#duplicate-detections">Duplicate detections</a></li>

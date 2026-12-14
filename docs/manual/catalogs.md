@@ -7,8 +7,26 @@ Ctrl+O) opens one import window for any number of files. In a new session the
 **first file becomes the reference**, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use *Move
 up / Move down*). Later imports add comparisons to the current reference. Import
-does not require IDs, RA/Dec, X/Y or magnitudes. Previews show at most 150 rows;
-scientific operations and exports are not restricted to the preview.
+does not require IDs, RA/Dec, X/Y or magnitudes.
+
+### Browsing a table
+
+The catalog tables, and the Alignment, Matching and Combination tables, hold every
+row and show 200 at a time; the arrows below a table move between pages.
+
+- **Sort:** click a column heading to sort the whole table by that column, and click
+  again to reverse it (▲ ascending, ▼ descending). Empty values go last, and IDs
+  read as text but made of digits sort as numbers. Ties keep the catalog order.
+- **Find in:** choose a column (the catalog ID by default) and type a value, then
+  press Enter or **Find**. The table jumps to the page holding that row and
+  selects it; Enter again finds the next row with the same value. An exact value
+  wins, and numbers compare by value; otherwise the first row containing the text
+  is found.
+- **Filter:** the Matching table can show all candidates, only accepted pairs,
+  only those not accepted, or only ambiguous ones.
+
+Sorting, finding and filtering change only what you see: catalogs, results and
+exports keep their own order and every row.
 
 | Control | Meaning | Starting choice |
 |---|---|---|
