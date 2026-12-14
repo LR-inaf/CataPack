@@ -72,6 +72,13 @@ class CombinationWorkspace:
             ttk.Label(frame, text=label).pack(anchor="w")
             widget = ttk.Combobox(frame, textvariable=variable, values=values, state="readonly", width=width)
             widget.pack(); self.binding_boxes.append(widget)
+        self.detail_columns = tk.BooleanVar(value=False)
+        detail = ttk.Checkbutton(top, text="Detail columns", variable=self.detail_columns)
+        detail.pack(side="left", padx=(0, 12), pady=(18, 0))
+        hint(detail, "Off: the result holds object_id, each catalog's source ID (a.__id, b.__id …), your output "
+                     "columns and their _ERR uncertainties. On: also each catalog's source row (a.__row …) and, "
+                     "for every output, the statistics diagnostics: value, error, scatter, reduced chi², input/used/"
+                     "rejected counts and which measurements were used. Saved with the recipe.", app)
         app._button(top, "Use current catalogs", self.use_current).pack(side="left", pady=(18, 0))
         app._button(top, "Add catalog…", self.add_catalog_dialog).pack(side="left", padx=8, pady=(18, 0))
         app._button(top, "Open recipe…", self.open_recipe).pack(side="right", pady=(18, 0))
@@ -197,7 +204,7 @@ class CombinationWorkspace:
             "reference retains every row of reference a, with missing values where secondary catalogs have no match. common retains only objects present in every catalog. outer also appends unmatched secondary sources as separate objects; it does not infer transitive links between different secondary catalogs. Each object has at most one row per input catalog.")):
             hint(widget,description,app)
         help_tree(parent, app, COMMON_HELP)
-        for variable in (self.selection, self.join, self.link_mode):
+        for variable in (self.selection, self.join, self.link_mode, self.detail_columns):
             variable.trace_add("write", lambda *_: setattr(self, "result", None))
 
     def error(self, exc):
@@ -443,7 +450,7 @@ class CombinationWorkspace:
     def recipe(self):
         return CombinationRecipe(self.specs, selection=self.selection.get().strip() or None,
                                  statistics=self.loaded_recipe.statistics if self.loaded_recipe else {"sigma": None, "min_count": 1},
-                                 uncertainties=self.uncertainty_pairs())
+                                 uncertainties=self.uncertainty_pairs(), detail_columns=bool(self.detail_columns.get()))
 
     def capture(self):
         recipe = self.recipe()
@@ -553,6 +560,7 @@ class CombinationWorkspace:
             self.loaded_recipe, self.bound = recipe, bound
             self.specs = recipe.columns
             self.selection.set(recipe.selection or "")
+            self.detail_columns.set(recipe.detail_columns)
             self.uncertainties.set(", ".join(f"{k}={v}" for k, v in (recipe.uncertainties or {}).items()))
             self.refresh_columns()
             if bound:

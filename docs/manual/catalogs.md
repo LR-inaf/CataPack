@@ -217,7 +217,11 @@ The API accepts explicit text format, delimiter, header and name options; see it
 signatures in the [API reference](api.rst).
 
 **Export catalog…** (right-click in the sidebar, or *File → Export*) writes all original loaded rows and applied role
-metadata. It does not export the fitted transformation. CSV/TSV exports include a
+metadata. It does not export the fitted transformation. Choose the format by the
+file type: Parquet, FITS, HDF5, CSV, TSV or **plain text (.txt)**. Plain text has
+space-aligned columns under a `#` header line, missing numbers written as `nan` and
+quoted text where it contains spaces; astropy (`format="commented_header"`), TOPCAT
+and `numpy.loadtxt` read it directly. CSV/TSV/text exports include a
 CataPack metadata sidecar: keep it next to the table and use `read_export` for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving
 only part of a multi-file product can lose that context.

@@ -171,11 +171,17 @@ class MatchResult:
         sky = self.left.sky if self.left.sky is not None and {self.left.sky.ra, self.left.sky.dec} <= set(lc) else None
         return Catalog.from_dataframe(frame, id_column=id_column, sky=sky, metadata=metadata)
 
-    def write(self, directory, *, overwrite=False):
-        """Explicitly write results and provenance. Existing outputs are protected."""
+    def write(self, directory, *, overwrite=False, format="csv"):
+        """Explicitly write results and provenance. Existing outputs are protected.
+
+        format is csv (comma-separated) or txt (space-aligned plain text, '#' header).
+        """
+        if format not in ("csv", "txt"):
+            raise ValueError("format must be csv or txt.")
         directory = Path(directory)
-        files = {"candidates.csv": self.candidates, "matches.csv": self.matches,
-                 "unmatched_left.csv": self.unmatched_left, "unmatched_right.csv": self.unmatched_right}
+        files = {f"{name}.{format}": table for name, table in (
+            ("candidates", self.candidates), ("matches", self.matches),
+            ("unmatched_left", self.unmatched_left), ("unmatched_right", self.unmatched_right))}
         targets = [directory / name for name in (*files, "manifest.json")]
         if not overwrite and any(path.exists() for path in targets):
             raise FileExistsError(f"Result output already exists in {directory}")
@@ -184,11 +190,15 @@ class MatchResult:
                     "left_source": self.left.source_id, "right_source": self.right.source_id,
                     "left_metadata": self.left.metadata, "right_metadata": self.right.metadata,
                     "left_sky": asdict(self.left.sky) if self.left.sky else None, "right_sky": asdict(self.right.sky) if self.right.sky else None,
-                    "row_numbering": "zero-based source data records; header lines excluded"}
+                    "row_numbering": "zero-based source data records; header lines excluded", "format": format}
         serialized = json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False)
         directory.mkdir(parents=True, exist_ok=True)
+        from .io import write_text_table
         for name, table in files.items():
-            table.to_csv(directory / name, index=False)
+            if format == "txt":
+                write_text_table(table, directory / name)
+            else:
+                table.to_csv(directory / name, index=False)
         (directory / "manifest.json").write_text(serialized, encoding="utf-8")
         return directory
 

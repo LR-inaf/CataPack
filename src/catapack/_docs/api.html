@@ -1497,8 +1497,9 @@ unpaired rows. Generated local row identifiers are left out. Returns a Catalog.<
 
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.MatchResult.write">
-<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.MatchResult.write" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">format</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'csv'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.MatchResult.write" title="Link to this definition">¶</a></dt>
 <dd><p>Explicitly write results and provenance. Existing outputs are protected.</p>
+<p>format is csv (comma-separated) or txt (space-aligned plain text, '#' header).</p>
 </dd></dl>
 
 </dd></dl>
@@ -1578,7 +1579,7 @@ No coordinate role or photometric calibration is inferred from column names.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.write_catalog">
 <span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">write_catalog</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalog</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.write_catalog" title="Link to this definition">¶</a></dt>
-<dd><p>Export CSV/TSV plus a required metadata sidecar for scientific round trips.</p>
+<dd><p>Export CSV/TSV/plain text plus a required metadata sidecar for scientific round trips.</p>
 <p>Use read_export to restore nulls, IDs, row identity, units and metadata.
 Both output paths are checked before writing. Existing files are protected.</p>
 <dl class="field-list simple">
@@ -1594,7 +1595,7 @@ Both output paths are checked before writing. Existing files are protected.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.read_export">
 <span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">read_export</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.read_export" title="Link to this definition">¶</a></dt>
-<dd><p>Read a CSV/TSV written with write_catalog, restoring its sidecar.</p>
+<dd><p>Read a CSV/TSV/plain text table written with write_catalog, restoring its sidecar.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="#catapack.Catalog" title="catapack.catalog.Catalog"><em>Catalog</em></a></p>
@@ -2282,7 +2283,7 @@ Many-to-many links raise rather than silently selecting a candidate.</p>
 <h2>CombinationRecipe<a class="headerlink" href="#combinationrecipe" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.CombinationRecipe">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CombinationRecipe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">statistics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema_version=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">uncertainties=None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CombinationRecipe" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CombinationRecipe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">columns</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">selection=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">statistics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">schema_version=1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">uncertainties=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">detail_columns=False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CombinationRecipe" title="Link to this definition">¶</a></dt>
 <dd><p>Columns are named expression specs or explicit photometry specs.</p>
 <p>Expression specs contain name, expression, optional unit/statistics options
 (statistics may set <code class="docutils literal notranslate"><span class="pre">space=&quot;flux&quot;</span></code> to average magnitudes in flux).
@@ -2295,6 +2296,11 @@ on has an uncertainty, the output gains a <code class="docutils literal notransl
 first-order propagated uncertainty (independent errors), unless the spec sets
 <code class="docutils literal notranslate"><span class="pre">&quot;uncertainty&quot;:</span> <span class="pre">false</span></code> (e.g. a copied input column whose error is copied too).
 No calibration is inferred.</p>
+<p>By default the output holds object_id, each catalog's source ID (<code class="docutils literal notranslate"><span class="pre">a.__id</span></code>),
+the output columns and their <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> uncertainties. <code class="docutils literal notranslate"><span class="pre">detail_columns=True</span></code>
+adds each catalog's source row (<code class="docutils literal notranslate"><span class="pre">a.__row</span></code>) and the statistics diagnostics of
+every output (<code class="docutils literal notranslate"><span class="pre">name.__stat1_value</span></code>, <code class="docutils literal notranslate"><span class="pre">_error</span></code>, <code class="docutils literal notranslate"><span class="pre">_scatter</span></code>, counts and the
+per-measurement <code class="docutils literal notranslate"><span class="pre">used</span></code> flags).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2303,6 +2309,7 @@ No calibration is inferred.</p>
 <li><p><strong>statistics</strong> (<em>dict</em>)</p></li>
 <li><p><strong>schema_version</strong> (<em>int</em>)</p></li>
 <li><p><strong>uncertainties</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>detail_columns</strong> (<em>bool</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -2329,6 +2336,11 @@ No calibration is inferred.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="catapack.CombinationRecipe.uncertainties">
 <span class="sig-name descname"><span class="pre">uncertainties</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CombinationRecipe.uncertainties" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CombinationRecipe.detail_columns">
+<span class="sig-name descname"><span class="pre">detail_columns</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#catapack.CombinationRecipe.detail_columns" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -2963,6 +2975,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.statistics"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.statistics</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.schema_version"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.schema_version</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.uncertainties"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.uncertainties</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CombinationRecipe.detail_columns"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.detail_columns</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.from_catacomb"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.from_catacomb()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.to_dict"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.to_dict()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CombinationRecipe.inspect"><code class="docutils literal notranslate"><span class="pre">CombinationRecipe.inspect()</span></code></a></li>

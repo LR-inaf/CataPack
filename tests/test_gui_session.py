@@ -82,6 +82,7 @@ def test_align_all_continues_after_failures_then_match_combine_and_photometry(se
     assert "noise" in combination.info.get()  # skipped: no matching result
     # Band averages: one column per declared band, over every matched catalog carrying it.
     combination.specs = []
+    combination.detail_columns.set(True)
     combination.add_band_averages()
     assert [s["expression"] for s in combination.specs] == ["WAVE(@V)", "WAVE(@I)"]
     combination.run(); wait(app)

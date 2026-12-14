@@ -569,7 +569,11 @@ probable duplicates of the comparison catalog within the search radius.</p>
 The API accepts explicit text format, delimiter, header and name options; see its
 signatures in the <a class="reference internal" href="api.html"><span class="std std-doc">API reference</span></a>.</p>
 <p><strong>Export catalog…</strong> (right-click in the sidebar, or <em>File → Export</em>) writes all original loaded rows and applied role
-metadata. It does not export the fitted transformation. CSV/TSV exports include a
+metadata. It does not export the fitted transformation. Choose the format by the
+file type: Parquet, FITS, HDF5, CSV, TSV or <strong>plain text (.txt)</strong>. Plain text has
+space-aligned columns under a <code class="docutils literal notranslate"><span class="pre">#</span></code> header line, missing numbers written as <code class="docutils literal notranslate"><span class="pre">nan</span></code> and
+quoted text where it contains spaces; astropy (<code class="docutils literal notranslate"><span class="pre">format=&quot;commented_header&quot;</span></code>), TOPCAT
+and <code class="docutils literal notranslate"><span class="pre">numpy.loadtxt</span></code> read it directly. CSV/TSV/text exports include a
 CataPack metadata sidecar: keep it next to the table and use <code class="docutils literal notranslate"><span class="pre">read_export</span></code> for
 restoration of exported metadata. Binary exports embed metadata. Renaming/moving
 only part of a multi-file product can lose that context.</p>

@@ -1886,7 +1886,8 @@ class CataPackApp:
 
     def _save_path(self, title):
         return filedialog.asksaveasfilename(parent=self.root, title=title, defaultextension=".parquet",
-                    filetypes=[("Parquet", "*.parquet"), ("FITS", "*.fits"), ("HDF5", "*.h5"), ("CSV", "*.csv"), ("TSV", "*.tsv")])
+                    filetypes=[("Parquet", "*.parquet"), ("FITS", "*.fits"), ("HDF5", "*.h5"), ("CSV", "*.csv"), ("TSV", "*.tsv"),
+                               ("Plain text", "*.txt")])
 
     def export_catalog(self, name):
         catalog = getattr(self, name)
@@ -1894,10 +1895,44 @@ class CataPackApp:
         path = self._save_path("Export catalog")
         if path: self._start("Exporting…", lambda: write_catalog(catalog, path, overwrite=True), lambda _: None)
 
-    def export_matches(self):
+    def export_matches(self, format=None):
+        """Write candidates, matches and unmatched rows to a folder; None asks for the format first."""
         if not self._guard(self.result is not None, "Run matching first."): return
+        if format is None:
+            return self._results_format_dialog()
         directory = filedialog.askdirectory(parent=self.root, title="Results folder")
-        if directory: self._start("Exporting matches…", lambda: self.result.write(directory), lambda _: None)
+        if directory:
+            result = self.result
+            self._start("Exporting matches…", lambda: result.write(directory, format=format), lambda _: None)
+
+    def _results_format_dialog(self):
+        """Choose CSV or plain text for the match result tables, then the folder."""
+        dialog = tk.Toplevel(self.root); dialog.title("Export results"); dialog.transient(self.root)
+        dialog.configure(background=self.colors["bg"])
+        self.results_format_dialog = dialog
+        frame = ttk.Frame(dialog, padding=self.ui.px(16)); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="File format", style="Heading.TLabel").pack(anchor="w", pady=(0, self.ui.px(6)))
+        if getattr(self, "results_format_choice", None) is None:
+            self.results_format_choice = tk.StringVar(self.root, value="csv")
+        choice = dialog.choice = self.results_format_choice
+        for value, label, text in (
+                ("csv", "CSV (.csv)", "Comma-separated values, for spreadsheets, pandas and TOPCAT."),
+                ("txt", "Plain text (.txt)", ("Space-aligned columns under a '#' header line, readable by eye and by "
+                                              "astropy, TOPCAT and numpy.loadtxt. Missing numbers are written as nan."))):
+            ttk.Radiobutton(frame, text=label, value=value, variable=choice).pack(anchor="w", pady=(self.ui.px(6), 0))
+            ttk.Label(frame, text=text, style="Subtitle.TLabel", wraplength=self.ui.px(520)
+                      ).pack(anchor="w", padx=(self.ui.px(28), 0))
+        ttk.Label(frame, text="The folder receives candidates, matches, unmatched_left and unmatched_right "
+                              "with every row, plus manifest.json.", wraplength=self.ui.px(520)
+                  ).pack(anchor="w", pady=(self.ui.px(12), 0))
+        buttons = ttk.Frame(frame); buttons.pack(anchor="e", pady=(self.ui.px(14), 0))
+        def accept():
+            format = choice.get(); dialog.destroy()
+            self.export_matches(format=format)
+        dialog.accept = accept
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="Choose folder…", command=accept).pack(side="right", padx=(0, self.ui.px(8)))
+        return dialog
 
     def export_matched_catalog(self, rows=None):
         """Every reference column and every comparison column with the alias suffix, one row per object.
