@@ -33,8 +33,10 @@ separate from alignment tolerance. Changing it does not refit the model.
   initial search radius. See below.
 
 Run **Find matches**, inspect counts and select rows to highlight specific pairs.
-The table preview is bounded; **Export results** includes all candidates and
-accepted/unmatched data. Rejected candidates provide ambiguity diagnostics and
+The table lists every candidate: sort it by any column, filter it (accepted, not
+accepted, ambiguous) or use **Find in** with a reference or comparison ID to jump to
+a star and highlight its pair (see [Browsing a table](catalogs.md#browsing-a-table)).
+**Export results** includes all candidates and accepted/unmatched data. Rejected candidates provide ambiguity diagnostics and
 must not be mistaken for accepted associations.
 
 ## Probabilistic matching and Optimal parameters

@@ -15,6 +15,7 @@ from astropy import units as u
 from . import (__version__, Catalog, CancelledError, SkyColumns, align,
                crossmatch, crossmatch_planar, project_sky, read_catalog, transform, write_catalog)
 from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences, normalize_theme
+from .gui_table import Pager
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
 from .gui_plots import CatalogWorkspace, ResidualWorkspace
 from .gui_combination import CombinationWorkspace
@@ -193,7 +194,8 @@ class CataPackApp:
         hint(widget, field_help(name), self)
         return box, widget
 
-    def _table(self, parent):
+    def _table(self, parent, *, paged=False):
+        """A Treeview with scrollbars; paged=True adds sorting, Find and pages over every row (table.pager)."""
         box = ttk.Frame(parent)
         box.pack(fill="both", expand=True, pady=(10, 0))
         table = ttk.Treeview(box, show="headings", height=10)
@@ -201,15 +203,29 @@ class CataPackApp:
         table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
         box.rowconfigure(0, weight=1); box.columnconfigure(0, weight=1)
         table.grid(row=0, column=0, sticky="nsew"); vertical.grid(row=0, column=1, sticky="ns"); horizontal.grid(row=1, column=0, sticky="ew")
+        if paged:
+            table.pager = Pager(table, box, self._fill, self)
         return table
 
+    @classmethod
+    def _show(cls, table, data, *, unit=None):
+        """Show data: every row, in pages, on a paged table; otherwise the first 150 rows."""
+        pager = getattr(table, "pager", None)
+        if pager is not None:
+            return pager.load(data, unit=unit)
+        return cls._fill(table, data.head(150), unit=unit)
+
     @staticmethod
-    def _show(table, data, *, unit=None):
+    def _fill(table, data, *, unit=None, size=True):
+        """Replace the rows of table with data; size=False keeps the column widths when the columns are unchanged."""
         table.delete(*table.get_children())
         columns = [str(c) for c in data.columns]
-        table["columns"] = columns
+        if not size and list(table["columns"]) == columns:
+            size = None
+        else:
+            table["columns"] = columns
         rows = []
-        for row in data.head(150).itertuples(index=False, name=None):
+        for row in data.itertuples(index=False, name=None):
             values = []
             for col, value in zip(columns, row):
                 if pd.isna(value): values.append("—")
@@ -224,7 +240,7 @@ class CataPackApp:
         px = ui.px if ui is not None else (lambda value: value)
         body = ui.fonts["CataPackBody"] if ui is not None else None
         heading = ui.fonts["CataPackTableHeading"] if ui is not None else None
-        for index, col in enumerate(columns):
+        for index, col in enumerate(columns if size is not None else ()):
             table.heading(col, text=col)
             if body is None:
                 width = 220 if col.lower() == "id" or col.lower().endswith("_id") else 135
@@ -287,11 +303,11 @@ class CataPackApp:
         previews.pack(fill="both", expand=True)
         self.catalog_previews = previews
         self.catalog_tables = {}
-        for side, title in (("left", "Reference preview · first 150 rows"), ("right", "Comparison preview · first 150 rows")):
+        for side, title in (("left", "Reference catalog"), ("right", "Comparison catalog")):
             panel = ttk.LabelFrame(previews, text=title, padding=5)
             previews.add(panel, weight=1)
-            self.catalog_tables[side] = self._table(panel)
-            hint(self.catalog_tables[side], "Preview of the loaded input. Scroll horizontally to inspect its columns. IDs are shown exactly; this table does not edit or filter the analysis data.", self)
+            self.catalog_tables[side] = self._table(panel, paged=True)
+            hint(self.catalog_tables[side], "Every row of the loaded input, in pages. Click a column heading to sort by it (again to reverse); use Find to jump to an ID. IDs are shown exactly; sorting changes only this view, not the analysis data or exports.", self)
         sidebar.install_bindings()
 
     def _browse(self, side):
@@ -417,7 +433,8 @@ class CataPackApp:
         ttk.Label(self.match_tab,textvariable=self.match_context,wraplength=1040).pack(anchor="w",pady=(0,5))
         self.match_info = tk.StringVar(value="Ambiguous candidates remain available. Matching does not impose photometric band constraints.")
         ttk.Label(self.match_tab, textvariable=self.match_info, wraplength=1040).pack(anchor="w")
-        self.match_table = self._table(self.match_tab)
+        self.match_table = self._table(self.match_tab, paged=True)
+        self.match_table.pager.on_render = self._index_match_rows
         self.match_table.bind("<<TreeviewSelect>>", lambda _: self._inspect_table_pair("Matching"))
 
     def _align_ui(self):
@@ -463,7 +480,8 @@ class CataPackApp:
         alignment_summary = ttk.Label(self.align_tab, textvariable=self.align_info, wraplength=1040)
         alignment_summary.pack(anchor="w")
         hint(alignment_summary, "RMS describes the fitted pairs only. Stable means iteration convergence, not independent astrometric validation. Extrapolated stars lie outside the fitted-pair hull. Full precision remains in exports.", self)
-        self.align_table = self._table(self.align_tab)
+        self.align_table = self._table(self.align_tab, paged=True)
+        self.align_table.pager.on_render = self._index_alignment_rows
         self.align_table.bind("<<TreeviewSelect>>", lambda _: self._inspect_table_pair("Alignment"))
 
     def _start(self, name, operation, accept):
@@ -507,7 +525,7 @@ class CataPackApp:
                 value, late_cancel = value
                 try:
                     self.status.set("Completed before the cancellation took effect." if late_cancel else
-                                    "Completed · table previews: up to 150 rows.")
+                                    "Completed.")
                     accept(value)
                 except Exception as exc:
                     log.error("Applying the result of %s failed", self.active_operation, exc_info=exc)
@@ -594,7 +612,7 @@ class CataPackApp:
             for entry in self.comparisons:
                 entry.clear_results(); entry.controls = None
         for table in (self.match_table, self.align_table):
-            table.delete(*table.get_children())
+            table.pager.clear()
         self.match_info.set("New catalogs loaded: run matching again.")
         self.align_info.set("New catalogs loaded: run alignment again.")
         self._update_catalog_info()
@@ -658,7 +676,7 @@ class CataPackApp:
         self.selected_pair = None
         self.match_rows, self.alignment_rows = {}, {}
         for table in (self.match_table, self.align_table):
-            table.delete(*table.get_children())
+            table.pager.clear()
         self._update_catalog_info()
         self.refresh_catalog_previews()
         for widget, side in self.column_boxes:
@@ -795,7 +813,7 @@ class CataPackApp:
         for name in STATE:
             setattr(self, name, None)
         for table in (self.match_table, self.align_table):
-            table.delete(*table.get_children())
+            table.pager.clear()
         self.refresh_catalog_previews()
         self.sync_role_bindings()
         self.column_editor.refresh()
@@ -1197,9 +1215,25 @@ class CataPackApp:
             self.match_info.set(self.match_info.get()+f" · probabilistic at {c['alpha']:.1%} false matches: "
                 f"≈{c['expected_false_matches']:.1f} expected false · P ≥ {c['probability_threshold']:.3f} · "
                 f"σ ≈ {display_number(result.model.sigma,unit)} {unit} · search radius {display_number(c.get('radius',c.get('radius_arcsec')),unit)} {unit}")
-        items=self._show(self.match_table,result.candidates,unit=unit)
-        self.match_rows={item:(int(row.left_index),int(row.right_index),bool(row.accepted),float(result.candidates[result.distance_column].iloc[i]))
-                         for i,(item,row) in enumerate(zip(items,result.candidates.head(150).itertuples()))}
+        candidates=result.candidates
+        accepted=candidates["accepted"].to_numpy(dtype=bool)
+        filters={"All candidates":None,"Accepted":accepted,"Not accepted":~accepted}
+        if "ambiguous" in candidates:
+            filters["Ambiguous"]=candidates["ambiguous"].to_numpy(dtype=bool)
+        self.match_distance_column=result.distance_column
+        self.match_table.pager.load(candidates,unit=unit,filters=filters,id_column="left_id")
+
+    def _index_match_rows(self, pager, items):
+        """Pairs behind the match-table rows on screen, for selecting them in the plots."""
+        data, column = pager.model.data, getattr(self, "match_distance_column", None)
+        self.match_rows = {item: (int(data["left_index"].iat[p]), int(data["right_index"].iat[p]), bool(data["accepted"].iat[p]),
+                                  float(data[column].iat[p]) if column in data else None)
+                           for item, p in pager.positions.items()}
+
+    def _index_alignment_rows(self, pager, items):
+        data = pager.model.data
+        self.alignment_rows = {item: (int(data["reference_index"].iat[p]), int(data["moving_index"].iat[p]), True, None)
+                               for item, p in pager.positions.items()}
 
     def _show_alignment(self, result, catalog):
         s = result.summary()
@@ -1207,9 +1241,16 @@ class CataPackApp:
         extrapolated = catalog.metadata.get("alignment_extrapolated_rows", 0) if catalog is not None else 0
         if extrapolated:
             self.align_info.set(self.align_info.get()+f" · {extrapolated:,} extrapolated")
-        items = self._show(self.align_table, result.pairs, unit=result.model.unit)
-        self.alignment_rows = {item: (int(row.reference_index), int(row.moving_index), True, None)
-                               for item, row in zip(items, result.pairs.head(150).itertuples())}
+        self.align_table.pager.load(self._alignment_display(result.pairs), unit=result.model.unit, id_column="reference_id")
+
+    def _alignment_display(self, pairs):
+        """Alignment pairs with the two catalog IDs in front, so Find can locate a star."""
+        shown = pairs.copy()
+        for name, catalog, column in (("comparison_id", self.right, "moving_index"), ("reference_id", self.left, "reference_index")):
+            if catalog is None or name in shown or not len(shown) or shown[column].max() >= len(catalog):
+                continue
+            shown.insert(0, name, catalog.table[catalog.id_column].iloc[shown[column].to_numpy()].astype(str).to_numpy())
+        return shown
 
     def align_catalogs(self, auto=False):
         if not self._guard(self.left is not None and self.right is not None, "Load both catalogs first."): return
@@ -1520,7 +1561,7 @@ class CataPackApp:
         for table in (self.match_table, self.align_table):
             if table.selection(): table.selection_remove(*table.selection())
         if self.result is not None and self.result.config.get("context",{}).get("frame")=="aligned":
-            self.result=None;self.match_rows={};self.match_table.delete(*self.match_table.get_children())
+            self.result=None;self.match_table.pager.clear()
             self.match_info.set("Alignment updated: run matching again in the new registered plane.")
         self.alignment, self.transformed = result, catalog
         self.refresh_match_frame()
@@ -1798,9 +1839,9 @@ class CataPackApp:
         for side, table in self.catalog_tables.items():
             catalog = getattr(self, side)
             if catalog is not None:
-                self._show(table, catalog.table)
+                table.pager.load(catalog.table, id_column=catalog.id_column)
             else:
-                table.delete(*table.get_children())
+                table.pager.clear()
 
 
 def main(*, demo=False):
