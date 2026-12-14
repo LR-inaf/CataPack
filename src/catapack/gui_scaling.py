@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 from tkinter import font as tkfont
+from typing import NamedTuple
 import weakref
 
 BASE_DPI = 96
@@ -27,6 +28,7 @@ FONTS = {"CataPackBody": (10, "normal"), "CataPackSmall": (9, "normal"),
 TK_FONTS = {"TkDefaultFont": "CataPackBody", "TkTextFont": "CataPackBody", "TkMenuFont": "CataPackBody",
             "TkHeadingFont": "CataPackTableHeading", "TkTooltipFont": "CataPackSmall",
             "TkCaptionFont": "CataPackBody", "TkSmallCaptionFont": "CataPackSmall", "TkIconFont": "CataPackBody"}
+DRAG_POLL_MS = 120  # while a mouse button is held, check again after this many milliseconds
 _owners = weakref.WeakValueDictionary()
 _installed_interpreters = set()
 
@@ -132,6 +134,149 @@ def screen_area_at(widget, x, y):
         return 0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()
 
 
+def pointer_held():
+    """True while a mouse button is held (Windows), for example while a window is dragged."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        state = ctypes.windll.user32.GetAsyncKeyState
+        return any(state(button) & 0x8000 for button in (0x01, 0x02))
+    except (AttributeError, OSError):
+        return False
+
+
+def monitors(widget):
+    """Return [((left, top, right, bottom), dpi)]: the work area and DPI of every monitor.
+
+    Elsewhere than Windows, a single entry covers the virtual root and the DPI is None.
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+            found = []
+            def collect(monitor, _dc, _rect, _data):
+                info = MONITORINFO(); info.cbSize = ctypes.sizeof(MONITORINFO)
+                if ctypes.windll.user32.GetMonitorInfoW(ctypes.c_void_p(monitor), ctypes.byref(info)):
+                    dpi_x, dpi_y = ctypes.c_uint(), ctypes.c_uint()
+                    try:
+                        ok = ctypes.windll.shcore.GetDpiForMonitor(ctypes.c_void_p(monitor), 0, ctypes.byref(dpi_x),
+                                                                    ctypes.byref(dpi_y)) == 0
+                    except (AttributeError, OSError):
+                        ok = False
+                    work = info.rcWork
+                    found.append(((work.left, work.top, work.right, work.bottom), int(dpi_x.value) if ok else None))
+                return 1
+            callback = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
+                                          ctypes.POINTER(wintypes.RECT), ctypes.c_void_p)(collect)
+            if ctypes.windll.user32.EnumDisplayMonitors(None, None, callback, 0) and found:
+                return found
+        except (AttributeError, OSError):
+            pass
+    try:
+        left, top = widget.winfo_vrootx(), widget.winfo_vrooty()
+        width, height = widget.winfo_vrootwidth(), widget.winfo_vrootheight()
+        return [((-left, -top, -left+width, -top+height), None)]
+    except tk.TclError:
+        return [((0, 0, widget.winfo_screenwidth(), widget.winfo_screenheight()), None)]
+
+
+def frame_rect(widget):
+    """(x, y, width, height) of widget's window including its frame (Windows), else None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetAncestor(widget.winfo_toplevel().winfo_id(), 2) or widget.winfo_id()
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rect)):
+            return None
+        return rect.left, rect.top, rect.right-rect.left, rect.bottom-rect.top
+    except (AttributeError, OSError, tk.TclError):
+        return None
+
+
+def set_frame_rect(widget, x, y, width, height):
+    """Move and size widget's window including its frame (Windows); False elsewhere."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetAncestor(widget.winfo_toplevel().winfo_id(), 2) or widget.winfo_id()
+        flags = 0x0004 | 0x0010  # SWP_NOZORDER | SWP_NOACTIVATE
+        return bool(user32.SetWindowPos(ctypes.c_void_p(hwnd), None, int(x), int(y), int(width), int(height), flags))
+    except (AttributeError, OSError, tk.TclError):
+        return False
+
+
+class Placement(NamedTuple):
+    """Where a window opens: position, size, the monitor's work area and DPI.
+
+    With ``frame`` the rectangle includes the window frame (Windows); otherwise it is
+    Tk's geometry: frame position and client size.
+    """
+    x: int
+    y: int
+    width: int
+    height: int
+    area: tuple
+    dpi: int | None
+    maximized: bool
+    frame: bool = False
+
+
+def saved_placement(widget, saved):
+    """Return the Placement for a saved window position, or None to use the default.
+
+    The window returns to the monitor that showed most of it, resized if that monitor's
+    DPI has changed and kept inside its work area. A position on a monitor that is no
+    longer connected is ignored, so the window opens on the primary monitor.
+    """
+    try:
+        x, y, width, height = (int(saved[key]) for key in ("x", "y", "width", "height"))
+        saved_dpi = int(saved.get("dpi") or 0)
+        frame = bool(saved.get("frame"))
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return None
+    if width < 200 or height < 150:
+        return None
+    best = None
+    for area, dpi in monitors(widget):
+        left, top, right, bottom = area
+        overlap = max(0, min(right, x+width)-max(left, x))*max(0, min(bottom, y+height)-max(top, y))
+        if overlap and (best is None or overlap > best[0]):
+            best = (overlap, area, dpi)
+    if best is None:
+        return None
+    _, area, dpi = best
+    left, top, right, bottom = area
+    if dpi and saved_dpi and dpi != saved_dpi:
+        width, height = int(width*dpi/saved_dpi), int(height*dpi/saved_dpi)
+    scale = (dpi or BASE_DPI)/BASE_DPI
+    if frame:
+        # Windows counts invisible resize borders in the frame: allow them past the work area.
+        slack = int(8*scale)
+        width = min(width, right-left+2*slack)
+        height = min(height, bottom-top+slack)
+        x = min(max(x, left-slack), right+slack-width)
+        y = min(max(y, top), bottom+slack-height)
+    else:
+        # Leave room for the window frame and title bar, as after a monitor change.
+        width = min(width, right-left-int(16*scale))
+        height = min(height, bottom-top-int(48*scale))
+        x = min(max(x, left), right-width-int(8*scale))
+        y = min(max(y, top), bottom-height-int(40*scale))
+    return Placement(x, y, width, height, area, dpi, bool(saved.get("maximized")), frame)
+
+
 def place_popup(widget, popup, x, y, *, dx=14, dy=18):
     """Place popup near (x, y) entirely inside the monitor that contains the pointer."""
     left, top, right, bottom = screen_area_at(widget, x, y)
@@ -157,10 +302,11 @@ def _family(root):
 class UiScale:
     """Single source of DPI/text-size scaling for one application window."""
 
-    def __init__(self, root, *, text_size=DEFAULT_TEXT_SIZE):
+    def __init__(self, root, *, text_size=DEFAULT_TEXT_SIZE, dpi=None):
+        """``dpi`` is the DPI of the monitor the window will open on, when already known."""
         self.root = root
         self.text_size = text_size if text_size in TEXT_SIZES else DEFAULT_TEXT_SIZE
-        self.dpi = window_dpi(root)
+        self.dpi = int(dpi) if dpi else window_dpi(root)
         self.listeners = []
         self._pending = False
         self._base = {}
@@ -252,6 +398,14 @@ class UiScale:
             self.root.after_idle(self._monitor_changed)
 
     def _monitor_changed(self):
+        # Rescaling resizes and moves the window: while it is still being dragged that
+        # fights the drag, so wait until it is dropped.
+        if pointer_held():
+            try:
+                self.root.after(DRAG_POLL_MS, self._monitor_changed)
+                return
+            except tk.TclError:
+                pass
         self._pending = False
         try:
             dpi = window_dpi(self.root)

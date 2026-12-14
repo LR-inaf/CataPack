@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import queue
+import re
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -25,7 +26,8 @@ from .gui_log import log, log_location, install_error_reporting
 from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
 from .alignment import MAX_DEGREE
 from .tuning import DEFAULT_MAX_DEGREE
-from .gui_scaling import UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, monitor_work_area
+from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, frame_rect,
+                          monitor_work_area, saved_placement, set_frame_rect)
 
 
 MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
@@ -38,10 +40,13 @@ class CataPackApp:
         root.title(f"CataPack {__version__} · Astronomical catalogs")
         self.settings_path = settings_path
         self.preferences = read_preferences(settings_path)
-        self.ui = UiScale(root, text_size=self.preferences.get("text_size", DEFAULT_TEXT_SIZE))
-        px = self.ui.px
-        root.geometry(f"{min(px(1280), root.winfo_screenwidth()-px(60))}x{min(px(760), root.winfo_screenheight()-px(110))}")
-        root.minsize(min(px(1050), root.winfo_screenwidth()-px(40)), min(px(700), root.winfo_screenheight()-px(80)))
+        # Reopen where the window was last closed, on that monitor and at its DPI.
+        placement = saved_placement(root, self.preferences.get("window"))
+        self.ui = UiScale(root, text_size=self.preferences.get("text_size", DEFAULT_TEXT_SIZE),
+                          dpi=placement.dpi if placement else None)
+        self.window_geometry = None
+        self._place_window(placement)
+        root.bind("<Configure>", self._window_moved, add="+")
         saved_theme = normalize_theme(self.preferences.get("theme", "Dark"))
         self.theme_name = tk.StringVar(value=saved_theme if saved_theme in THEMES else "Dark")
         self.colors = apply_theme(root, self.theme_name.get(), self.ui)
@@ -1732,10 +1737,7 @@ class CataPackApp:
         self.colors = apply_theme(self.root, self.theme_name.get(), ui)
         if hasattr(self, "brand"):
             self._apply_icons()
-        area = monitor_work_area(self.root)
-        screen_w, screen_h = ((area[2]-area[0], area[3]-area[1]) if area else
-                              (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
-        self.root.minsize(min(ui.px(1050), screen_w-ui.px(40)), min(ui.px(700), screen_h-ui.px(80)))
+        self._limit_size(monitor_work_area(self.root))
         for owner in (getattr(self, "workspace", None), getattr(self, "residuals", None)):
             canvas = getattr(owner, "canvas", None)
             if canvas is not None:
@@ -1762,6 +1764,94 @@ class CataPackApp:
             else: self.residuals.theme_changed()
         self._save_preferences()
 
+    def _limit_size(self, area=None):
+        """Minimum window size at the current scale, within the monitor's work area."""
+        px = self.ui.px
+        screen_w, screen_h = ((area[2]-area[0], area[3]-area[1]) if area else
+                              (self.root.winfo_screenwidth(), self.root.winfo_screenheight()))
+        self.root.minsize(min(px(1050), screen_w-px(40)), min(px(700), screen_h-px(80)))
+
+    def _place_window(self, placement):
+        """Open at the saved placement, or at the default size on the primary monitor."""
+        root, px = self.root, self.ui.px
+        self._pending_frame = None
+        if placement is None:
+            root.geometry(f"{min(px(1280), root.winfo_screenwidth()-px(60))}x{min(px(760), root.winfo_screenheight()-px(110))}")
+            self._limit_size()
+            return
+        width, height = placement.width, placement.height
+        if placement.frame:
+            # Saved with its frame: open close to it, then set the exact rectangle once shown,
+            # because Tk sizes the frame for the primary monitor's DPI.
+            scale = self.ui.dpi/96
+            width, height = width-int(16*scale), height-int(60*scale)
+            self._pending_frame = placement
+        self._limit_size(placement.area)
+        min_w, min_h = root.minsize()
+        root.minsize(min(min_w, width), min(min_h, height))
+        root.geometry(f"{width}x{height}+{placement.x}+{placement.y}")
+        if placement.maximized:
+            root.after_idle(self._maximize)
+
+    def _maximize(self):
+        try:
+            self.root.wm_state("zoomed")
+        except tk.TclError:
+            try:  # X11 window managers
+                self.root.attributes("-zoomed", True)
+            except tk.TclError:
+                pass
+
+    @staticmethod
+    def _parse_geometry(text):
+        """Tk geometry "WxH+X+Y" as (x, y, width, height), or None."""
+        match = re.fullmatch(r"(\d+)x(\d+)\+?(-?\d+)\+?(-?\d+)", text.replace("+-", "-"))
+        if match is None:
+            return None
+        width, height, x, y = (int(value) for value in match.groups())
+        return x, y, width, height
+
+    def _window_rect(self):
+        """(x, y, width, height, frame): the frame rectangle on Windows, else Tk's geometry."""
+        rect = frame_rect(self.root)
+        if rect is not None:
+            return rect+(True,)
+        geometry = self._parse_geometry(self.root.wm_geometry())
+        return geometry+(False,) if geometry is not None else None
+
+    def _window_moved(self, event):
+        """Remember the last position and size of the window while it is shown normally."""
+        if event.widget is not self.root:
+            return
+        try:
+            if self.root.wm_state() != "normal" or not self.root.winfo_viewable():
+                return
+            pending, self._pending_frame = self._pending_frame, None
+            if pending is not None and set_frame_rect(self.root, pending.x, pending.y, pending.width, pending.height):
+                return
+            rect = self._window_rect()
+        except tk.TclError:
+            return
+        if rect is not None and rect[2] > 1 and rect[3] > 1:
+            self.window_geometry = rect[:4]+(self.ui.dpi, rect[4])
+
+    def _window_preference(self):
+        """Saved placement: the last normal rectangle, and whether the window is maximized."""
+        if self.window_geometry is None:
+            return self.preferences.get("window")
+        x, y, width, height, dpi, frame = self.window_geometry
+        try:
+            maximized = self.root.wm_state() == "zoomed"
+            current = self._window_rect() if maximized else None
+        except tk.TclError:
+            maximized, current = False, None
+        if current is not None:
+            # Maximized on another monitor than the normal rectangle: reopen maximized there.
+            cx, cy, cw, ch, frame = current
+            if not (cx <= x+width//2 <= cx+cw and cy <= y+height//2 <= cy+ch):
+                x, y, width, height = cx, cy, cw, ch
+        return {"x": x, "y": y, "width": width, "height": height, "dpi": dpi, "frame": frame, "maximized": maximized}
+
     SIDEBAR_WIDTH = (150, 640)  # limits, in 96-DPI pixels
 
     def _restore_sidebar_width(self):
@@ -1787,6 +1877,9 @@ class CataPackApp:
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
                        "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),
                        "text_size": self.ui.text_size}
+        window = self._window_preference()
+        if window is not None:
+            preferences["window"] = window
         try: write_preferences(self.settings_path, preferences)
         except OSError as exc:
             if hasattr(self, "status"): self.status.set(f"Preferences apply to this session; saving failed: {exc}")
