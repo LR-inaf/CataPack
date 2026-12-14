@@ -452,7 +452,7 @@ class CataPackApp:
         self._button(self.align_tab, "Edit column roles in Catalogs", self.choose_columns).pack(anchor="w", pady=(0,8))
         row = ttk.Frame(self.align_tab); row.pack(fill="x")
         self.tan = tk.BooleanVar(value=True)
-        for label, key, default in (("Plane tolerance", "tolerance", "0.2"), ("Initial search tolerance", "initial_tolerance", ""),
+        for label, key, default in (("Initial search tolerance", "initial_tolerance", ""), ("Fit tolerance", "tolerance", "0.2"),
                                     ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
             box, _ = self._entry(row, label, key, default, width=12)
             box.pack(side="left", padx=(0, 12))
@@ -466,7 +466,7 @@ class CataPackApp:
             box.pack(side="left", padx=(0, 8))
         auto = self._button(row, "Auto-align", lambda: self.align_catalogs(auto=True), style="Accent.TButton")
         auto.pack(side="left", pady=(20, 0))
-        hint(auto, "Two passes: find a robust registration (enlarging the star sample if needed), then choose degree, tolerance and outlier rejection from the data and align again. The chosen settings are written into these fields and kept with this comparison. Plane tolerance (or Initial search tolerance) is the generous initial search radius.", self)
+        hint(auto, "Two passes: find a robust registration (enlarging the star sample if needed), then choose degree, tolerance and outlier rejection from the data and align again. The chosen settings are written into these fields and kept with this comparison. Auto-align starts from the Initial search tolerance (or, if blank, the Fit tolerance) and sets the Fit tolerance from the measured residuals.", self)
         self._button(row, "Align catalogs", self.align_catalogs).pack(side="left", padx=(8, 0), pady=(20, 0))
         auto_all = self._button(row, "Auto-align all", lambda: self.align_all(auto=True))
         auto_all.pack(side="left", padx=(8, 0), pady=(20, 0))
