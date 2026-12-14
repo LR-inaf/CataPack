@@ -1765,17 +1765,68 @@ class CataPackApp:
         directory = filedialog.askdirectory(parent=self.root, title="Results folder")
         if directory: self._start("Exporting matches…", lambda: self.result.write(directory), lambda _: None)
 
-    def export_matched_catalog(self):
-        """One row per accepted pair: every reference column, every comparison column with the alias suffix."""
+    def export_matched_catalog(self, rows=None):
+        """Every reference column and every comparison column with the alias suffix, one row per object.
+
+        rows is common, reference or outer (as in Combination); None asks first."""
         if not self._guard(self.result is not None, "Run matching first."): return
+        if rows is None:
+            return self._matched_rows_dialog()
         suffix = "_"+self.combinations.alias(self.active+1)
         path = self._save_path("Export matched catalog")
         if path:
             result = self.result
-            self._start("Exporting matched catalog…",
-                        lambda: write_catalog(result.matched_catalog(suffix=suffix), path, overwrite=True),
-                        lambda _: self.status.set(f"Matched catalog exported: {len(result.matches):,} pairs, "
-                                                  f"comparison columns with suffix {suffix}."))
+            def done(catalog):
+                self.status.set(f"Matched catalog exported ({rows}): {len(catalog.table):,} rows, "
+                                f"{len(result.matches):,} pairs, comparison columns with suffix {suffix}.")
+            def operation():
+                catalog = result.matched_catalog(suffix=suffix, rows=rows)
+                write_catalog(catalog, path, overwrite=True)
+                return catalog
+            self._start("Exporting matched catalog…", operation, done)
+
+    def _matched_rows_dialog(self):
+        """Choose which rows the matched catalog keeps, then ask for the file."""
+        result = self.result
+        pairs = result.matches
+        one_to_one = not (pairs["left_index"].duplicated().any() or pairs["right_index"].duplicated().any())
+        n_left, n_pairs = len(result.left), len(pairs)
+        n_right_only = len(result.right) - pairs["right_index"].nunique()
+        choices = (("common", f"common · {n_pairs:,} rows", "Only stars matched in both catalogs, one row per pair."),
+                   ("reference", f"reference · {n_left:,} rows",
+                    "Every reference star; comparison columns are empty where no match was accepted."),
+                   ("outer", f"outer · {n_left+n_right_only:,} rows",
+                    "Every reference star, plus each unmatched comparison star as a row of its own."))
+        dialog = tk.Toplevel(self.root); dialog.title("Export matched catalog"); dialog.transient(self.root)
+        dialog.configure(background=self.colors["bg"])
+        self.matched_rows_dialog = dialog
+        frame = ttk.Frame(dialog, padding=self.ui.px(16)); frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Rows to keep", style="Heading.TLabel").pack(anchor="w", pady=(0, self.ui.px(6)))
+        # Kept on the app: a Tk variable collected from a worker thread raises in Tcl.
+        if getattr(self, "matched_rows_choice", None) is None:
+            self.matched_rows_choice = tk.StringVar(self.root)
+        choice = dialog.choice = self.matched_rows_choice
+        choice.set("common")
+        for value, label, text in choices:
+            button = ttk.Radiobutton(frame, text=label, value=value, variable=choice)
+            button.pack(anchor="w", pady=(self.ui.px(6), 0))
+            if value != "common" and not one_to_one:
+                button.state(["disabled"])
+            ttk.Label(frame, text=text, style="Subtitle.TLabel", wraplength=self.ui.px(560)
+                      ).pack(anchor="w", padx=(self.ui.px(28), 0))
+        note = ("A match_status column (matched, reference_only, comparison_only) marks each row; "
+                "distance and probability are empty for unmatched rows." if one_to_one else
+                "The 'all' policy links some stars to several others, so only common rows can be exported. "
+                "Match with unique, greedy or probabilistic to keep unmatched stars.")
+        ttk.Label(frame, text=note, wraplength=self.ui.px(560)).pack(anchor="w", pady=(self.ui.px(12), 0))
+        buttons = ttk.Frame(frame); buttons.pack(anchor="e", pady=(self.ui.px(14), 0))
+        def accept():
+            rows = choice.get(); dialog.destroy()
+            self.export_matched_catalog(rows=rows)
+        dialog.accept = accept
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="Export…", command=accept).pack(side="right", padx=(0, self.ui.px(8)))
+        return dialog
 
     def export_model(self):
         if not self._guard(self.alignment is not None, "Run alignment first."): return
