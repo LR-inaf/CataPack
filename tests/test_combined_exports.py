@@ -4,9 +4,11 @@ import time
 import astropy.units as u
 import numpy as np
 import pandas as pd
+import pytest
 
 from catapack import (AssociationSet, Catalog, CombinationRecipe, SkyColumns, crossmatch, input_column_specs,
-                      read_export)
+                      read_export, write_catalog)
+from catapack.errors import MatchError
 
 
 def catalogs():
@@ -59,6 +61,50 @@ def test_matched_catalog_has_every_column_once_per_pair():
     assert matched.sky.ra == "ra"
 
 
+def comparison_with_extra_star():
+    b = catalogs()["b"]
+    table = pd.concat([b.table, pd.DataFrame({"ra": [11.], "dec": [-5.], "mag": [21.], "emag": [.3], "mag_b": [3.],
+                                              "odd name": [9]})], ignore_index=True)
+    table["gid"] = np.array([2**62+1, 2**62+3, 2**62+5], dtype=np.int64)
+    return Catalog.from_dataframe(table, sky=SkyColumns("ra", "dec", "icrs"), metadata={"units": {"mag": "mag"}})
+
+
+def test_matched_catalog_reference_and_outer_rows(tmp_path):
+    a, b = catalogs()["a"], comparison_with_extra_star()
+    result = crossmatch(a, b, radius=1*u.arcsec)
+    common = result.matched_catalog(suffix="_b")
+    assert len(common.table) == 2 and "match_status" not in common.table and common.metadata["rows"] == "common"
+
+    reference = result.matched_catalog(suffix="_b", rows="reference")
+    table = reference.table
+    assert reference.id_column == "row_id" and table["name"].tolist() == ["s1", "s2", "s3"]
+    assert table["match_status"].tolist() == ["matched", "matched", "reference_only"]
+    np.testing.assert_allclose(table["mag_b"].iloc[:2], [18.1, 19.2])
+    assert table["mag_b"].isna().iloc[2] and table["separation_arcsec"].isna().iloc[2]
+    assert table["gid_b"].dtype == "Int64" and table["gid_b"].iloc[0] == 2**62+3  # exact, not rounded via float
+
+    outer = result.matched_catalog(suffix="_b", rows="outer")
+    table = outer.table
+    assert len(table) == 4 and table["match_status"].tolist()[-1] == "comparison_only"
+    assert table["name"].isna().iloc[3] and table["ra_b"].iloc[3] == 11. and table["gid_b"].iloc[3] == 2**62+5
+    assert table["row_id"].is_unique and outer.metadata["rows"] == "outer"
+
+    for name in ("outer.parquet", "outer.fits", "outer.h5", "outer.csv"):
+        write_catalog(outer, tmp_path/name)
+        back = read_export(tmp_path/name).table
+        assert len(back) == 4 and int(back["gid_b"].iloc[3]) == 2**62+5 and back["name"].isna().iloc[3], name
+
+
+def test_matched_catalog_rows_need_one_to_one_pairs():
+    a, b = catalogs()["a"], comparison_with_extra_star()
+    result = crossmatch(a, b, radius=10*u.arcsec, policy="all")
+    assert len(result.matched_catalog(suffix="_b")) == len(result.matches)
+    with pytest.raises(MatchError, match="one-to-one"):
+        result.matched_catalog(suffix="_b", rows="reference")
+    with pytest.raises(MatchError, match="common, reference or outer"):
+        result.matched_catalog(rows="left")
+
+
 def test_gui_input_columns_dialog_and_matched_export(tk_root, tmp_path, monkeypatch):
     import tkinter as tk
     from catapack.gui import CataPackApp
@@ -87,8 +133,14 @@ def test_gui_input_columns_dialog_and_matched_export(tk_root, tmp_path, monkeypa
         assert len(workspace.result.table) == 2 and workspace.result.table["mag_b"].tolist() == [18.1, 19.2]
         target = tmp_path/"matched.csv"
         monkeypatch.setattr(app, "_save_path", lambda title: str(target))
-        app.export_matched_catalog(); wait()
+        dialog = app.export_matched_catalog()
+        assert dialog.choice.get() == "common"
+        dialog.accept(); wait()
         exported = read_export(target).table
         assert "mag_b" in exported and "separation_arcsec" in exported and len(exported) == 2
+        dialog = app.export_matched_catalog()
+        dialog.choice.set("reference"); dialog.accept(); wait()
+        exported = read_export(target).table
+        assert len(exported) == 3 and exported["match_status"].tolist().count("reference_only") == 1
     finally:
         app._close()

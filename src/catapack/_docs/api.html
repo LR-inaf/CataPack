@@ -1483,11 +1483,16 @@ fitted ProbabilisticMatch (diagnostics, null test).</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.MatchResult.matched_catalog">
-<span class="sig-name descname"><span class="pre">matched_catalog</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">suffix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'_b'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">left_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.MatchResult.matched_catalog" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">matched_catalog</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">suffix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'_b'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">left_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'common'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.MatchResult.matched_catalog" title="Link to this definition">¶</a></dt>
 <dd><p>Accepted pairs as one catalog: reference columns unchanged, comparison columns with suffix.</p>
-<p>Each row is one accepted pair with its distance (and probability for the
-probabilistic policy); pair_id identifies rows, since external IDs may repeat.
-Generated local row identifiers are left out. Returns a Catalog.</p>
+<p>rows chooses which objects are kept, with the same names as Combination:
+common (default) keeps one row per accepted pair; reference keeps every
+reference row, with empty comparison columns where no pair was accepted;
+outer also appends each unpaired comparison row as a row of its own.
+common rows are identified by pair_id; reference and outer rows by row_id,
+with a match_status column (matched, reference_only, comparison_only).
+The distance (and probability for the probabilistic policy) is empty for
+unpaired rows. Generated local row identifiers are left out. Returns a Catalog.</p>
 </dd></dl>
 
 <dl class="py method">

@@ -102,12 +102,24 @@ The result exposes `matches`, `candidates`, unmatched tables, `summary()` and
 in `distance_unit`, with searched coordinates and residual components. Use the
 result's `distance_column` rather than assuming a sky-specific column name.
 
-**File → Export → Matched catalog…** writes one catalog with one row per accepted
-pair: every column of the reference with its own name, every column of the selected
-comparison with its Combination alias as suffix (`mag_b`), the pair distance and,
-for the probabilistic policy, the probability; `pair_id` identifies the rows. From
-Python: `result.matched_catalog(suffix="_b")`. To choose columns, combine several
-catalogs or add computed columns, use **Add input columns…** in
+**File → Export → Matched catalog…** writes one catalog with every column of the
+reference with its own name, every column of the selected comparison with its
+Combination alias as suffix (`mag_b`), the pair distance and, for the probabilistic
+policy, the probability. A window first asks which rows to keep, with the same names
+as in Combination:
+
+- **common** (default): one row per accepted pair, identified by `pair_id`.
+- **reference**: every reference row; comparison columns, distance and probability
+  are empty where no pair was accepted.
+- **outer**: every reference row, then each unpaired comparison row as a row of its
+  own, with empty reference columns.
+
+With reference and outer, rows are identified by `row_id`, and `match_status`
+(`matched`, `reference_only`, `comparison_only`) marks each one. These two choices
+need one-to-one pairs, so they are not offered after matching with the `all` policy.
+Integer columns with empty values stay exact integers. From Python:
+`result.matched_catalog(suffix="_b", rows="outer")`. To choose columns, combine
+several catalogs or add computed columns, use **Add input columns…** in
 [Combination](combination.md).
 
 An exported result folder contains `candidates.csv`, `matches.csv`,
