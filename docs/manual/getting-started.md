@@ -117,7 +117,10 @@ Export), **View** (step, **Theme**: Dark, Light or Midnight Sky Blues, **Text si
 controls, tables and plots; both saved locally) and **Help** (help for the current
 step F1, manual, log folder, About). On Windows each monitor's scaling is applied automatically, so the
 window stays sharp and keeps its apparent size when moved between screens with
-different scaling.
+different scaling; the new scaling is applied when you drop the window, not while
+you drag it. CataPack reopens on the screen, at the position and size (or
+maximized) where it was closed; if that screen is no longer connected, it opens
+on the main screen.
 
 The following screenshots show the actual 0.12.0 GUI with a synthetic session: 100
 sources in a sky reference and three pixel comparison catalogs, aligned and matched

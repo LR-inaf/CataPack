@@ -163,3 +163,81 @@ def test_sidebar_width_is_draggable_and_remembered(tk_root, tmp_path):
         assert again.sidebar_width() == 420
     finally:
         again._close()
+
+
+def test_saved_placement_returns_to_a_connected_monitor(tk_root, monkeypatch):
+    from catapack import gui_scaling
+    screens = [((0, 0, 1920, 1020), 120), ((1920, -1080, 5760, 1080), 144)]
+    monkeypatch.setattr(gui_scaling, "monitors", lambda widget: screens)
+    place = gui_scaling.saved_placement
+    saved = {"x": 2200, "y": -900, "width": 1600, "height": 900, "dpi": 144, "maximized": True}
+    assert place(tk_root, saved) == (2200, -900, 1600, 900, screens[1][0], 144, True, False)
+    # A rectangle with its frame may overhang the work area by the invisible resize border.
+    framed = place(tk_root, {"x": -11, "y": 0, "width": 1942, "height": 1031, "dpi": 120, "frame": True})
+    assert framed == (-10, 0, 1940, 1030, screens[0][0], 120, False, True)
+    # The monitor that shows most of the window wins; the window is kept inside its work area.
+    spanning = place(tk_root, {"x": 1000, "y": 100, "width": 1500, "height": 800, "dpi": 120})
+    assert spanning.area == screens[0][0] and spanning.x+spanning.width <= 1920 and not spanning.maximized
+    # Scaling changed since the window was saved: same apparent size.
+    rescaled = place(tk_root, {**saved, "dpi": 96})
+    assert (rescaled.width, rescaled.height) == (2400, 1350)
+    # Disconnected monitor or unreadable preference: default placement.
+    assert place(tk_root, {**saved, "x": -5000}) is None
+    for broken in (None, "x", {}, {"x": "a", "y": 0, "width": 800, "height": 600}, {**saved, "width": 10}):
+        assert place(tk_root, broken) is None
+
+
+def test_monitor_change_waits_until_the_window_is_dropped(app, monkeypatch):
+    from catapack import gui_scaling
+    ui, held = app.ui, [True]
+    original = ui.dpi
+    monkeypatch.setattr(gui_scaling, "pointer_held", lambda: held[0])
+    monkeypatch.setattr(gui_scaling, "window_dpi", lambda widget: original*2)
+    monkeypatch.setattr(gui_scaling, "DRAG_POLL_MS", 5)
+    resized = []
+    monkeypatch.setattr(ui, "_resize_for_monitor", lambda width, height: resized.append((width, height)))
+    ui._pending = True
+    ui._monitor_changed()
+    app.root.after(30); app.root.update()
+    assert ui.dpi == original and ui._pending and not resized  # still dragging
+    held[0] = False
+    for _ in range(20):
+        app.root.after(10); app.root.update()
+        if not ui._pending:
+            break
+    assert ui.dpi == original*2 and not ui._pending and len(resized) == 1
+
+
+def test_window_placement_is_remembered(tk_root, tmp_path, monkeypatch):
+    import json
+    import tkinter as tk
+    from catapack import gui_scaling
+    from catapack.gui import CataPackApp
+    settings = tmp_path/"ui.json"
+    width = min(1300, tk_root.winfo_screenwidth()-100)
+    height = min(800, tk_root.winfo_screenheight()-150)
+    def open_app():
+        root = tk.Toplevel(tk_root)
+        app = CataPackApp(root, settings_path=settings)
+        for _ in range(5):
+            root.update(); root.update_idletasks()
+        return app
+    app = open_app()
+    try:
+        app.root.minsize(200, 200)
+        app.root.geometry(f"{width}x{height}+30+40")
+        for _ in range(5):
+            app.root.update(); app.root.update_idletasks()
+        dpi, before = app.ui.dpi, app._window_rect()
+    finally:
+        app._close()
+    saved = json.loads(settings.read_text())["window"]
+    x, y, w, h, frame = before
+    assert saved == {"x": x, "y": y, "width": w, "height": h, "dpi": dpi, "frame": frame, "maximized": False}
+    monkeypatch.setattr(gui_scaling, "monitors", lambda widget: [((0, 0, width+500, height+400), dpi)])
+    again = open_app()
+    try:
+        assert again._window_rect() == before
+    finally:
+        again._close()
+    assert CataPackApp._parse_geometry("1834x965+-1200+-833") == (-1200, -833, 1834, 965)
