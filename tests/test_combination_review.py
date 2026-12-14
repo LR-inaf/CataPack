@@ -27,7 +27,8 @@ def test_statistic_units_are_independent_of_final_expression():
     catalog = make(["x"], distance=[10.], time=[2.])
     catalog.metadata["units"] = {"distance": "m", "time": "s"}
     objects = AssociationSet.from_ids({"a": catalog})
-    result = CombinationRecipe.from_catacomb("AVE(a.distance)^2; AVE(a.distance)/AVE(a.time)").execute(objects)
+    result = CombinationRecipe.from_catacomb("AVE(a.distance)^2; AVE(a.distance)/AVE(a.time)",
+                                             detail_columns=True).execute(objects)
     units = result.catalog.metadata["units"]
     assert units["column_1"] == "m2"
     assert units["column_1.__stat1_value"] == "m"

@@ -122,8 +122,10 @@ Integer columns with empty values stay exact integers. From Python:
 several catalogs or add computed columns, use **Add input columns…** in
 [Combination](combination.md).
 
-An exported result folder contains `candidates.csv`, `matches.csv`,
-`unmatched_left.csv`, `unmatched_right.csv` and `manifest.json`. An isolated CSV
+**Export results…** first asks for the file format, CSV or plain text (.txt, space-aligned
+columns under a `#` header line), then for the folder. The folder receives
+`candidates`, `matches`, `unmatched_left` and `unmatched_right` in that format, plus
+`manifest.json`. From Python: `result.write(folder, format="txt")`. An isolated table
 does not contain all parameters/provenance of this bundle. Exact behavior for
 invalid positions and candidate limits is documented in the [API](api.rst).
 

@@ -39,7 +39,7 @@ def test_legacy_lists_weighting_ranges_presence_and_diagnostics():
     recipe = CombinationRecipe.from_catacomb(
         "ID; NS; mag_[1-3]; AVE(mag_[1-3]); WAVE(C2_[1-3]:C3_[1-3]); STDEV(mag); STERR(mag)",
         names=["legacy_id", "mask", "first", "mean", "weighted", "scatter", "sem"],
-        selection="IN2_[1-3] && !(a.mag > 13)")
+        selection="IN2_[1-3] && !(a.mag > 13)", detail_columns=True)
     result = recipe.execute(assoc, batch_size=1)
     assert result.table.object_id.tolist() == ["0", "1"]
     np.testing.assert_allclose(result.table["first"], [10, 12])
@@ -92,7 +92,7 @@ def test_photometry_returns_used_masks_and_errors_without_declarations():
     assoc = AssociationSet.from_ids(catalogs())
     config = {"values": ["a.mag", "b.mag"], "errors": ["a.err", "b.err"],
               "band": "V", "system": "Vega", "comparable": True, "min_count": 2, "space": "flux"}
-    recipe = CombinationRecipe([{"name": "V", "photometry": config}])
+    recipe = CombinationRecipe([{"name": "V", "photometry": config}], detail_columns=True)
     result = recipe.execute(assoc, batch_size=1)
     expected = -2.5*np.log10((10**(-4)/(.2*10**(-4))**2+10**(-4.4)/(.2*10**(-4.4))**2)/
                              (1/(.2*10**(-4))**2+1/(.2*10**(-4.4))**2))
@@ -212,3 +212,15 @@ def test_cli_recipe_and_expression_override(tmp_path, capsys):
     assert read_export(output).table.difference.iloc[0] == -1
     assert main(["run-recipe", str(file), str(tmp_path/"parts"), "--stream", "--part-format", "csv", "--batch-size", "1"]) == 0
     assert (tmp_path/"parts"/"manifest.json").exists()
+
+
+def test_detail_columns_are_opt_in_and_saved_with_the_recipe(tmp_path):
+    assoc = AssociationSet.from_ids(catalogs())
+    spec = [{"name": "mean", "expression": "AVE(a.mag, b.mag)"}]
+    compact = CombinationRecipe(spec).execute(assoc, batch_size=1).table
+    assert list(compact) == ["object_id", "a.__id", "b.__id", "c.__id", "mean"]
+    detailed = CombinationRecipe(spec, detail_columns=True).execute(assoc, batch_size=1)
+    assert {"a.__row", "c.__row", "mean.__stat1_value", "mean.__stat1_n_used"} <= set(detailed.table)
+    assert CombinationRecipe(**CombinationRecipe(spec, detail_columns=True).to_dict()).detail_columns
+    with pytest.raises(CombinationError):
+        CombinationRecipe(spec, detail_columns="yes")

@@ -142,5 +142,17 @@ def test_gui_input_columns_dialog_and_matched_export(tk_root, tmp_path, monkeypa
         dialog.choice.set("reference"); dialog.accept(); wait()
         exported = read_export(target).table
         assert len(exported) == 3 and exported["match_status"].tolist().count("reference_only") == 1
+        # Match result tables: the format is chosen before the folder.
+        from catapack import gui
+        folder = tmp_path/"results"
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **_: str(folder))
+        dialog = app.export_matches()
+        assert dialog.choice.get() == "csv"
+        dialog.choice.set("txt"); dialog.accept(); wait()
+        assert (folder/"matches.txt").is_file() and not (folder/"matches.csv").exists()
+        # Combination: detail columns only on request.
+        assert not any(c.endswith(".__row") for c in workspace.result.table)
+        workspace.detail_columns.set(True); workspace.run(); wait()
+        assert {"a.__row", "b.__row"} <= set(workspace.result.table)
     finally:
         app._close()

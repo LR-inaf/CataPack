@@ -32,7 +32,7 @@ def test_three_catalog_combination_100k_in_blocks():
                               "err": np.full(n, .1)})
         cats[alias] = Catalog.from_dataframe(table, id_column="id")
     associations = AssociationSet.from_ids(cats)
-    recipe = CombinationRecipe.from_catacomb("WAVE(mag:err); STDEV(mag)", names=["mean", "scatter"])
+    recipe = CombinationRecipe.from_catacomb("WAVE(mag:err); STDEV(mag)", names=["mean", "scatter"], detail_columns=True)
     count = 0
     plan = recipe.inspect(associations, batch_size=2048, working_memory_mb=8)
     for block in recipe.iter_batches(associations, batch_size=2048, working_memory_mb=8):

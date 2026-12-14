@@ -46,7 +46,7 @@ usage: catapack match [-h] [--left-id LEFT_ID] [--left-ra LEFT_RA]
                       [--policy {unique,greedy,all,probabilistic}]
                       [--false-matches FALSE_MATCHES] [--right-mag RIGHT_MAG]
                       [--max-candidates MAX_CANDIDATES] --output OUTPUT
-                      [--overwrite] [--disk]
+                      [--results-format {csv,txt}] [--overwrite] [--disk]
                       [--working-memory-mb WORKING_MEMORY_MB]
                       [--workers WORKERS] [--plane] [--radius RADIUS]
                       [--unit UNIT] [--left-x LEFT_X] [--left-y LEFT_Y]
@@ -98,6 +98,9 @@ options:
                         is fitted per magnitude)
   --max-candidates MAX_CANDIDATES
   --output OUTPUT
+  --results-format {csv,txt}
+                        Result tables as CSV or as space-aligned plain text
+                        with a '#' header
   --overwrite
   --disk                Stream sources and results to a new directory
   --working-memory-mb WORKING_MEMORY_MB
@@ -128,7 +131,7 @@ options:
 usage: catapack run-recipe [-h] [--inspect] [--preview PREVIEW]
                            [--batch-size BATCH_SIZE]
                            [--working-memory-mb WORKING_MEMORY_MB] [--stream]
-                           [--part-format {csv,tsv,parquet,fits,hdf5}]
+                           [--part-format {csv,tsv,txt,parquet,fits,hdf5}]
                            [--expression EXPRESSION]
                            [--names NAMES [NAMES ...]] [--selection SELECTION]
                            [--overwrite]
@@ -147,7 +150,7 @@ options:
                         Numeric workspace target; inputs still reside in RAM
   --stream              Write a dataset of result blocks without collecting
                         the output
-  --part-format {csv,tsv,parquet,fits,hdf5}
+  --part-format {csv,tsv,txt,parquet,fits,hdf5}
   --expression EXPRESSION
                         Override output with semicolon-separated CataComb
                         expressions

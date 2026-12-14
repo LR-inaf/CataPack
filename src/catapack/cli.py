@@ -54,6 +54,8 @@ def build_parser():
     match.add_argument("--right-mag", help="Probabilistic policy: comparison magnitude column (σ is fitted per magnitude)")
     match.add_argument("--max-candidates", type=int, default=1_000_000)
     match.add_argument("--output", required=True)
+    match.add_argument("--results-format", choices=["csv", "txt"], default="csv",
+                       help="Result tables as CSV or as space-aligned plain text with a '#' header")
     match.add_argument("--overwrite", action="store_true")
     match.add_argument("--disk", action="store_true", help="Stream sources and results to a new directory")
     match.add_argument("--working-memory-mb", type=float, default=256)
@@ -74,7 +76,7 @@ def build_parser():
     recipe_cmd.add_argument("--batch-size", type=int, default=10000)
     recipe_cmd.add_argument("--working-memory-mb", type=float, help="Numeric workspace target; inputs still reside in RAM")
     recipe_cmd.add_argument("--stream", action="store_true", help="Write a dataset of result blocks without collecting the output")
-    recipe_cmd.add_argument("--part-format", choices=["csv", "tsv", "parquet", "fits", "hdf5"], default="parquet")
+    recipe_cmd.add_argument("--part-format", choices=["csv", "tsv", "txt", "parquet", "fits", "hdf5"], default="parquet")
     recipe_cmd.add_argument("--expression", help="Override output with semicolon-separated CataComb expressions")
     recipe_cmd.add_argument("--names", nargs="+", help="Output names for --expression")
     recipe_cmd.add_argument("--selection", help="Override presence/quality selection expression")
@@ -301,7 +303,7 @@ def main(argv=None):
                 left_columns=(args.left_x,args.left_y),right_columns=(args.right_x,args.right_y),policy=args.policy,
                 max_candidates=args.max_candidates,workers=args.workers,context={"frame":"native"},
                 **_probabilistic_arguments(args,catalogs[1]))
-            result.write(args.output,overwrite=args.overwrite);print(json.dumps(result.summary(),indent=2));return 0
+            result.write(args.output,overwrite=args.overwrite,format=getattr(args,"results_format","csv"));print(json.dumps(result.summary(),indent=2));return 0
         if args.frame is None or args.radius_arcsec is None: raise CataPackError("Sky matching requires --frame icrs and --radius-arcsec. For common X/Y use --plane --radius with explicit units.")
         catalogs = []
         for side in ("left", "right"):
@@ -327,7 +329,7 @@ def main(argv=None):
         result = crossmatch(*catalogs, radius=args.radius_arcsec * u.arcsec,
                             policy=args.policy, max_candidates=args.max_candidates, workers=args.workers,
                             **_probabilistic_arguments(args, catalogs[1]))
-        result.write(args.output, overwrite=args.overwrite)
+        result.write(args.output, overwrite=args.overwrite, format=args.results_format)
         print(json.dumps(result.summary(), indent=2))
         return 0
     except (CataPackError, OSError, KeyError, ValueError) as exc:

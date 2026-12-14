@@ -263,8 +263,61 @@ def preview_catalog(path, *, limit=10, **kwargs):
     return result
 
 
+TEXT_EXPORTS = (".csv", ".tsv", ".txt")
+
+
+def _text_cells(series):
+    """Cells of one column for an aligned text table, as a string Series.
+
+    Numbers keep full precision and missing numbers are written as nan. Text is
+    quoted when it is empty or contains whitespace, quotes or '#'.
+    """
+    missing = series.isna().to_numpy()
+    kind = series.dtype
+    if pd.api.types.is_bool_dtype(kind) or pd.api.types.is_numeric_dtype(kind):
+        return series.astype(object).astype(str).mask(missing, "nan").reset_index(drop=True)
+    cells = series.astype(object).astype(str).mask(missing, "").reset_index(drop=True)
+    quote = cells.str.contains(r'[\s"#]', regex=True) | (cells == "")
+    return cells.mask(quote, '"'+cells.str.replace('"', '""', regex=False)+'"')
+
+
+def _text_name(name):
+    name = str(name)
+    return '"'+name.replace('"', '""')+'"' if not name or any(c.isspace() or c in '"#' for c in name) else name
+
+
+def write_text_table(table: pd.DataFrame, path):
+    """Write a plain text table: space-aligned columns under a '#' header line.
+
+    Readable by astropy (ascii.commented_header), TOPCAT (ASCII), numpy.loadtxt and
+    pandas (sep=r"\\s+"). Missing numbers are nan; text with spaces is quoted.
+    """
+    names = [_text_name(c) for c in table.columns]
+    columns = [_text_cells(table[c]) for c in table.columns]
+    widths = [max(len(name), int(cells.str.len().max()) if len(cells) else 0) for name, cells in zip(names, columns)]
+    last = len(names)-1
+    header = "# "+" ".join(name if i == last else name.ljust(width) for i, (name, width) in enumerate(zip(names, widths)))
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(header.rstrip()+"\n")
+        if len(table) and names:
+            lines = pd.Series(["  "]*len(table))
+            for i, (cells, width) in enumerate(zip(columns, widths)):
+                lines = lines+(cells if i == last else cells.str.ljust(width)+" ")
+            handle.write("\n".join(lines.str.rstrip())+"\n")
+
+
+def read_text_table(path, **kwargs) -> pd.DataFrame:
+    """Read a table written by write_text_table (header names from the '#' line)."""
+    with open(path, encoding="utf-8") as handle:
+        first = handle.readline()
+    if not first.startswith("#"):
+        raise CatalogError(f"{path} has no '#' header line.")
+    names = next(csv.reader([first[1:].strip()], delimiter=" ", quotechar='"', skipinitialspace=True))
+    return pd.read_csv(path, sep=r"\s+", skiprows=1, header=None, names=names, quotechar='"', **kwargs)
+
+
 def write_catalog(catalog: Catalog, path, *, overwrite=False):
-    """Export CSV/TSV plus a required metadata sidecar for scientific round trips.
+    """Export CSV/TSV/plain text plus a required metadata sidecar for scientific round trips.
 
     Use read_export to restore nulls, IDs, row identity, units and metadata.
     Both output paths are checked before writing. Existing files are protected.
@@ -273,8 +326,8 @@ def write_catalog(catalog: Catalog, path, *, overwrite=False):
     from .binary_io import binary_format, write_binary
     if binary_format(path) in ("fits", "parquet", "hdf5"):
         return write_binary(catalog, path, overwrite=overwrite)
-    if path.suffix.lower() not in (".csv", ".tsv"):
-        raise CatalogError("This release exports CSV and TSV only.")
+    if path.suffix.lower() not in TEXT_EXPORTS:
+        raise CatalogError("Export to .parquet, .fits, .h5, .csv, .tsv or .txt.")
     sidecar = Path(str(path) + ".catapack.json")
     if not overwrite and (path.exists() or sidecar.exists()):
         raise FileExistsError(f"Output already exists: {path} or its metadata sidecar")
@@ -293,7 +346,10 @@ def write_catalog(catalog: Catalog, path, *, overwrite=False):
             fd, name = tempfile.mkstemp(prefix=".catapack-", suffix=".tmp", dir=target.parent)
             os.close(fd)
             staged.append(Path(name))
-        catalog.table.to_csv(staged[0], index=False, sep="\t" if path.suffix.lower() == ".tsv" else ",")
+        if path.suffix.lower() == ".txt":
+            write_text_table(catalog.table, staged[0])
+        else:
+            catalog.table.to_csv(staged[0], index=False, sep="\t" if path.suffix.lower() == ".tsv" else ",")
         staged[1].write_text(serialized, encoding="utf-8")
         created = []
         try:
@@ -315,7 +371,7 @@ def write_catalog(catalog: Catalog, path, *, overwrite=False):
 
 
 def read_export(path) -> Catalog:
-    """Read a CSV/TSV written with write_catalog, restoring its sidecar."""
+    """Read a CSV/TSV/plain text table written with write_catalog, restoring its sidecar."""
     path = Path(path)
     from .binary_io import binary_format
     if binary_format(path) in ("fits", "parquet", "hdf5"):
@@ -325,10 +381,15 @@ def read_export(path) -> Catalog:
         raise CatalogError("Unsupported export schema version.")
     dtypes = payload["dtypes"]
     dtypes[payload["id_column"]] = "string"
-    table = pd.read_csv(path, sep="\t" if path.suffix.lower() == ".tsv" else ",",
-                        dtype=dtypes, keep_default_na=False,
-                        na_values={name: [""] for name, dtype in dtypes.items()
-                                   if dtype not in ("object", "str", "string")})
+    if path.suffix.lower() == ".txt":
+        table = read_text_table(path, dtype=dtypes, keep_default_na=False,
+                                na_values={name: ["nan"] for name, dtype in dtypes.items()
+                                           if dtype not in ("object", "str", "string")})
+    else:
+        table = pd.read_csv(path, sep="\t" if path.suffix.lower() == ".tsv" else ",",
+                            dtype=dtypes, keep_default_na=False,
+                            na_values={name: [""] for name, dtype in dtypes.items()
+                                       if dtype not in ("object", "str", "string")})
     for name, rows in payload["null_rows"].items():
         if rows:
             table.loc[rows, name] = pd.NA

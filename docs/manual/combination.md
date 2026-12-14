@@ -107,7 +107,14 @@ names ending in `_ERR` are reserved for them.
 
 Legacy physical-column references such as `C2_1` refer to columns by input/physical
 position; prefer named references for readable new recipes. Missing values,
-clipping and minimum counts affect statistics; inspect the diagnostic columns.
+clipping and minimum counts affect statistics; turn on **Detail columns** to inspect them.
+
+The result holds `object_id`, each catalog's source ID (`a.__id`, `b.__id` …), your
+output columns and their `_ERR` uncertainties. **Detail columns** (saved with the
+recipe; `detail_columns=True` in Python) also adds each catalog's source row
+(`a.__row` …) and, for every output, the statistics diagnostics: value, error, scatter,
+reduced χ², input/used/rejected counts and which measurements were used
+(`name.__stat1_value`, `name.__stat1_n_used`, `name.__stat1_used_1` …).
 
 Preview the recipe, then **Calculate all** and **Export result** for the full table.
 Objects/block and numeric-work budget alter execution sizing, not object membership.

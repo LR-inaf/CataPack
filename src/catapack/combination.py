@@ -107,12 +107,19 @@ class CombinationRecipe:
     first-order propagated uncertainty (independent errors), unless the spec sets
     ``"uncertainty": false`` (e.g. a copied input column whose error is copied too).
     No calibration is inferred.
+
+    By default the output holds object_id, each catalog's source ID (``a.__id``),
+    the output columns and their ``_ERR`` uncertainties. ``detail_columns=True``
+    adds each catalog's source row (``a.__row``) and the statistics diagnostics of
+    every output (``name.__stat1_value``, ``_error``, ``_scatter``, counts and the
+    per-measurement ``used`` flags).
     """
     columns: list[dict]
     selection: str | None = None
     statistics: dict = field(default_factory=lambda: {"sigma": None, "min_count": 1})
     schema_version: int = 1
     uncertainties: dict | None = None
+    detail_columns: bool = False
 
     def __post_init__(self):
         # Copy through JSON to isolate mutable callers and reject Python objects.
@@ -137,6 +144,8 @@ class CombinationRecipe:
             names.append(name)
         if len(set(names)) != len(names):
             raise CombinationError("Output column names must be unique.")
+        if type(self.detail_columns) is not bool:
+            raise CombinationError("detail_columns must be true or false.")
         if self.selection is not None and not isinstance(self.selection, str):
             raise CombinationError("selection must be an expression string.")
         if self.uncertainties is not None and (not isinstance(self.uncertainties, dict) or not all(
@@ -246,6 +255,8 @@ class CombinationRecipe:
                 raise CancelledError("Combination cancelled.")
             stop = min(total, start+batch_size)
             frame = associations.provenance(start, stop)
+            if not self.detail_columns:
+                frame = frame.drop(columns=[c for c in frame if c.endswith(".__row")])
             units, diagnostics, propagated = {}, {}, {}
             for spec, plan in zip(self.columns, plans):
                 name = spec["name"]
@@ -309,8 +320,10 @@ class CombinationRecipe:
                             units[f"{name}_ERR"] = str(unit)
                 except (ValueError, TypeError, KeyError) as exc:
                     raise CombinationError(f"Output {name!r}: {exc}") from exc
-            for key, value in diagnostics.items():
-                frame[key] = value
+            if self.detail_columns:
+                for key, value in diagnostics.items():
+                    frame[key] = value
+            units = {key: unit for key, unit in units.items() if key in frame}
             rows = np.arange(start, stop, dtype=np.int64)
             if selection:
                 selected, _ = selection.evaluate(start, stop, options=self.statistics)
@@ -341,7 +354,7 @@ class CombinationRecipe:
         order and row counts. The directory must be new, including on retry.
         Inputs and the association map still reside in memory.
         """
-        suffixes = {"parquet": ".parquet", "csv": ".csv", "tsv": ".tsv", "fits": ".fits", "hdf5": ".h5"}
+        suffixes = {"parquet": ".parquet", "csv": ".csv", "tsv": ".tsv", "txt": ".txt", "fits": ".fits", "hdf5": ".h5"}
         if format not in suffixes:
             raise CombinationError("Unsupported dataset part format.")
         directory = Path(directory).resolve()
