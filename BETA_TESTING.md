@@ -5,18 +5,18 @@ This is a beta of the Python suite, before a PyPI release; the
 share catalog data in reports unless you have permission.
 
 Install the latest wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases)
-(0.14.0) or, to test changes made after it, the `main` branch. `main` keeps the
+(0.15.0) or, to test changes made after it, the `main` branch. `main` keeps the
 release's version number until the next release: when testing `main`, always report
 the commit (see [Report a problem](#report-a-problem)).
 
-## Install the 0.14.0 wheel
+## Install the 0.15.0 wheel
 
-Download `catapack-0.14.0-py3-none-any.whl` (and optionally `SHA256SUMS.txt`) from
+Download `catapack-0.15.0-py3-none-any.whl` (and optionally `SHA256SUMS.txt`) from
 Releases, then in a fresh environment:
 
 ```console
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install ./catapack-0.14.0-py3-none-any.whl
+.venv\Scripts\python.exe -m pip install ./catapack-0.15.0-py3-none-any.whl
 .venv\Scripts\python.exe -m catapack gui
 ```
 
