@@ -275,10 +275,22 @@ class CatalogWorkspace:
         else:
             from .gui_roles import ColumnRoles
             roles = ColumnRoles.from_catalog(self.app.left)
-            reference = make_view(self.app.left, "Columns", columns=(roles.x, roles.y), unit=roles.unit)
+            if roles.x and roles.y:
+                reference = make_view(self.app.left, "Columns", columns=(roles.x, roles.y), unit=roles.unit)
+            else:
+                # A celestial-only reference has no native plane: show the comparison
+                # in its own columns, with no reference points in this frame.
+                other = ColumnRoles.from_catalog(self.app.right)
+                if not (other.x and other.y):
+                    raise AlignmentError("Assign native X/Y or celestial coordinates in Catalogs → Column roles.")
+                reference = CatalogView(np.full((len(self.app.left), 2), np.nan), np.full((len(self.app.left), 2), np.nan),
+                                        f"{other.x} [{other.unit}]", f"{other.y} [{other.unit}]", other.unit, "Columns")
         spec = self.alignment_reference_spec or (self.last_fit_specs or {}).get("left", {})
         points, aligned, note = self._comparison_points(mode, reference, self.app.right,
                                                         self.app.transformed, self.app.alignment, spec)
+        if mode not in ("RA/Dec", "TAN") and reference.columns is None:
+            note = ("The reference has only celestial coordinates, so it has no points in Columns: the comparison is "
+                    "shown in its own native columns. Use RA/Dec or TAN to see both.")
         self.plot_points = {"left": reference.display, "right": points}
         self.comparison_aligned, self.display_note = aligned, note
         # Other session comparisons, overlaid on request with the same rules.

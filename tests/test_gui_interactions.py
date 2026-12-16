@@ -198,6 +198,13 @@ def test_mixed_sky_pixel_display_before_and_after_manual_alignment(app, referenc
     assert np.isfinite(w.plot_points["left"]).all()
     assert np.isnan(w.plot_points["right"]).all()
     assert w.display_mode.get() == ("RA/Dec" if reference_is_sky else "Columns")
+    if reference_is_sky:
+        # Columns: a celestial-only reference has no native points, the comparison is still shown.
+        w.display_mode.set("Columns"); w.render()
+        assert np.isnan(w.plot_points["left"]).all()
+        np.testing.assert_allclose(w.plot_points["right"], pixel)
+        assert "only celestial coordinates" in w.display_note and w.ax.get_xlabel().startswith("x ")
+        w.display_mode.set("RA/Dec"); w.render()
     for i in (0, 3, 7, 11):
         w.add_by_identity(f"s{i}", f"s{i}")
     w.fit_manual()
