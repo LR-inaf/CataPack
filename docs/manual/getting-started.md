@@ -66,8 +66,8 @@ catapack align tutorial-run/detector.csv tutorial-run/reference.csv --reference-
 
 1. Choose **Add catalogs…** and add `reference.csv` and `detector.csv`, with the
    reference first. Keep Profile `auto` and HDU / dataset blank, and **Import**.
-2. Open **Column roles**. For the reference, select Sky, assign `ra` and `dec` in
-   degrees; optionally assign `star` as ID. For the comparison select XY, assign
+2. In the **Column roles** panel of the Catalogs step, for the reference, select
+   Sky, assign `ra` and `dec` in degrees; optionally assign `star` as ID. For the comparison select XY, assign
    `x`, `y`, and native unit `pixel`; leave RA/Dec and external ID blank. Assign
    `mag` and `err` as magnitude and uncertainty for both. **Apply column roles**.
    (When all files share the same columns, assign the roles once in the import
