@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: CataPack version
-      placeholder: "0.14.0 (or the commit, if you test main)"
+      placeholder: "0.15.0 (or the commit, if you test main)"
     validations:
       required: true
   - type: input
