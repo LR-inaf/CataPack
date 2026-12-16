@@ -84,7 +84,8 @@ class CatalogSource:
         self.metadata.update(original_header=self.layout["comments"], header=self.header,
                              delimiter=self.delimiter, column_name_mapping=self.layout["column_name_mapping"],
                              import_warnings=self.layout["warnings"], comment=self.layout["comment"],
-                             header_line=self.layout["header_line"], skip_lines=self.skip_lines,
+                             header_line=self.layout["header_line"], names_mismatch=self.layout["names_mismatch"],
+                             skip_lines=self.skip_lines,
                              skip_footer=self.skip_footer)
         if self.names is not None and self.profile is None:
             self.metadata["names"] = list(self.names)

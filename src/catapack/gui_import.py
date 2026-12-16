@@ -28,19 +28,45 @@ LAYOUT_FIELDS = (
     ("comment", "Comment character", 4,
      "Lines starting with this character are skipped before the data and, in whitespace tables, the rest "
      "of a line after it is ignored. Leave it empty if the character can occur in the data."))
+NAMES_HELP = ("Column names typed by hand, separated by commas (or by spaces when there is no comma), one per data "
+              "column from left to right, for example: id, ra, dec, mag. Use it when the file has no names line or "
+              "when its names line does not match the data. A names line in the file, if any, is then skipped as a "
+              "comment or with Header: First record is header. Blank: names come from the file.")
+LINE_NUMBERS = "Line numbers must be whole numbers (the names line starts at 1)."
 FILE_START_LINES = 15
 
 
+def parse_names(text):
+    """Column names from a comma-separated (or, without commas, space-separated) list; None when blank."""
+    text = text.strip()
+    if not text:
+        return None
+    names = [name.strip() for name in text.split(",")] if "," in text else text.split()
+    if any(not name for name in names):
+        raise ValueError("Column names: one of the names is empty (check for a doubled or trailing comma).")
+    if len(set(names)) != len(names):
+        raise ValueError("Column names: every name must be different.")
+    return names
+
+
 def _layout_options(values):
-    """Text-layout options from the dialog fields (ValueError for a malformed number)."""
+    """Text-layout options from the dialog fields (ValueError with a message for a malformed field)."""
     chosen = {}
     for key in ("header_line", "skip_lines", "skip_footer"):
         text = values[key].strip()
         if text:
-            number = int(text)
+            try:
+                number = int(text)
+            except ValueError:
+                raise ValueError(LINE_NUMBERS) from None
             if number < (1 if key == "header_line" else 0):
-                raise ValueError(key)
+                raise ValueError(LINE_NUMBERS)
             chosen[key] = number
+    names = parse_names(values.get("names", ""))
+    if names is not None:
+        if "header_line" in chosen:
+            raise ValueError("Give either the Names on line or the Column names, not both.")
+        chosen["names"] = names
     comment = values["comment"].strip()
     if comment != "#":
         chosen["comment"] = comment or None
@@ -88,6 +114,7 @@ def configure_import_record(app, record, applied, *, parent=None):
     layout = {key: tk.StringVar(value="" if saved.get(key) in (None, 0) else str(saved[key]))
               for key in ("header_line", "skip_lines", "skip_footer")}
     layout["comment"] = tk.StringVar(value=saved.get("comment", "#") or "")
+    layout["names"] = tk.StringVar(value=", ".join(saved.get("names") or []))
     owner = parent or app.root
     px = app.ui.px if hasattr(app, "ui") else (lambda v: v)
     window = tk.Toplevel(owner); window.title("Import setup / preview")
@@ -112,6 +139,10 @@ def configure_import_record(app, record, applied, *, parent=None):
             entry = ttk.Entry(lines, textvariable=layout[key], width=width)
             entry.pack(side="left", padx=(0, 12))
             hint(caption, text, app); hint(entry, text, app)
+        named = ttk.Frame(box); named.pack(fill="x", pady=(0, 8))
+        caption = ttk.Label(named, text="Column names"); caption.pack(side="left", padx=(0, 6))
+        entry = ttk.Entry(named, textvariable=layout["names"]); entry.pack(side="left", fill="x", expand=True)
+        hint(caption, NAMES_HELP, app); hint(entry, NAMES_HELP, app)
         ttk.Label(box, text="File start", style="Subtitle.TLabel").pack(anchor="w")
         start = tk.Text(box, height=7, wrap="none", font="TkFixedFont", background=app.colors["panel"],
                         foreground=app.colors["fg"], insertbackground=app.colors["fg"], relief="flat",
@@ -136,8 +167,8 @@ def configure_import_record(app, record, applied, *, parent=None):
             return
         try:
             chosen = options()
-        except ValueError:
-            status.set("Line numbers must be whole numbers (the names line starts at 1)."); return
+        except ValueError as exc:
+            status.set(str(exc)); return
         settings = dict(chosen)
         if profile == "hugs": settings["profile"] = "hugs"
         if selector:
@@ -174,8 +205,8 @@ def configure_import_record(app, record, applied, *, parent=None):
             return
         try:
             chosen = options()
-        except ValueError:
-            status.set("Line numbers must be whole numbers (the names line starts at 1)."); return
+        except ValueError as exc:
+            status.set(str(exc)); return
         if state["options"] != chosen:
             status.set("Update the preview before using the changed settings."); return
         window.destroy()

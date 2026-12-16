@@ -45,6 +45,27 @@ def _split(text, format, delimiter):
     return [value.strip() for value in next(csv.reader([text], delimiter=delimiter), [])]
 
 
+def _widths(sample, format, delimiter, inline, limit=12):
+    """Field counts of the first records of a raw sample, before any padding by the parser."""
+    widths = []
+    for text in sample.splitlines():
+        if inline and inline in text:
+            text = text.split(inline, 1)[0]
+        if not text.strip():
+            continue
+        widths.append(len(_split(text.strip(), format, delimiter)))
+        if len(widths) == limit:
+            break
+    return widths
+
+
+def _mismatch_notice(line, names, columns, commented=False):
+    what = "a commented line" if commented else "the first record"
+    return (f"Line {line} ({what}) has {names} names for {columns} data columns, so its names would land on the "
+            f"wrong columns and are not used. The columns are named column_1, column_2, ... instead: type the "
+            f"{columns} names in Column names, or correct line {line} in the file.")
+
+
 def _count(value, name, minimum):
     if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < minimum):
         raise CatalogError(f"{name} must be an integer of at least {minimum}.")
@@ -65,6 +86,11 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
     the names when it has exactly one distinct, non-numeric label per column
     (e.g. "# id ra dec mag"). skip_lines physical lines at the start and the last
     skip_footer non-blank lines are never read as data.
+
+    A names line whose count differs from the data columns is never applied:
+    the names would be shifted onto the wrong columns. The columns get generic
+    names instead, with a warning and ``names_mismatch`` in the result; explicit
+    names must match the data width exactly.
     """
     path = Path(path)
     if header not in ("auto", True, False):
@@ -121,6 +147,34 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
             delimiter = delimiter or ("\t" if format == "tsv" else ",")
             format = "tsv" if delimiter == "\t" else "csv"
         inline = comment if format == "whitespace" else None
+        mismatch, named_record = None, None
+        widths = _widths(sample, format, delimiter, inline)
+        records_text = [text.split(inline, 1)[0] if inline else text for text in sample.splitlines()[:2]]
+        if names is not None and header == "auto" and len(widths) > 1 and len(records_text) > 1:
+            first, second = (_split(text.strip(), format, delimiter) for text in records_text)
+            if not any(numeric(v) for v in first) and any(numeric(v) for v in second):
+                # A names line left in the data while the names are given: skip it.
+                named_record = skip+1
+                prefix.append(line.rstrip("\r\n"))
+                skip += 1
+                header, widths = False, widths[1:]
+        if names is not None and widths:
+            # Short rows are allowed (missing trailing values); more values than names are not.
+            data_width = max(widths[1:] if header is True and len(widths) > 1 else widths)
+            if len(names) < data_width:
+                raise CatalogError(f"{len(names)} column names given, but the data have {data_width} columns.")
+            if len(names) > data_width:
+                mismatch = {"line": None, "names": len(names), "columns": data_width}
+        elif header is not False and header_line is None and len(widths) > 1 and len(set(widths[1:])) == 1 \
+                and widths[0] != widths[1]:
+            text = line.split(inline, 1)[0] if inline else line
+            if not any(numeric(v) for v in _split(text.strip(), format, delimiter)):
+                # A names record with one name too many (or too few): the parser
+                # would pad the short rows and shift every later name. Skip it.
+                mismatch = {"line": skip+1, "names": widths[0], "columns": widths[1]}
+                prefix.append(line.rstrip("\r\n"))
+                skip += 1
+                header = False
         nrows = None
         if skip_footer:
             # Records among the last skip_footer non-blank lines are excluded through nrows.
@@ -152,12 +206,24 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
         raise CatalogError("No table records found.")
     notices, names_line = [], None
     width = len(records[0])
+    if named_record:
+        notices.append(f"Line {named_record} looks like column names and is skipped: the Column names given are used.")
+    if mismatch and mismatch["line"] is None:
+        notices.append(f"{mismatch['names']} column names given, but no record in the sample has more than "
+                       f"{mismatch['columns']} values: the last columns stay empty. Check that no name is extra.")
+    elif mismatch:
+        notices.append(_mismatch_notice(mismatch["line"], mismatch["names"], mismatch["columns"]))
     if header_line is not None:
         original = _split(_strip_comment(prefix[header_line-1], comment), format, delimiter)
-        if len(original) != width:
-            raise CatalogError(f"Line {header_line} has {len(original)} names, but the data have {width} columns.")
-        has_header, names_line = False, header_line
-        notices.append(f"Column names read from line {header_line}.")
+        has_header = False
+        if len(original) == width:
+            names_line = header_line
+            notices.append(f"Column names read from line {header_line}.")
+        else:
+            mismatch = {"line": header_line, "names": len(original), "columns": width}
+            notices.append(_mismatch_notice(header_line, len(original), width,
+                                            bool(comment) and prefix[header_line-1].lstrip().startswith(comment)))
+            original = [f"column_{i+1}" for i in range(width)]
     else:
         has_header = (names is None and not any(numeric(v) for v in records[0])) if header == "auto" else header
         original = list(names) if names is not None else (records[0] if has_header else [f"column_{i+1}" for i in range(width)])
@@ -166,9 +232,15 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
             number = next((i for i in range(skip-1, -1, -1) if _strip_comment(prefix[i], comment)), None)
             if number is not None and prefix[number].lstrip().startswith(comment):
                 labels = _split(_strip_comment(prefix[number], comment), format, delimiter)
-                if len(labels) == width and len(set(labels)) == width and not any(numeric(v) or not v for v in labels):
-                    original, names_line = labels, number+1
-                    notices.append(f"Column names read from the comment on line {number+1}.")
+                # A commented names line one or two names off (prose comments are left alone).
+                if len(set(labels)) == len(labels) > 1 and not any(numeric(v) or not v for v in labels) \
+                        and abs(len(labels)-width) <= 2:
+                    if len(labels) == width:
+                        original, names_line = labels, number+1
+                        notices.append(f"Column names read from the comment on line {number+1}.")
+                    else:
+                        mismatch = {"line": number+1, "names": len(labels), "columns": width}
+                        notices.append(_mismatch_notice(number+1, len(labels), width, commented=True))
     canonical, mapping = unique_names(original)
     data = records[1:] if has_header else records
     for row in data:
@@ -182,4 +254,4 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
     return {"format": format, "delimiter": delimiter, "header": bool(has_header), "skiprows": skip,
             "comments": [line for line in prefix if not line.strip() or (comment and line.lstrip().startswith(comment))],
             "columns": canonical, "column_name_mapping": mapping, "preview": data[:10], "warnings": notices,
-            "comment": comment, "header_line": names_line, "nrows": nrows}
+            "comment": comment, "header_line": names_line, "nrows": nrows, "names_mismatch": mismatch}

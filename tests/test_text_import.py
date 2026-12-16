@@ -238,3 +238,101 @@ def test_import_dialog_sets_names_line_skipped_lines_and_comment(tk_root, tmp_pa
         assert cat.table.columns.tolist()[:4] == ["id", "ra", "dec", "mag"] and len(cat) == 2
     finally:
         app._close()
+
+
+NAMES_25 = "N ID nn RA Dec mag err"  # one name too many for six data columns
+ROWS = "1016 83133 15.7942788 -70.8808408 20.90878 0.00960\n89067 89083 15.7823128 -70.8723886 21.00378 0.00920\n"
+
+
+@pytest.mark.parametrize("text, options, line_kind", [
+    ("#"+NAMES_25+"\n"+ROWS, {}, "commented"),
+    ("#"+NAMES_25+"\n"+ROWS, dict(comment=None), "first record"),
+    (NAMES_25+"\n"+ROWS, {}, "first record"),
+    ("#"+NAMES_25+"\n"+ROWS, dict(header_line=1), "commented"),
+])
+def test_names_line_with_wrong_count_is_not_shifted_onto_the_data(tmp_path, text, options, line_kind):
+    path = tmp_path/"cat.dat"
+    path.write_text(text, encoding="utf-8")
+    cat = read_catalog(path, **options)
+    names = [f"column_{i}" for i in range(1, 7)]
+    assert [c for c in cat.table.columns if c.startswith("column_")] == names
+    assert cat.table["column_3"].astype(float).tolist() == [15.7942788, 15.7823128]
+    assert cat.table["column_4"].astype(float).tolist() == [-70.8808408, -70.8723886]
+    assert cat.metadata["names_mismatch"] == {"line": 1, "names": 7, "columns": 6}
+    warning = next(w for w in cat.metadata["import_warnings"] if "names would land on the wrong columns" in w)
+    assert "7 names for 6 data columns" in warning and line_kind in warning and "Column names" in warning
+
+
+def test_prose_comment_before_the_data_is_not_taken_for_names(tmp_path):
+    path = tmp_path/"cat.dat"
+    path.write_text("# This catalog was produced by the photometry pipeline of the survey\n"+ROWS, encoding="utf-8")
+    cat = read_catalog(path)
+    assert cat.metadata["names_mismatch"] is None
+    assert not any("wrong columns" in w for w in cat.metadata["import_warnings"])
+
+
+def test_typed_column_names_fix_a_wrong_names_line(tmp_path):
+    names = ["N", "ID", "RA", "Dec", "mag", "err"]
+    for text in ("#"+NAMES_25+"\n"+ROWS, NAMES_25+"\n"+ROWS):
+        path = tmp_path/"cat.dat"
+        path.write_text(text, encoding="utf-8")
+        cat = read_catalog(path, names=names, comment=None if not text.startswith("#") else "#")
+        assert [c for c in cat.table.columns if c in names] == names and len(cat) == 2
+        assert cat.table["RA"].astype(float).tolist() == [15.7942788, 15.7823128]
+        assert cat.metadata["names_mismatch"] is None
+    assert any("is skipped" in w for w in cat.metadata["import_warnings"])
+    with pytest.raises(Exception, match="5 column names given, but the data have 6 columns"):
+        read_catalog(path, names=names[:5])
+    extra = read_catalog(tmp_path/"cat.dat", names=[*names, "flag"])
+    assert extra.table["flag"].isna().all()
+    assert any("the last columns stay empty" in w for w in extra.metadata["import_warnings"])
+
+
+def test_import_dialog_column_names_field_is_parsed():
+    from catapack.gui_import import _layout_options, parse_names
+    blank = dict(header_line="", skip_lines="", skip_footer="", comment="#")
+    assert parse_names(" id, ra ,dec ") == ["id", "ra", "dec"]
+    assert parse_names("id ra  dec") == ["id", "ra", "dec"]
+    assert parse_names("  ") is None
+    assert _layout_options({**blank, "names": "id, ra"}) == {"names": ["id", "ra"]}
+    for value, message in (("id,,ra", "empty"), ("id, id", "different")):
+        with pytest.raises(ValueError, match=message):
+            _layout_options({**blank, "names": value})
+    with pytest.raises(ValueError, match="not both"):
+        _layout_options({**blank, "header_line": "1", "names": "id ra"})
+    with pytest.raises(ValueError, match="whole numbers"):
+        _layout_options({**blank, "skip_lines": "x", "names": ""})
+
+
+def test_import_dialog_warns_and_accepts_typed_column_names(tk_root, tmp_path):
+    path = tmp_path/"members.dat"
+    path.write_text("#"+NAMES_25+"\n"+ROWS, encoding="utf-8")
+    app = CataPackApp(tk.Toplevel(tk_root), paths=(path, path), settings_path=tmp_path/"ui.json")
+    def wait():
+        until = time.monotonic()+10
+        while app.busy and time.monotonic() < until:
+            app.root.update(); time.sleep(.02)
+        assert not app.busy and app.last_error is None
+    def walk(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from walk(child)
+    try:
+        dialog = app.configure_import("left"); wait()
+        labels = " ".join(str(w.cget("text")) for w in walk(dialog) if isinstance(w, ttk.Label))
+        assert "7 names for 6 data columns" in labels
+        names = next(w for w in walk(dialog) if isinstance(w, ttk.Entry) and not isinstance(w, ttk.Combobox)
+                     and str(w.cget("textvariable")) and w.winfo_manager() and w.master.winfo_children()[0].cget("text") == "Column names")
+        names.insert(0, "N, ID, RA, Dec, mag, err")
+        button = lambda text: next(w for w in walk(dialog) if isinstance(w, ttk.Button) and w.cget("text") == text)
+        button("Update preview").invoke(); wait()
+        button("Use settings").invoke()
+        options = app.import_options["left"]
+        assert options["names"] == ["N", "ID", "RA", "Dec", "mag", "err"]
+        cat = read_catalog(path, **options)
+        assert cat.table["Dec"].astype(float).tolist() == [-70.8808408, -70.8723886]
+        dialog = app.configure_import("left"); wait()  # the names come back when the dialog is reopened
+        assert any(isinstance(w, ttk.Entry) and w.get() == "N, ID, RA, Dec, mag, err" for w in walk(dialog))
+        dialog.destroy()
+    finally:
+        app._close()
