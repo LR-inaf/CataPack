@@ -130,7 +130,7 @@ class CataPackApp:
         ttk.Button(footer, text="Cancel", command=self.cancel_event.set).pack(side="right")
         self.poll_job = self.root.after(80, self._poll)
         self.tabs.bind("<<NotebookTabChanged>>", self._tab_changed)
-        self.root.protocol("WM_DELETE_WINDOW", self._close)
+        self.root.protocol("WM_DELETE_WINDOW", self.request_close)
         help_tree(self.root, self, COMMON_HELP)
         workflow_help = {
             "Catalogs": "Start here: choose and load the reference and comparison files. Import setup / preview checks the file layout. After loading, Column roles assigns optional IDs, celestial or pixel coordinates, units and photometry once for the whole suite.",
@@ -1645,7 +1645,7 @@ class CataPackApp:
         export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
         file.add_cascade(label="Export", menu=export)
         file.add_separator()
-        file.add_command(label="Exit", accelerator="Alt+F4", command=self._close)
+        file.add_command(label="Exit", accelerator="Alt+F4", command=self.request_close)
         bar.add_cascade(label="File", menu=file, underline=0)
         view = tk.Menu(bar, tearoff=False)
         steps = tk.Menu(view, tearoff=False)
@@ -2007,6 +2007,14 @@ class CataPackApp:
         if not self._guard(self.alignment is not None, "Run alignment first."): return
         path = filedialog.asksaveasfilename(parent=self.root, title="Save model", defaultextension=".json", filetypes=[("CataPack model", "*.json")])
         if path: self._start("Saving model…", lambda: self.alignment.model.save(path, overwrite=True), lambda _: None)
+
+    def request_close(self):
+        """Window X, Alt+F4 and File → Exit: ask before closing (a running step asks its own question)."""
+        if not self.busy and not messagebox.askokcancel(
+                "Close CataPack", "Are you sure you want to close CataPack?\n\nResults that were not exported or "
+                "saved are lost.", icon="warning", parent=self.root):
+            return
+        self._close()
 
     def _close(self):
         if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "
