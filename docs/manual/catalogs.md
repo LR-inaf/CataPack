@@ -2,8 +2,8 @@
 
 ## The import window
 
-**Add catalogs…** (Catalogs step, *Add…* in the sidebar, or *File → Add catalogs…*,
-Ctrl+O) opens one import window for any number of files. In a new session the
+**Add catalogs…** (below the Catalogs step's panel, *Add…* in the sidebar, or
+*File → Add catalogs…*, Ctrl+O) opens one import window for any number of files. In a new session the
 **first file becomes the reference**, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use *Move
 up / Move down*). Later imports add comparisons to the current reference. Import
@@ -51,7 +51,7 @@ Always review them.
 Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
-after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+after the import; adjust them in the Catalogs step's Column roles panel. Right-click a catalog in
 the sidebar to **make it the reference** (all alignments, matches and WCS solutions
 are cleared, since they are relative to the reference), edit its roles, export it or
 remove it. **Remove** (sidebar button or menu) acts on the selected catalog: removing
@@ -69,17 +69,27 @@ text header labels are disambiguated; select the displayed names after loading.
 Many astronomical tables keep the column names in a commented line above the data
 (`#  n  RA  Dec  g  r`). With **Header: Auto** the last non-empty comment line before
 the data supplies the names when it has exactly one distinct, non-numeric label per
-column; the preview reports the line it used. Otherwise **Setup / preview…** offers:
+column; the preview reports the line it used.
+
+A names line whose number of names differs from the number of data columns (for
+example 25 names over 24 columns, because one name has no data) is **never applied**:
+every name after the extra one would land on the wrong column, so that RA could hold
+the declinations. CataPack names the columns `column_1`, `column_2`, … instead and
+shows a warning in the preview and on the Catalogs page. Loading still works: type
+the names in **Column names**, or correct the line in the file.
+
+Otherwise **Setup / preview…** offers:
 
 | Field | Meaning |
 |---|---|
 | Names on line | File line (numbered under *File start*) holding the column names; a leading comment character there is removed |
 | Skip first lines | Lines at the start that are never data, whatever they contain; comment and blank lines just after them are skipped too |
 | Skip last lines | Non-blank lines at the end that are not data, such as a totals line |
+| Column names | Names typed by hand, separated by commas (or spaces when there is no comma), one per data column from left to right. A names line in the file is then skipped as a comment, or when it is clearly not data. Fewer names than data columns is an error; more names leave the last columns empty, with a warning |
 | Comment character | Default `#`. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data |
 
-From Python the same options are `header_line`, `skip_lines`, `skip_footer` and
-`comment` of `read_catalog`/`open_catalog`; they are kept in the catalog metadata so
+From Python the same options are `header_line`, `names`, `skip_lines`, `skip_footer`
+and `comment` of `read_catalog`/`open_catalog`; they are kept in the catalog metadata so
 that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.
@@ -102,7 +112,7 @@ record array. This field is not the path of a second file.
 
 ## Column roles
 
-After loading, **Catalogs → Column roles** offers selectors populated from the
+After loading, the Catalogs step's **Column roles** panel offers selectors populated from the
 actual columns. Configure both catalogs and click **Apply column roles**. Merely
 changing a selector does not apply the draft. Invalid assignments do not replace
 the previous valid configuration. Applying roles clears analyses tied to old roles.

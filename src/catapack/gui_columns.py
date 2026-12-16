@@ -53,7 +53,7 @@ class ColumnRoleEditor:
     def __init__(self,app,parent):
         self.app=app;self.frame=ttk.Frame(parent);self.frame.pack(fill="both",expand=True)
         self.fields={};self.widgets=[]
-        intro=ttk.Label(self.frame,text="Assign the columns of the reference and of the selected comparison once for every workflow step. Add catalogs… imports more files.",wraplength=280)
+        intro=ttk.Label(self.frame,text="Assign the columns of the reference and of the selected comparison once for every workflow step. Right-click a catalog in the sidebar to make it the reference, export it or remove it.",wraplength=280)
         intro.pack(anchor="w",pady=(5,8))
         hint(intro,"Import preserves tables without requiring IDs or coordinates. After loading, assign roles from the columns actually read. Applying changes clears previous results.",app)
         self.notebook=ttk.Notebook(self.frame);self.notebook.pack(fill="x")
@@ -163,6 +163,7 @@ def choose_columns(app):
     """Navigation shortcut for callers; never a second editor."""
     if app.column_editor.signature!=app.column_editor.current_signature():app.column_editor.refresh()
     app.tabs.select(app.catalog_tab)
-    app.catalog_setup.select(app.roles_page)
+    if app.left is not None:
+        app._show_setup(app.roles_page)
     app.catalog_layout.inspector.canvas.yview_moveto(0)
     return app.column_editor.frame

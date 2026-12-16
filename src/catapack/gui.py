@@ -130,7 +130,7 @@ class CataPackApp:
         ttk.Button(footer, text="Cancel", command=self.cancel_event.set).pack(side="right")
         self.poll_job = self.root.after(80, self._poll)
         self.tabs.bind("<<NotebookTabChanged>>", self._tab_changed)
-        self.root.protocol("WM_DELETE_WINDOW", self._close)
+        self.root.protocol("WM_DELETE_WINDOW", self.request_close)
         help_tree(self.root, self, COMMON_HELP)
         workflow_help = {
             "Catalogs": "Start here: choose and load the reference and comparison files. Import setup / preview checks the file layout. After loading, Column roles assigns optional IDs, celestial or pixel coordinates, units and photometry once for the whole suite.",
@@ -172,7 +172,7 @@ class CataPackApp:
         from .documentation import open_documentation
         if topic is None:
             label=self.tabs.tab(self.tabs.select(),"text")
-            topic={"Catalogs":"roles" if self.catalog_setup.select()==str(self.roles_page) else "catalogs",
+            topic={"Catalogs":"roles" if self.roles_page.winfo_manager() else "catalogs",
                    "Fields & pairs":"fields","Matching":"matching","Alignment":"alignment",
                    "Residuals":"residuals","Combination":"combination"}.get(label,"index")
         try:
@@ -255,17 +255,23 @@ class CataPackApp:
             table.column(col, width=width, stretch=False)
         return [table.insert("", "end", values=values) for values in rows]
 
+    def _show_setup(self, page):
+        """Show the start note or the column roles in the Catalogs inspector."""
+        for other in (self.import_page, self.roles_page):
+            if other is not page:
+                other.pack_forget()
+        page.pack(fill="both", expand=True)
+
     def _catalog_ui(self, paths):
         self.catalog_info = tk.StringVar(value="CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
         self.catalog_layout = InspectorWorkspace(self.catalog_tab, self.colors)
         self.catalog_layout.pack(fill="both", expand=True)
         sidebar, main = self.catalog_layout.inspector, self.catalog_layout.main
-        self.catalog_setup = ttk.Notebook(sidebar.body)
+        # One panel: a short start note until catalogs are loaded, then the column roles.
+        # Adding files lives in the sidebar footer, the catalog list and the File menu.
+        self.catalog_setup = ttk.Frame(sidebar.body)
         self.catalog_setup.pack(fill="both", expand=True)
         self.import_page, self.roles_page = ttk.Frame(self.catalog_setup), ttk.Frame(self.catalog_setup)
-        self.catalog_setup.add(self.import_page, text="Import")
-        self.catalog_setup.add(self.roles_page, text="Column roles", state="disabled")
-        self.catalog_setup.tab(self.import_page, text="Catalogs")
         # Programmatic import fields (no widgets): used by load_catalogs(), the paths
         # argument and scripts; the GUI imports through the single Import window.
         defaults = paths or ("", "")
@@ -274,26 +280,23 @@ class CataPackApp:
             self.fields[side+"_profile"] = tk.StringVar(value="hugs" if Path(str(default)).name == "hugs_cat.txt" else "auto")
             self.fields[side+"_selector"] = tk.StringVar(value="")
         self.pending_info = tk.StringVar(value="")
-        intro = ttk.Label(self.import_page, wraplength=270, text=(
-            "Add catalogs opens the import window: choose one or more files, check how they are read and assign "
-            "their column roles once for all of them. The first catalog of a session becomes the reference."))
-        intro.pack(anchor="w", pady=(4, 10))
-        add = self._button(self.import_page, "Add catalogs…", self.open_import, style="Accent.TButton")
-        add.pack(fill="x")
-        hint(add, "Open the import window (also File → Add catalogs…, Ctrl+O, or Add… in the sidebar).", self)
+        ttk.Label(self.import_page, text="Column roles", style="Heading.TLabel").pack(anchor="w", pady=(4, 6))
+        ttk.Label(self.import_page, wraplength=270, text=(
+            "No catalogs yet. Add catalogs… (below, in the sidebar or Ctrl+O) opens the import window: choose one or "
+            "more files, check how they are read and assign their column roles once for all of them. The first "
+            "catalog of a session becomes the reference.")).pack(anchor="w", pady=(0, 10))
         ttk.Label(self.import_page, wraplength=270, style="Subtitle.TLabel", text=(
-            "Right-click a catalog in the sidebar to make it the reference, edit its column roles, export it or "
-            "remove it. Column roles of loaded catalogs can be changed on the next page.")).pack(anchor="w", pady=(10, 0))
+            "Once loaded, the column roles appear here. Right-click a catalog in the sidebar to make it the "
+            "reference, edit its column roles, export it or remove it.")).pack(anchor="w")
         self._button(sidebar.footer, "Add catalogs…", self.open_import, style="Accent.TButton").pack(fill="x")
         self._button(sidebar.footer, "Large catalogs / disk workflow…", self.open_large_catalogs).pack(fill="x", pady=(5,0))
         from .gui_columns import ColumnRoleEditor
         self.column_editor = ColumnRoleEditor(self, self.roles_page)
+        self._show_setup(self.import_page)
         def setup_help():
-            try:
-                tab=self.catalog_setup.index(f"@{self.catalog_setup.winfo_pointerx()-self.catalog_setup.winfo_rootx()},{self.catalog_setup.winfo_pointery()-self.catalog_setup.winfo_rooty()}")
-            except tk.TclError:return "Import files first, then assign their column roles."
-            return ("Import: choose files and parsing options, inspect a bounded preview, then load both catalogs. No ID or coordinate mapping is required at this stage." if tab==0 else
-                    "Column roles: available after importing. Assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results.")
+            if not self.roles_page.winfo_manager():
+                return "Import files first (Add catalogs…), then assign their column roles here."
+            return "Column roles: assign external IDs (optional), sky/native coordinates and units, photometry and sampling priorities here once. Apply changes to update the suite and clear stale analysis results."
         hint(self.catalog_setup,setup_help,self)
         heading = ttk.Frame(main); heading.pack(fill="x")
         ttk.Label(heading, text="Inspect loaded catalogs", style="Heading.TLabel").pack(side="left")
@@ -627,8 +630,7 @@ class CataPackApp:
         self.sync_role_bindings()
         self.refresh_match_frame()
         self.column_editor.refresh()
-        self.catalog_setup.tab(self.roles_page, state="normal")
-        self.catalog_setup.select(self.roles_page)
+        self._show_setup(self.roles_page)
         self.workspace.reset_catalogs()
         self.combinations.use_current()
         self.residuals.data = None
@@ -648,6 +650,11 @@ class CataPackApp:
         renamed = sum(sum(m["original"] != m["name"] for m in cat.metadata.get("column_name_mapping", [])) for cat in catalogs)
         if renamed:
             text += f" · {renamed} column name(s) renamed; see Import setup / preview."
+        mismatched = [catalog_name(cat.metadata.get("path") or "catalog") for cat in catalogs
+                      if cat.metadata.get("names_mismatch")]
+        if mismatched:
+            text += (f" · {', '.join(mismatched)}: the names line does not match the data, so the columns are "
+                     "named column_1, column_2, …; type the names in Import setup / preview → Column names.")
         self.catalog_info.set(text)
 
     def _stash_active(self):
@@ -841,8 +848,7 @@ class CataPackApp:
         self.left = self.right = None
         self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
         self._reset_views()
-        self.catalog_setup.tab(self.roles_page, state="disabled")
-        self.catalog_setup.select(self.import_page)
+        self._show_setup(self.import_page)
         self.catalog_info.set("CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
 
     def _roles_applied(self, left, right, copied=None):
@@ -1639,7 +1645,7 @@ class CataPackApp:
         export.add_command(label="Fields plot…", command=lambda: self.workspace.export())
         file.add_cascade(label="Export", menu=export)
         file.add_separator()
-        file.add_command(label="Exit", accelerator="Alt+F4", command=self._close)
+        file.add_command(label="Exit", accelerator="Alt+F4", command=self.request_close)
         bar.add_cascade(label="File", menu=file, underline=0)
         view = tk.Menu(bar, tearoff=False)
         steps = tk.Menu(view, tearoff=False)
@@ -2001,6 +2007,14 @@ class CataPackApp:
         if not self._guard(self.alignment is not None, "Run alignment first."): return
         path = filedialog.asksaveasfilename(parent=self.root, title="Save model", defaultextension=".json", filetypes=[("CataPack model", "*.json")])
         if path: self._start("Saving model…", lambda: self.alignment.model.save(path, overwrite=True), lambda _: None)
+
+    def request_close(self):
+        """Window X, Alt+F4 and File → Exit: ask before closing (a running step asks its own question)."""
+        if not self.busy and not messagebox.askokcancel(
+                "Close CataPack", "Are you sure you want to close CataPack?\n\nResults that were not exported or "
+                "saved are lost.", icon="warning", parent=self.root):
+            return
+        self._close()
 
     def _close(self):
         if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "

@@ -31,10 +31,10 @@ def test_one_post_import_assignment_drives_all_consumers(tk_root,tmp_path,monkey
             longitude=sky[:,0],latitude=sky[:,1],phot=15+np.arange(30)*.1+offset,unc=np.full(30,.05))).to_csv(tmp_path/f"{side}.csv",index=False)
     app=CataPackApp(tk.Toplevel(tk_root),paths=(tmp_path/"a.csv",tmp_path/"b.csv"),settings_path=tmp_path/"prefs.json")
     try:
-        assert app.catalog_setup.tab(app.roles_page,"state")=="disabled"
+        assert not app.roles_page.winfo_manager() and app.import_page.winfo_manager()
         assert app.column_editor.apply_button.instate(["disabled"])
         app.load_catalogs();wait(app);assert app.last_error is None
-        assert app.catalog_setup.select()==str(app.roles_page)
+        assert app.roles_page.winfo_manager() and not app.import_page.winfo_manager()
         assert app.left.sky is None
         for side in ("left","right"):
             values=dict(id_column="star",spatial="XY",x="det_u",y="det_v",ra="longitude",dec="latitude",

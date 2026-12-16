@@ -70,8 +70,9 @@ smaller than on other systems: say so if it is hard to read.
 ## What to try
 
 - **Import** (File → Add catalogs…): Setup / preview reads column names from a
-  commented header line by itself, and lets you set the names line, lines to skip at
-  the start and end, and the comment character. Check the proposed column roles,
+  commented header line by itself, warns when that line has more or fewer names than
+  the data have columns, and lets you type the column names, set the names line,
+  lines to skip at the start and end, and the comment character. Check the proposed column roles,
   including band-named magnitudes such as `g`, `r_psf`, `F606W`.
 - **Alignment → Auto-align** (and **Auto-align all**): degree, tolerance and method
   chosen from the data, also with tight starting tolerances, partial overlaps and

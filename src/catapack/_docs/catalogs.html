@@ -257,8 +257,8 @@
 <h1>Importing catalogs and assigning roles<a class="headerlink" href="#importing-catalogs-and-assigning-roles" title="Link to this heading">¶</a></h1>
 <section id="the-import-window">
 <h2>The import window<a class="headerlink" href="#the-import-window" title="Link to this heading">¶</a></h2>
-<p><strong>Add catalogs…</strong> (Catalogs step, <em>Add…</em> in the sidebar, or <em>File → Add catalogs…</em>,
-Ctrl+O) opens one import window for any number of files. In a new session the
+<p><strong>Add catalogs…</strong> (below the Catalogs step's panel, <em>Add…</em> in the sidebar, or
+<em>File → Add catalogs…</em>, Ctrl+O) opens one import window for any number of files. In a new session the
 <strong>first file becomes the reference</strong>, the system into which every comparison is
 registered: for pixel-to-sky work put the astrometrized catalog first (use <em>Move
 up / Move down</em>). Later imports add comparisons to the current reference. Import
@@ -333,7 +333,7 @@ Always review them.</p>
 <p>Select a file to see and edit its own roles; edits are kept per file. Columns that a
 file does not have are left blank when roles are copied. Files whose columns do not
 fit their roles keep their detected roles and are listed
-after the import; adjust them in Catalogs → Column roles. Right-click a catalog in
+after the import; adjust them in the Catalogs step's Column roles panel. Right-click a catalog in
 the sidebar to <strong>make it the reference</strong> (all alignments, matches and WCS solutions
 are cleared, since they are relative to the reference), edit its roles, export it or
 remove it. <strong>Remove</strong> (sidebar button or menu) acts on the selected catalog: removing
@@ -349,7 +349,14 @@ text header labels are disambiguated; select the displayed names after loading.<
 <p>Many astronomical tables keep the column names in a commented line above the data
 (<code class="docutils literal notranslate"><span class="pre">#</span>&#160; <span class="pre">n</span>&#160; <span class="pre">RA</span>&#160; <span class="pre">Dec</span>&#160; <span class="pre">g</span>&#160; <span class="pre">r</span></code>). With <strong>Header: Auto</strong> the last non-empty comment line before
 the data supplies the names when it has exactly one distinct, non-numeric label per
-column; the preview reports the line it used. Otherwise <strong>Setup / preview…</strong> offers:</p>
+column; the preview reports the line it used.</p>
+<p>A names line whose number of names differs from the number of data columns (for
+example 25 names over 24 columns, because one name has no data) is <strong>never applied</strong>:
+every name after the extra one would land on the wrong column, so that RA could hold
+the declinations. CataPack names the columns <code class="docutils literal notranslate"><span class="pre">column_1</span></code>, <code class="docutils literal notranslate"><span class="pre">column_2</span></code>, … instead and
+shows a warning in the preview and on the Catalogs page. Loading still works: type
+the names in <strong>Column names</strong>, or correct the line in the file.</p>
+<p>Otherwise <strong>Setup / preview…</strong> offers:</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -367,14 +374,17 @@ column; the preview reports the line it used. Otherwise <strong>Setup / preview�
 <tr class="row-even"><td><p>Skip last lines</p></td>
 <td><p>Non-blank lines at the end that are not data, such as a totals line</p></td>
 </tr>
-<tr class="row-odd"><td><p>Comment character</p></td>
+<tr class="row-odd"><td><p>Column names</p></td>
+<td><p>Names typed by hand, separated by commas (or spaces when there is no comma), one per data column from left to right. A names line in the file is then skipped as a comment, or when it is clearly not data. Fewer names than data columns is an error; more names leave the last columns empty, with a warning</p></td>
+</tr>
+<tr class="row-even"><td><p>Comment character</p></td>
 <td><p>Default <code class="docutils literal notranslate"><span class="pre">#</span></code>. Lines starting with it are skipped before the data; in whitespace tables the rest of a line after it is ignored. Leave it empty if it can occur in the data</p></td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>From Python the same options are <code class="docutils literal notranslate"><span class="pre">header_line</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_lines</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_footer</span></code> and
-<code class="docutils literal notranslate"><span class="pre">comment</span></code> of <code class="docutils literal notranslate"><span class="pre">read_catalog</span></code>/<code class="docutils literal notranslate"><span class="pre">open_catalog</span></code>; they are kept in the catalog metadata so
+<p>From Python the same options are <code class="docutils literal notranslate"><span class="pre">header_line</span></code>, <code class="docutils literal notranslate"><span class="pre">names</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_lines</span></code>, <code class="docutils literal notranslate"><span class="pre">skip_footer</span></code>
+and <code class="docutils literal notranslate"><span class="pre">comment</span></code> of <code class="docutils literal notranslate"><span class="pre">read_catalog</span></code>/<code class="docutils literal notranslate"><span class="pre">open_catalog</span></code>; they are kept in the catalog metadata so
 that recipes and sessions read the file the same way.
 Fixed-width, mixed-section or arbitrarily nested binary files are not universally
 readable merely because their extension matches a supported format.</p>
@@ -395,7 +405,7 @@ record array. This field is not the path of a second file.</p>
 </section>
 <section id="column-roles">
 <h2>Column roles<a class="headerlink" href="#column-roles" title="Link to this heading">¶</a></h2>
-<p>After loading, <strong>Catalogs → Column roles</strong> offers selectors populated from the
+<p>After loading, the Catalogs step's <strong>Column roles</strong> panel offers selectors populated from the
 actual columns. Configure both catalogs and click <strong>Apply column roles</strong>. Merely
 changing a selector does not apply the draft. Invalid assignments do not replace
 the previous valid configuration. Applying roles clears analyses tied to old roles.</p>

@@ -198,6 +198,13 @@ def test_mixed_sky_pixel_display_before_and_after_manual_alignment(app, referenc
     assert np.isfinite(w.plot_points["left"]).all()
     assert np.isnan(w.plot_points["right"]).all()
     assert w.display_mode.get() == ("RA/Dec" if reference_is_sky else "Columns")
+    if reference_is_sky:
+        # Columns: a celestial-only reference has no native points, the comparison is still shown.
+        w.display_mode.set("Columns"); w.render()
+        assert np.isnan(w.plot_points["left"]).all()
+        np.testing.assert_allclose(w.plot_points["right"], pixel)
+        assert "only celestial coordinates" in w.display_note and w.ax.get_xlabel().startswith("x ")
+        w.display_mode.set("RA/Dec"); w.render()
     for i in (0, 3, 7, 11):
         w.add_by_identity(f"s{i}", f"s{i}")
     w.fit_manual()
@@ -321,3 +328,23 @@ def test_remove_acts_on_the_selected_catalog(app, monkeypatch):
     assert app.comparisons == [] and app.left is not None
     app.remove_catalog("ref")
     assert app.left is None and app.catalog_list.tree.get_children() == ()
+
+
+def test_closing_the_window_asks_first(tk_root, tmp_path, monkeypatch):
+    import tkinter as tk
+    from tkinter import messagebox
+    from catapack.gui import CataPackApp
+    asked, answer = [], [False]
+    monkeypatch.setattr(messagebox, "askokcancel", lambda title, message, **k: asked.append(title) or answer[0])
+    window = tk.Toplevel(tk_root)
+    app = CataPackApp(window, settings_path=tmp_path/"prefs.json")
+    try:
+        assert "request_close" in window.protocol("WM_DELETE_WINDOW")
+        app.request_close()  # Cancel keeps CataPack open
+        assert asked == ["Close CataPack"] and window.winfo_exists()
+        answer[0] = True
+        app.request_close()
+        assert asked == ["Close CataPack"]*2 and not window.winfo_exists()
+    finally:
+        if window.winfo_exists():
+            app._close()

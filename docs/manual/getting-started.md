@@ -66,8 +66,8 @@ catapack align tutorial-run/detector.csv tutorial-run/reference.csv --reference-
 
 1. Choose **Add catalogs…** and add `reference.csv` and `detector.csv`, with the
    reference first. Keep Profile `auto` and HDU / dataset blank, and **Import**.
-2. Open **Column roles**. For the reference, select Sky, assign `ra` and `dec` in
-   degrees; optionally assign `star` as ID. For the comparison select XY, assign
+2. In the **Column roles** panel of the Catalogs step, for the reference, select
+   Sky, assign `ra` and `dec` in degrees; optionally assign `star` as ID. For the comparison select XY, assign
    `x`, `y`, and native unit `pixel`; leave RA/Dec and external ID blank. Assign
    `mag` and `err` as magnitude and uncertainty for both. **Apply column roles**.
    (When all files share the same columns, assign the roles once in the import
@@ -113,7 +113,7 @@ The window is organized as a numbered workflow. The sidebar lists the steps
 (Catalogs, Fields & pairs, Alignment, Matching, Residuals, Combination); hover
 over a step for its purpose and prerequisites, or press Ctrl+1…6. Below them the sidebar lists the session catalogs; drag its right edge to widen it (the width is remembered). The menu bar holds
 **File** (Add catalogs… Ctrl+O, large-catalog workflow, combination recipes,
-Export), **View** (step, **Theme**: Dark, Light or Midnight Sky Blues, **Text size** 100–150% applied to
+Export, Exit; closing the window asks for confirmation first), **View** (step, **Theme**: Dark, Light or Midnight Sky Blues, **Text size** 100–150% applied to
 controls, tables and plots; both saved locally) and **Help** (help for the current
 step F1, manual, log folder, About). On Windows each monitor's scaling is applied automatically, so the
 window stays sharp and keeps its apparent size when moved between screens with
