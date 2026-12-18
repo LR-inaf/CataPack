@@ -108,6 +108,8 @@ names ending in `_ERR` are reserved for them.
 Legacy physical-column references such as `C2_1` refer to columns by input/physical
 position; prefer named references for readable new recipes. Missing values,
 clipping and minimum counts affect statistics; turn on **Detail columns** to inspect them.
+Repeated missing-value markers such as 99.999 in magnitude and uncertainty columns are
+missing values, never measurements (see [Catalogs](catalogs.md)).
 
 The result holds `object_id`, each catalog's source ID (`a.__id`, `b.__id` …), your
 output columns and their `_ERR` uncertainties. **Detail columns** (saved with the

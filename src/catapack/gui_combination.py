@@ -17,6 +17,7 @@ from .io import read_catalog
 from .matching import crossmatch
 from .gui_help import help_tree, COMMON_HELP, hint, field_help
 from .gui_complete import ExpressionCompleter
+from .gui_roles import with_placeholders
 
 # Form operations: the reduction each one wraps around the column list (None: written as is).
 OPERATIONS = {"Expression": None, "First valid": None, "Mean": "AVE", "Weighted mean": "WAVE", "Median": "MEDIAN",
@@ -643,6 +644,8 @@ class CombinationWorkspace:
                 self.update_references()
                 self.app.column_editor.refresh()
                 self.app.choose_columns()
-            self.app._start("Loading additional catalog…", lambda: read_catalog(path, **options), accept)
+            def read():
+                return with_placeholders(read_catalog(path, **options))[0]
+            self.app._start("Loading additional catalog…", read, accept)
         ttk.Button(box, text="Load catalog", command=load, style="Accent.TButton").pack(anchor="e", pady=12)
         help_tree(box, self.app, COMMON_HELP)

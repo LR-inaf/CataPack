@@ -23,6 +23,7 @@ from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
+from .gui_roles import with_placeholders
 from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
 from .alignment import MAX_DEGREE
 from .tuning import DEFAULT_MAX_DEGREE
@@ -263,7 +264,7 @@ class CataPackApp:
         page.pack(fill="both", expand=True)
 
     def _catalog_ui(self, paths):
-        self.catalog_info = tk.StringVar(value="CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
+        self.catalog_info = tk.StringVar(value="CSV, TSV, TXT, FITS, Parquet and HDF5. Input files are preserved.")
         self.catalog_layout = InspectorWorkspace(self.catalog_tab, self.colors)
         self.catalog_layout.pack(fill="both", expand=True)
         sidebar, main = self.catalog_layout.inspector, self.catalog_layout.main
@@ -581,15 +582,19 @@ class CataPackApp:
         missing = [p for p, _ in configs if not Path(p).is_file()]
         if not self._guard(not missing, "File not found: " + "; ".join(missing[:3]) + (" …" if len(missing) > 3 else "")): return
         def operation():
-            catalogs = []
+            catalogs, masked = [], []
             for path, options in configs:
                 if self.cancel_event.is_set(): raise CancelledError("Loading cancelled.")
-                catalogs.append(read_catalog(path, **options))
-            return catalogs
-        def accept(catalogs):
+                catalog, notes = with_placeholders(read_catalog(path, **options))
+                catalogs.append(catalog); masked += [f"{catalog_name(path)}: {note}" for note in notes]
+            return catalogs, masked
+        def accept(value):
+            catalogs, masked = value
             self._accept_catalogs(catalogs, names=[catalog_name(p) for p, _ in configs],
                                   sources=[{"path": p, "options": o} for p, o in configs])
             self.pending_comparisons = []; self._update_pending_info()
+            if masked:
+                self.status.set("Catalogs loaded. " + "; ".join(masked[:4]) + (" …" if len(masked) > 4 else "") + ".")
         self._start("Loading catalogs...", operation, accept)
 
     def _accept_catalogs(self, catalogs, *, names=None, sources=None):
@@ -748,12 +753,14 @@ class CataPackApp:
         def accept(loaded):
             self._stash_active()
             taken = {self.reference_name, *(e.name for e in self.comparisons)}
-            skipped = []
+            skipped, masked = [], []
             for path, cat in loaded:
                 try:
                     cat = copy_roles(template, cat)
                 except (ValueError, KeyError) as exc:
                     skipped.append(f"{catalog_name(path)} ({exc})")
+                cat, notes = with_placeholders(cat)
+                masked += [f"{catalog_name(path)}: {note}" for note in notes]
                 name = unique_name(catalog_name(path), taken); taken.add(name)
                 self.comparisons.append(CatalogEntry(name, cat, {"path": path, "options": self._catalog_options(path)}))
             self.catalog_list.refresh(); self._update_catalog_info()
@@ -761,6 +768,8 @@ class CataPackApp:
             message = f"Added {len(loaded)} comparison catalog{'s' if len(loaded) != 1 else ''}; roles copied from {self.comparisons[self.active].name}."
             if skipped:
                 message += " Assign roles individually for: " + "; ".join(skipped[:4]) + (" …" if len(skipped) > 4 else "")
+            if masked:
+                message += " " + "; ".join(masked[:4]) + (" …" if len(masked) > 4 else "") + "."
             self.status.set(message)
         self._start("Adding catalogs…", operation, accept)
 
@@ -849,7 +858,7 @@ class CataPackApp:
         self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
         self._reset_views()
         self._show_setup(self.import_page)
-        self.catalog_info.set("CSV, TSV, FITS, Parquet, HDF5 and HUGS text. Input files are preserved.")
+        self.catalog_info.set("CSV, TSV, TXT, FITS, Parquet and HDF5. Input files are preserved.")
 
     def _roles_applied(self, left, right, copied=None):
         """Install re-roled catalogs, clearing only the results they invalidate."""

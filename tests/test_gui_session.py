@@ -195,7 +195,9 @@ def test_import_window_applies_roles_to_every_file_and_reports_exceptions(tk_roo
         assert app.last_error is None and app.reference_name == "ref.csv"
         assert [e.name for e in app.comparisons] == ["c1.csv", "odd.csv"]
         roles = {e.name: ColumnRoles.from_catalog(e.catalog) for e in app.comparisons}
-        assert roles["c1.csv"].band == "V" and roles["c1.csv"].priority_exclude == "0"
+        # The repeated 0 marker is missing (0.15.1), so nothing is left to ignore in sampling.
+        assert roles["c1.csv"].band == "V" and roles["c1.csv"].priority_exclude == ""
+        assert all(e.catalog.table["mag"].isna().sum() == 10 for e in app.comparisons)
         assert roles["odd.csv"].band == "" and "odd.csv" in app.status.get()
         assert ColumnRoles.from_catalog(app.left).x == "x" and ColumnRoles.from_catalog(app.left).band == "V"
         # A second import adds comparisons and can start from a loaded catalog's roles.

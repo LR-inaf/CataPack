@@ -1,5 +1,5 @@
 """Shared catalog-level spatial and photometric declarations for the GUI."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 import re
 import numpy as np
 import pandas as pd
@@ -99,8 +99,9 @@ def suggest_roles(columns):
     error = next((c for c in errors if stem and stem in keys[c]), errors[0] if magnitude and errors else "")
     return {"x": x, "y": y, "ra": ra, "dec": dec, "magnitude": magnitude, "error": error}
 
-# Exact values that catalogs commonly use for "missing magnitude".
-SENTINELS = (0., 99., 99.9, 99.99, 99.999, 99.9999, -99., -99.9, -99.99, -99.999, -99.9999, 999., -999., 9999., -9999.)
+# Exact values that catalogs commonly use for a missing magnitude or uncertainty.
+SENTINELS = (0., 99., 99.9, 99.99, 99.999, 99.9999, -99., -99.9, -99.99, -99.999, -99.9999, 999., -999., 9999., -9999.,
+             9.999, 9.9999)  # DAOPHOT writes 9.9999 for a missing uncertainty
 
 
 def suggest_sentinels(values, *, fraction=.005, minimum=5):
@@ -108,7 +109,7 @@ def suggest_sentinels(values, *, fraction=.005, minimum=5):
 
     Physical magnitudes are almost never repeated exactly thousands of times;
     such values (e.g. 0.0000 in HST catalogs) would otherwise rank first in the
-    initialization sample. Used only to pre-fill Ignore priority values.
+    initialization sample, and averaged as measurements in combinations.
     """
     values = np.asarray(values, float)
     values = values[np.isfinite(values)]
@@ -116,6 +117,68 @@ def suggest_sentinels(values, *, fraction=.005, minimum=5):
         return []
     limit = max(minimum, fraction*len(values))
     return [s for s in SENTINELS if np.count_nonzero(values == s) >= limit]
+
+
+def photometric_columns(columns):
+    """Columns named like magnitudes or their uncertainties, by the same rules as suggest_roles.
+
+    Positions (x, y, RA, Dec) are excluded even when named like a band ("y").
+    An uncertainty is a column with an error word whose other words name a band
+    (F606W_err, e_g, sig_V_psf) or that contains a "mag" word (magerr, e_Vmag).
+    """
+    columns = [str(c) for c in columns]
+    roles = suggest_roles(columns)
+    positions = {roles[k] for k in ("x", "y", "ra", "dec")}
+    words = ("e", "err", "error", "errors", "sig", "sigma", "unc", "uncertainty", "rms")
+
+    def photometric(c):
+        tokens = _tokens(c)
+        if any(t.startswith(("flag", "lim")) for t in tokens):
+            return False
+        if any(_is_magnitude(t) for t in tokens) or _band_magnitude(c):
+            return True
+        parts = [t for t in re.split(r"[^0-9A-Za-z]+", re.sub(r"\[[^\]]*\]", "", c)) if t]
+        rest = [t for t in parts if t.lower() not in words]
+        return _is_error(tokens) and len(rest) < len(parts) and bool(rest) and _band_magnitude("_".join(rest))
+    return [c for c in columns if c not in positions and photometric(c)]
+
+
+def mask_placeholders(catalog, columns):
+    """Treat repeated missing-value markers in these numeric columns as missing.
+
+    Returns (catalog, found) with found = {column: (values, rows)}. The markers are
+    added to metadata["null_values"], so that sources replayed from a saved recipe
+    read them as missing too. The input catalog is not changed; without markers it
+    is returned as is. Columns kept as text (exact digits) stay text, with the
+    markers missing.
+    """
+    found, hits = {}, {}
+    for column in dict.fromkeys(c for c in columns if c):
+        if column not in catalog.table:
+            continue
+        series = catalog.table[column]
+        if not (pd.api.types.is_numeric_dtype(series.dtype) or pd.api.types.is_string_dtype(series.dtype)):
+            continue
+        values = pd.to_numeric(series, errors="coerce").to_numpy(float, na_value=np.nan)
+        markers = suggest_sentinels(values)
+        if markers:
+            hits[column] = np.isin(values, markers)
+            found[column] = (markers, int(hits[column].sum()))
+    if not found:
+        return catalog, found
+    rules = {k: list(v) for k, v in (catalog.metadata.get("null_values") or {}).items()}
+    for column, (markers, _) in found.items():
+        rules[column] = list(dict.fromkeys([*rules.get(column, []), *markers]))
+    table = catalog.table.copy()
+    for column, hit in hits.items():
+        series = table[column]
+        table[column] = (series.astype(float) if pd.api.types.is_numeric_dtype(series.dtype) else series).mask(hit)
+    return replace(catalog, table=table, metadata={**catalog.metadata, "null_values": rules}), found
+
+
+def describe_placeholders(found):
+    """'F606W_mag: 99.999 treated as missing (20 rows)' for each masked column."""
+    return [f"{c}: {format_values(m)} treated as missing ({n} rows)" for c, (m, n) in found.items()]
 
 
 def format_values(values):
@@ -262,3 +325,11 @@ class ColumnRoles:
         if self.priority_exclude.strip() and self.priority_exclude.strip().lower()!="none":sampling+=f" (ignore {self.priority_exclude})"
         band=f" [{self.band}]" if self.band.strip() else ""
         return f"{spatial} · photometry: {self.magnitude or 'not assigned'}{band} · sampling: {sampling}"
+
+
+def with_placeholders(catalog):
+    """Missing-value markers in magnitude and uncertainty columns become missing; return (catalog, notes)."""
+    roles = ColumnRoles.from_catalog(catalog)
+    columns = [*photometric_columns(c for c in catalog.table if c != catalog.id_column), roles.magnitude, roles.error]
+    catalog, found = mask_placeholders(catalog, columns)
+    return catalog, describe_placeholders(found)

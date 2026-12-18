@@ -12,6 +12,19 @@ from . import (Catalog, CataPackError, SkyColumns, crossmatch, read_catalog, wri
                align, transform, project_sky, combine_photometry)
 
 
+def _measurements(catalog, columns):
+    """Float values of these columns, repeated missing-value markers (99.999 ...) as NaN; notes on stderr."""
+    from .gui_roles import describe_placeholders, mask_placeholders
+    masked, found = mask_placeholders(catalog, columns)
+    for note in describe_placeholders(found):
+        print(note, file=sys.stderr)
+    return masked.table[list(columns)].to_numpy(float, na_value=np.nan)
+
+
+def _priority(catalog, column):
+    return _measurements(catalog, [column])[:, 0] if column else None
+
+
 def _probabilistic_arguments(args, comparison):
     """alpha and model options for --policy probabilistic (nothing otherwise)."""
     if args.policy != "probabilistic":
@@ -180,8 +193,8 @@ def main(argv=None):
                 moving_columns=(args.moving_x, args.moving_y), tolerance=args.tolerance,
                 sip_degree=args.sip_degree, validation_threshold=args.validation_threshold, strategy=args.strategy,
                 max_stars=args.max_stars,
-                moving_priority=moving.table[args.moving_priority].to_numpy(float,na_value=np.nan) if args.moving_priority else None,
-                reference_priority=reference.table[args.reference_priority].to_numpy(float,na_value=np.nan) if args.reference_priority else None)
+                moving_priority=_priority(moving, args.moving_priority),
+                reference_priority=_priority(reference, args.reference_priority))
             solution.write(args.output)
             write_catalog(solution.transform(moving), Path(args.output)/"calibrated.parquet")
             print(json.dumps(solution.validation, indent=2))
@@ -225,8 +238,8 @@ def main(argv=None):
             if args.command == "combine":
                 if args.errors and len(args.errors) != len(args.columns):
                     raise CataPackError("Supply one error column per magnitude column.")
-                result = combine_photometry(catalog.table[args.columns].to_numpy(float, na_value=np.nan),
-                         errors=catalog.table[args.errors].to_numpy(float, na_value=np.nan) if args.errors else None,
+                result = combine_photometry(_measurements(catalog, args.columns),
+                         errors=_measurements(catalog, args.errors) if args.errors else None,
                          space=args.space, sigma=args.sigma, min_count=args.min_count)
                 table = result.table.copy()
                 table.insert(0, "id", catalog.table[catalog.id_column].to_numpy())
@@ -275,8 +288,8 @@ def main(argv=None):
                 max_stars=args.max_stars, max_trials=args.max_trials, strategy=args.strategy,
                 rejection=args.rejection, workers=args.workers,
                 initial_model=PlateTransform.load(args.initial_model) if args.initial_model else None,
-                moving_priority=moving.table[args.moving_priority].to_numpy(float, na_value=np.nan) if args.moving_priority else None,
-                reference_priority=reference.table[args.reference_priority].to_numpy(float, na_value=np.nan) if args.reference_priority else None,
+                moving_priority=_priority(moving, args.moving_priority),
+                reference_priority=_priority(reference, args.reference_priority),
                 auto_align=args.auto, max_degree=args.max_degree)
             result, output = registered.alignment, registered.catalog
             write_catalog(output, args.output, overwrite=args.overwrite)
