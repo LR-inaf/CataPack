@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 from .catalog import SkyColumns
 import numpy as np
-from .gui_roles import ColumnRoles, suggest_sentinels, format_values
+from .gui_roles import ColumnRoles, describe_placeholders, format_values, mask_placeholders, suggest_sentinels
 from .gui_help import hint, field_help
 from .gui_session import copy_roles
 
@@ -19,7 +19,7 @@ def apply_roles(app,mappings,*,copy_to_all=False,notes=()):
     app._stash_active()
     others=[(i,e.catalog) for i,e in enumerate(app.comparisons) if i!=app.active] if copy_to_all else []
     def operation():
-        updated={}
+        updated,masked={},[]
         for key,cat in catalogs.items():
             mapping=dict(mappings[key]); roles=mapping.pop("roles",None)
             new=cat.with_columns(**mapping)
@@ -27,14 +27,20 @@ def apply_roles(app,mappings,*,copy_to_all=False,notes=()):
                 roles=asdict(ColumnRoles.from_catalog(new))
                 if roles["spatial"]=="Sky" and new.sky is None:
                     roles["spatial"]="XY" if roles["x"] and roles["y"] else "None"
+            # Declared magnitude/uncertainty columns: repeated markers are missing, not measurements.
+            new,found=mask_placeholders(new,[roles["magnitude"],roles["error"]])
+            masked.extend(describe_placeholders(found))
             updated[key]=ColumnRoles(**roles).apply(new)
         copied,skipped={},[]
         for index,cat in others:
-            try:copied[index]=copy_roles(updated["right"],cat)
+            try:
+                target=copy_roles(updated["right"],cat);declared=ColumnRoles.from_catalog(target)
+                target,found=mask_placeholders(target,[declared.magnitude,declared.error])
+                masked.extend(describe_placeholders(found));copied[index]=target
             except (ValueError,KeyError) as exc:skipped.append((index,str(exc)))
-        return updated,copied,skipped
+        return updated,copied,skipped,masked
     def accept(value):
-        updated,copied,skipped=value
+        updated,copied,skipped,masked=value
         app._roles_applied(updated["left"],updated["right"],copied)
         app.combinations.extra_catalogs={k[6:]:c for k,c in updated.items() if k.startswith("extra:")}
         app.combinations.update_references();app.column_editor.refresh()
@@ -44,7 +50,8 @@ def apply_roles(app,mappings,*,copy_to_all=False,notes=()):
             if skipped:
                 names=[f"{app.comparisons[i].name} ({error})" for i,error in skipped]
                 message+=" Not compatible, assign individually: "+"; ".join(names[:4])+(" …" if len(names)>4 else "")
-        if notes:message+=" "+"; ".join(notes)+"."
+        shown=[*notes,*dict.fromkeys(masked)]
+        if shown:message+=" "+"; ".join(shown)+"."
         app.status.set(message)
     app._start("Applying column roles…",operation,accept)
 

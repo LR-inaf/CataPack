@@ -229,13 +229,24 @@ def _spellings(values):
 
 
 def _mask_numeric_nulls(table, rules):
-    """Mask numeric markers by value, whatever their spelling in the file or the pandas version."""
+    """Mask numeric markers by value, whatever their spelling in the file or the pandas version.
+
+    Columns kept as text (exact digits) are compared by numeric value too, so that
+    "99.9990" or "+99.999" is missing like 99.999, and stay text.
+    """
     for column, values in (rules or {}).items():
         numbers = [float(v) for v in values if isinstance(v, (int, float, np.integer, np.floating))]
-        if column in table and numbers and pd.api.types.is_numeric_dtype(table[column].dtype):
-            hit = table[column].isin(numbers).to_numpy(dtype=bool, na_value=False)
+        if column not in table or not numbers:
+            continue
+        series = table[column]
+        if pd.api.types.is_numeric_dtype(series.dtype):
+            hit = series.isin(numbers).to_numpy(dtype=bool, na_value=False)
             if hit.any():
-                table[column] = table[column].astype(float).mask(hit)
+                table[column] = series.astype(float).mask(hit)
+        elif pd.api.types.is_string_dtype(series.dtype):
+            hit = pd.to_numeric(series, errors="coerce").isin(numbers).to_numpy(dtype=bool, na_value=False)
+            if hit.any():
+                table[column] = series.mask(hit)
     return table
 
 

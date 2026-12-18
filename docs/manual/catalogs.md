@@ -144,6 +144,22 @@ are pre-filled in *Ignore priority values* and reported; edit them, or type `non
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.
 
+**Missing-value markers in magnitudes and uncertainties.** When a catalog is loaded,
+and when Column roles are applied, the same markers (`0`, `±99`, `±99.9`, `±99.99`,
+`±99.999`, `±99.9999`, `±999`, `±9999`, and `9.999`/`9.9999` used for missing
+uncertainties) become **missing values** if they are repeated exactly in at least
+0.5% of the rows (and five rows) of a magnitude or uncertainty column. These are the
+declared Magnitude and Uncertainty columns and any column named like one (`F606W_mag`,
+`MAG_AUTO`, `phot_g_mean_mag`, `g_psf`, `e_g`, `F606W_err`). Missing values never
+enter averages or other combination statistics: before 0.15.1, `WAVE` of 19.0 and a
+99.999 marker returned 59.4995. The status line reports each column and how many
+rows were affected, and saved recipes read the same markers as missing when they are
+replayed. Other columns (flags, sharpness, counts) are never changed.
+
+In Python, declare the markers when reading: `read_catalog(path,
+null_values={"F606W_mag": [99.999]})`. The command line applies the same detection to
+`combine --columns/--errors` and to `--*-priority` columns, and reports it on stderr.
+
 **Positional uncertainty** declares position errors in whatever convention the
 catalog uses, distinct from the magnitude uncertainty:
 

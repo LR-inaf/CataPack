@@ -18,7 +18,7 @@ import numpy as np
 from .catalog import SkyColumns
 from .errors import CatalogError
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
-from .gui_roles import ColumnRoles, format_values, suggest_sentinels
+from .gui_roles import ColumnRoles, format_values, suggest_sentinels, with_placeholders
 from .gui_session import catalog_name
 
 DETECTED = "Detected from this file"
@@ -426,6 +426,8 @@ class ImportDialog:
                         catalog = apply_role_values(catalog, detect_roles(list(catalog.table)))
                     except (CatalogError, ValueError, KeyError):
                         pass
+                catalog, masked = with_placeholders(catalog)
+                notes += [f"{catalog_name(path)}: {note}" for note in masked]
                 catalog, note = with_sentinels(catalog)
                 if note:
                     notes.append(f"{catalog_name(path)}: {note}")
