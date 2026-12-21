@@ -3,15 +3,15 @@ import re
 import tomllib
 
 import pytest
+from test_config import field, write
 
 from catapack.config import load_config
 from catapack.config_text import default_config_text, format_config, toml_value
 from catapack.parameters import PARAMETERS
-from test_config import field, write
 
 
 def section_text(text, name):
-    found = re.search(rf"^\[{name}\]\n(.*?)(?=^\[|\Z)", text, re.S | re.M)
+    found = re.search(rf"^\[{name}\]\n(.*?)(?=^\[|\Z)", text, re.DOTALL | re.MULTILINE)
     assert found, name
     return found.group(1)
 
@@ -22,7 +22,7 @@ def test_default_file_is_valid_toml_and_complete():
     data = tomllib.loads(text)
     assert data["format"] == 1 and data["run"]["steps"] == ["align", "match", "combine"]
     for p in PARAMETERS:
-        assert re.search(rf"^#? ?{p.name} =", section_text(text, p.section), re.M), p.key
+        assert re.search(rf"^#? ?{p.name} =", section_text(text, p.section), re.MULTILINE), p.key
     assert "roles.magnitude" in text and "read.null_values" in text and "[[catalog]]" in text
 
 
