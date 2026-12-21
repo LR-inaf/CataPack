@@ -71,6 +71,11 @@ Many astronomical tables keep the column names in a commented line above the dat
 the data supplies the names when it has exactly one distinct, non-numeric label per
 column; the preview reports the line it used.
 
+Lines marked **`#N`** (as in IRAF/DAOPHOT text output, `#N ID XCENTER YCENTER MAG`)
+always give the names, and the `N` is not a column name. Names may continue over
+several `#N … \` lines; the `#U` (units) and `#F` (formats) lines that follow are
+skipped. A comment that only begins with N, such as `#Note`, is not a marker.
+
 A names line whose number of names differs from the number of data columns (for
 example 25 names over 24 columns, because one name has no data) is **never applied**:
 every name after the extra one would land on the wrong column, so that RA could hold

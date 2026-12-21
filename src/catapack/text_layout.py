@@ -32,11 +32,29 @@ def numeric(value):
         return False
 
 
+def _names_marker(line, comment):
+    """True for a "#N" names line: the comment character, N, then a space (IRAF/DAOPHOT style)."""
+    text = line.lstrip()
+    return bool(comment) and text.startswith(comment+"N") and text[len(comment)+1:len(comment)+2] in ("", " ", "\t")
+
+
 def _strip_comment(line, comment):
     text = line.strip()
     if comment and text.startswith(comment):
-        text = text[len(comment):].strip()
+        text = text[len(comment)+1 if _names_marker(text, comment) else len(comment):].strip()
     return text
+
+
+def _marked_names(prefix, comment, format, delimiter):
+    """(names, first line number) from "#N" lines, joining "#N ... \\" continuations; None without them."""
+    numbers = [i for i, line in enumerate(prefix) if _names_marker(line, comment)]
+    if not numbers:
+        return None
+    labels = []
+    for i in numbers:
+        text = _strip_comment(prefix[i], comment)
+        labels += _split(text[:-1].rstrip() if text.endswith("\\") else text, format, delimiter)
+    return [v for v in labels if v], numbers[0]+1
 
 
 def _split(text, format, delimiter):
@@ -84,7 +102,9 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
     names; a leading comment character there is removed. With header="auto" and a
     numeric first record, the last non-empty comment line before the data gives
     the names when it has exactly one distinct, non-numeric label per column
-    (e.g. "# id ra dec mag"). skip_lines physical lines at the start and the last
+    (e.g. "# id ra dec mag"); "#N" lines (IRAF/DAOPHOT style, possibly continued
+    with a trailing backslash) take precedence and their N is not a name.
+    skip_lines physical lines at the start and the last
     skip_footer non-blank lines are never read as data.
 
     A names line whose count differs from the data columns is never applied:
@@ -228,10 +248,14 @@ def inspect_text(path, *, format=None, delimiter=None, header="auto", names=None
         has_header = (names is None and not any(numeric(v) for v in records[0])) if header == "auto" else header
         original = list(names) if names is not None else (records[0] if has_header else [f"column_{i+1}" for i in range(width)])
         if header == "auto" and names is None and not has_header and comment:
-            # The last non-empty comment line before the data, as in "# id ra dec mag".
+            # "#N" names lines (IRAF/DAOPHOT), else the last non-empty comment line
+            # before the data, as in "# id ra dec mag".
+            marked = _marked_names(prefix[:skip], comment, format, delimiter)
             number = next((i for i in range(skip-1, -1, -1) if _strip_comment(prefix[i], comment)), None)
+            if marked is not None:
+                labels, number = marked[0], marked[1]-1
             if number is not None and prefix[number].lstrip().startswith(comment):
-                labels = _split(_strip_comment(prefix[number], comment), format, delimiter)
+                labels = labels if marked is not None else _split(_strip_comment(prefix[number], comment), format, delimiter)
                 # A commented names line one or two names off (prose comments are left alone).
                 if len(set(labels)) == len(labels) > 1 and not any(numeric(v) or not v for v in labels) \
                         and abs(len(labels)-width) <= 2:
