@@ -169,8 +169,10 @@ PARAMETERS = (
        exclusive_minimum=True),
     _p("combine", "min_count", int, 1, "Fewest valid measurements that give a combined value", minimum=1),
     # Resources shared by every phase.
-    _p("performance", "working_memory_mb", float, 256.0, "Working memory for blocks, buffers and caches",
-       unit="MiB", minimum=16),
+    _p("performance", "working_memory_mb", float, None,
+       "Working memory for blocks, buffers and caches; empty for automatic: one eighth of the RAM "
+       "(or of the job's memory limit on a shared server), at least 256 MiB",
+       unit="MiB", minimum=0, exclusive_minimum=True, optional=True),
     _p("performance", "rows_per_block", int, None,
        "Rows processed per block; empty to derive it from the working memory", optional=True, minimum=1,
        aliases=("--batch-size",)),

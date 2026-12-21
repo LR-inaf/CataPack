@@ -47,9 +47,9 @@ usage: catapack match [-h] [--left-id LEFT_ID] [--left-ra LEFT_RA]
                       [--false-matches X] [--right-mag RIGHT_MAG]
                       [--max-candidates N] --output OUTPUT
                       [--results-format {csv,txt}] [--overwrite] [--disk]
-                      [--working-memory-mb X] [--workers N] [--plane]
-                      [--radius X] [--unit TEXT] [--left-x LEFT_X]
-                      [--left-y LEFT_Y] [--right-x RIGHT_X]
+                      [--working-memory-mb X] [--rows-per-block N]
+                      [--workers N] [--plane] [--radius X] [--unit TEXT]
+                      [--left-x LEFT_X] [--left-y LEFT_Y] [--right-x RIGHT_X]
                       [--right-y RIGHT_Y]
                       left right
 
@@ -105,8 +105,13 @@ options:
   --overwrite
   --disk                Stream sources and results to a new directory
   --working-memory-mb X
-                        Working memory for blocks, buffers and caches [MiB]
-                        (default 256)
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
   --workers N           Parallel workers (-1 = all processors) (default 1)
   --plane               Match columns already in a common native/registered
                         plane
@@ -153,8 +158,10 @@ options:
                         Rows processed per block; empty to derive it from the
                         working memory
   --working-memory-mb X
-                        Working memory for blocks, buffers and caches [MiB]
-                        (default 256)
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
   --stream              Write a dataset of result blocks without collecting
                         the output
   --part-format {csv,tsv,txt,parquet,fits,hdf5}
@@ -173,6 +180,7 @@ options:
 ```text
 usage: catapack convert [-h] [--id ID] [--profile {hugs}] [--hdu HDU]
                         [--dataset DATASET] [--overwrite]
+                        [--working-memory-mb X] [--rows-per-block N]
                         input output
 
 positional arguments:
@@ -180,20 +188,29 @@ positional arguments:
   output
 
 options:
-  -h, --help         show this help message and exit
+  -h, --help            show this help message and exit
   --id ID
   --profile {hugs}
   --hdu HDU
   --dataset DATASET
   --overwrite
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
 ```
 
 ## combine
 
 ```text
 usage: catapack combine [-h] [--id ID] [--profile {hugs}] [--hdu HDU]
-                        [--dataset DATASET] [--overwrite] --columns COLUMNS
-                        [COLUMNS ...] [--errors ERRORS [ERRORS ...]]
+                        [--dataset DATASET] [--overwrite]
+                        [--working-memory-mb X] [--rows-per-block N] --columns
+                        COLUMNS [COLUMNS ...] [--errors ERRORS [ERRORS ...]]
                         [--space {magnitude,flux}] [--sigma X] [--min-count N]
                         input output
 
@@ -208,6 +225,14 @@ options:
   --hdu HDU
   --dataset DATASET
   --overwrite
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
   --columns COLUMNS [COLUMNS ...]
                         Comparable magnitude columns
   --errors ERRORS [ERRORS ...]
@@ -234,8 +259,9 @@ usage: catapack align [-h] [--moving-id MOVING_ID] [--moving-profile {hugs}]
                       OUTPUT [--model MODEL] [--pairs PAIRS] [--overwrite]
                       [--strategy {triangles,local,auto,icp}]
                       [--rejection {clip,ransac}] [--workers N] [--disk]
-                      [--working-memory-mb X] [--initial-model INITIAL_MODEL]
-                      [--auto] [--max-degree 1-9]
+                      [--working-memory-mb X] [--rows-per-block N]
+                      [--initial-model INITIAL_MODEL] [--auto]
+                      [--max-degree 1-9]
                       moving reference
 
 positional arguments:
@@ -281,8 +307,13 @@ options:
   --workers N           Parallel workers (-1 = all processors) (default 1)
   --disk                Refine source catalogs in a new disk result directory
   --working-memory-mb X
-                        Working memory for blocks, buffers and caches [MiB]
-                        (default 256)
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
   --initial-model INITIAL_MODEL
                         Saved PlateTransform JSON, required by --strategy icp
   --auto                Two-pass Auto-align: the initial tolerance (or
@@ -304,6 +335,7 @@ usage: catapack solve-wcs [-h] [--moving-profile {hugs}]
                           --tolerance X [--sip-degree 2-5]
                           [--validation-threshold X]
                           [--strategy {triangles,local,auto}]
+                          [--working-memory-mb X] [--rows-per-block N]
                           moving reference output
 
 positional arguments:
@@ -330,6 +362,14 @@ options:
                         Holdout p95 limit [arcsec]
   --strategy {triangles,local,auto}
                         Initialization (default auto)
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
 ```
 
 ## docs

@@ -120,8 +120,9 @@ reduced χ², input/used/rejected counts and which measurements were used
 
 Preview the recipe, then **Calculate all** and **Export result** for the full table.
 Objects/block and numeric-work budget alter execution sizing, not object membership.
-Leave Objects/block blank to derive it from the numeric-work budget (256 MiB by
-default); a number typed there takes precedence. On the command line the same pair is
+Leave Objects/block blank to derive it from the working memory (automatic by
+default, see [Working memory](large-catalogs.md#working-memory)); a number typed there
+takes precedence. On the command line the same pair is
 `run-recipe --rows-per-block` (formerly `--batch-size`, still accepted) and
 `--working-memory-mb`.
 Input catalogs, association indices and collected outputs still occupy memory.

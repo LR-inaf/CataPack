@@ -11,6 +11,7 @@ from astropy import units as u
 from . import (Catalog, CataPackError, SkyColumns, crossmatch, read_catalog, write_catalog,
                align, transform, project_sky, combine_photometry)
 from .parameters import add_options
+from .resources import set_working_memory, working_memory_settings
 
 
 def _measurements(catalog, columns):
@@ -69,7 +70,7 @@ def build_parser():
                        help="Result tables as CSV or as space-aligned plain text with a '#' header")
     match.add_argument("--overwrite", action="store_true")
     match.add_argument("--disk", action="store_true", help="Stream sources and results to a new directory")
-    add_options(match, ["performance.working_memory_mb", "performance.workers"])
+    add_options(match, ["performance.working_memory_mb", "performance.rows_per_block", "performance.workers"])
     match.add_argument("--plane",action="store_true",help="Match columns already in a common native/registered plane")
     add_options(match, ["match.radius", "match.unit"], required={"match.radius": False})
     for side in ("left","right"):
@@ -100,6 +101,7 @@ def build_parser():
         cmd.add_argument("--hdu")
         cmd.add_argument("--dataset")
         cmd.add_argument("--overwrite", action="store_true")
+        add_options(cmd, ["performance.working_memory_mb", "performance.rows_per_block"])
     combine.add_argument("--columns", nargs="+", required=True, help="Comparable magnitude columns")
     combine.add_argument("--errors", nargs="+")
     add_options(combine, ["combine.space", "combine.sigma", "combine.min_count"])
@@ -119,7 +121,7 @@ def build_parser():
     alignment.add_argument("--overwrite", action="store_true")
     add_options(alignment, ["align.strategy", "align.rejection", "performance.workers"])
     alignment.add_argument("--disk", action="store_true", help="Refine source catalogs in a new disk result directory")
-    add_options(alignment, ["performance.working_memory_mb"])
+    add_options(alignment, ["performance.working_memory_mb", "performance.rows_per_block"])
     alignment.add_argument("--initial-model", help="Saved PlateTransform JSON, required by --strategy icp")
     alignment.add_argument("--auto", action="store_true",
                            help="Two-pass Auto-align: the initial tolerance (or --tolerance) is the initial search radius; "
@@ -132,7 +134,8 @@ def build_parser():
     add_options(wcs, ["wcs.max_stars"])
     wcs.add_argument("--moving-x", default="x"); wcs.add_argument("--moving-y", default="y")
     wcs.add_argument("--reference-ra", default="ra"); wcs.add_argument("--reference-dec", default="dec")
-    add_options(wcs, ["wcs.pixel_origin", "wcs.tolerance", "wcs.sip_degree", "wcs.validation_threshold", "wcs.strategy"])
+    add_options(wcs, ["wcs.pixel_origin", "wcs.tolerance", "wcs.sip_degree", "wcs.validation_threshold", "wcs.strategy",
+                      "performance.working_memory_mb", "performance.rows_per_block"])
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
     docs.add_argument("topic", nargs="?", default="index", choices=sorted(TOPICS))
@@ -144,6 +147,18 @@ def build_parser():
 def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
+    if not hasattr(args, "working_memory_mb"):
+        return _run(args)
+    # Memory and block size of this command only: restore the caller's settings afterwards.
+    previous = working_memory_settings()
+    set_working_memory(args.working_memory_mb, rows_per_block=args.rows_per_block)
+    try:
+        return _run(args)
+    finally:
+        set_working_memory(previous["working_memory_mb"], rows_per_block=previous["rows_per_block"])
+
+
+def _run(args):
     if args.command == "docs":
         from .documentation import TOPICS, documentation_path, open_documentation
         try:

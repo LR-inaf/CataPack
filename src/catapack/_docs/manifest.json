@@ -1,7 +1,9 @@
 {
   "version": "0.15.1",
-  "source_hash": "77a20b86ba619f7247274b5d19f55fd5caa4e6b5d626338651fe210918f93bd1",
+  "source_hash": "26f7857e1ea3281e0f4f4a261a7e3b07b19a267f329b9173346e1afd20b7c331",
   "api_exports": [
+    "set_working_memory",
+    "working_memory_settings",
     "crossmatch_planar_to_disk",
     "crossmatch_planar",
     "DiskCatalog",

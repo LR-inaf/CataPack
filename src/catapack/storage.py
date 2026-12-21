@@ -13,6 +13,7 @@ from .catalog import Catalog, SkyColumns
 from .io import open_catalog, write_catalog
 from .disk import batches, checkpoint, publish, identity_update
 from .associations import AssociationSet, CombinationError
+from .resources import MATCH_BYTES_PER_ROW, rows_per_block
 
 
 class DiskCatalog:
@@ -34,10 +35,10 @@ class DiskCatalog:
     def __len__(self): return self.manifest["rows"]
 
     @classmethod
-    def create(cls, source, directory, *, batch_size=50_000, cancel=None):
+    def create(cls, source, directory, *, batch_size=None, cancel=None):
         """Cache a file source in a new directory and return DiskCatalog.
-        
-        Reads bounded batches (50,000 rows by default), preserves source-row identity and supports a boolean cancellation callback. Existing destinations are protected."""
+
+        Reads bounded batches (by default sized from the working memory), preserves source-row identity and supports a boolean cancellation callback. Existing destinations are protected."""
         directory = Path(directory)
         if directory.exists(): raise FileExistsError(directory)
         directory.parent.mkdir(parents=True, exist_ok=True)
@@ -61,8 +62,8 @@ class DiskCatalog:
             shutil.rmtree(stage, ignore_errors=True); raise
         return cls(directory)
 
-    def iter_batches(self, *, batch_size=50_000, columns=None):
-        """Yield Catalog blocks from the cache, optionally selecting columns; batch_size must be positive."""
+    def iter_batches(self, *, batch_size=None, columns=None):
+        """Yield Catalog blocks from the cache, optionally selecting columns; by default sized from the working memory."""
         for part in self.manifest["parts"]:
             yield from open_catalog(self.directory/part["file"]).iter_batches(batch_size=batch_size, columns=columns)
 
@@ -172,13 +173,17 @@ class DiskAssociations:
             db.close(); shutil.rmtree(stage,ignore_errors=True); raise
         return cls(directory,catalogs)
 
-    def combine(self, recipe, *, batch_size=10000, working_memory_mb=256, cancel=None):
-        """Evaluate existing CataComb recipes using only selected input rows."""
-        if batch_size < 1: raise CombinationError("batch_size must be positive.")
+    def combine(self, recipe, *, batch_size=None, working_memory_mb=None, cancel=None):
+        """Evaluate existing CataComb recipes using only selected input rows.
+
+        Objects per block: ``batch_size``, or derived from the working memory."""
+        if batch_size is not None and (isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1):
+            raise CombinationError("batch_size must be positive.")
+        fetch = rows_per_block(MATCH_BYTES_PER_ROW, working_memory_mb=working_memory_mb, rows=batch_size)
         with sqlite3.connect(self.directory/"links.sqlite") as db:
             cursor = db.execute("SELECT * FROM objects ORDER BY rowid")
             start = 0
-            while rows := cursor.fetchmany(batch_size):
+            while rows := cursor.fetchmany(fetch):
                 checkpoint(cancel)
                 indices = np.asarray(rows, np.int64)
                 cats, local = {}, {}

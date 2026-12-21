@@ -10,6 +10,7 @@ from .alignment import MAX_DEGREE, PlateTransform, TangentPlane, align, _design,
 from .catalog import Catalog
 from .disk import crossmatch_to_disk, DiskMatchResult, checkpoint, publish
 from .storage import DiskCatalog
+from .resources import resolve_working_memory
 
 
 def _sample(source, columns, priority, count=2000):
@@ -38,7 +39,7 @@ class _ProjectedSource:
         self.sky, self.id_column, self.source_id = source.sky,source.id_column,source.source_id
         self.metadata = source.metadata
 
-    def iter_batches(self, *, batch_size=50000, columns=None):
+    def iter_batches(self, *, batch_size=None, columns=None):
         for batch in self.source.iter_batches(batch_size=batch_size):
             xy = self.plane.project(*batch.coordinates_deg())
             frame = batch.table.copy()
@@ -65,14 +66,14 @@ class DiskRegistrationResult:
         """Return recorded configuration, pair count, reference units and convergence metadata."""
         return self.config
 
-    def iter_pairs(self, *, batch_size=20000):
+    def iter_pairs(self, *, batch_size=None):
         """Yield accepted pairs with moving/reference indices, identities and reference-plane distances in blocks."""
         for frame in self.matches.iter_batches(batch_size=batch_size):
             yield frame.rename(columns={"left_index":"moving_index","right_index":"reference_index",
                                        "left_row":"moving_row","right_row":"reference_row",
                                        "left_id":"moving_id","right_id":"reference_id","separation_arcsec":"distance"})
 
-    def iter_transformed(self, *, batch_size=50000):
+    def iter_transformed(self, *, batch_size=None):
         """Yield transformed moving Catalog blocks using the stored model; no complete output collection is performed."""
         from .alignment import transform
         from .catalog import SkyColumns
@@ -89,7 +90,7 @@ class DiskRegistrationResult:
 @threadpool_limits.wrap(limits=1, user_api="blas")
 def register_sources(moving,reference,directory,*,moving_columns=("x","y"),reference_columns=("x","y"),
                      reference_sky=False,tolerance,degree=1,strategy="auto",initial_model=None,
-                     moving_priority=None,reference_priority=None,batch_size=20000,working_memory_mb=256,
+                     moving_priority=None,reference_priority=None,batch_size=None,working_memory_mb=None,
                      workers=1,max_iter=10,max_candidates=100_000_000,cancel=None):
     """Cache sources, initialize from a bounded sample, refine all unique pairs.
 
@@ -102,6 +103,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
     directory = Path(directory)
     if directory.exists(): raise FileExistsError(directory)
     directory.parent.mkdir(parents=True,exist_ok=True)
+    working_memory_mb = resolve_working_memory(working_memory_mb)
     stage = Path(tempfile.mkdtemp(prefix=".register-",dir=directory.parent))
     try:
         m = DiskCatalog.create(moving,stage/"moving",batch_size=batch_size,cancel=cancel)

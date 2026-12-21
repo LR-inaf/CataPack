@@ -110,12 +110,12 @@ class CombinationWorkspace:
                 "automatically. Outputs whose measurements all have uncertainties gain a <name>_ERR column.")
         hint(caption, text, app); hint(pairs, text, app)
         self.batch = tk.StringVar(value=field_text("performance.rows_per_block"))
-        self.memory = tk.StringVar(value=field_text("performance.working_memory_mb"))
+        self.memory = app.working_memory  # shared with Large catalogs and View → Working memory
         ttk.Label(settings, text="Objects/block").pack(side="left")
         ttk.Entry(settings, textvariable=self.batch, width=7).pack(side="left", padx=5)
-        ttk.Label(settings, text="Numeric work MB*").pack(side="left")
+        ttk.Label(settings, text="Working memory MiB*").pack(side="left")
         ttk.Entry(settings, textvariable=self.memory, width=6).pack(side="left", padx=5)
-        note = ttk.Label(parent, text="* Target for temporary numeric arrays, not total RAM; a blank Objects/block is derived from it. Inputs and associations remain in memory. Preview examines the first 500 objects.",
+        note = ttk.Label(parent, text="* Target for temporary numeric arrays, not total RAM; blank for automatic, the same value as View → Working memory. A blank Objects/block is derived from it. Inputs and associations remain in memory. Preview examines the first 500 objects.",
                          wraplength=1050, style="Subtitle.TLabel")
         note.pack(side="bottom", anchor="w", pady=(5, 0))
 
@@ -457,7 +457,7 @@ class CombinationWorkspace:
     def capture(self):
         recipe = self.recipe()
         options = {"batch_size": int(self.batch.get()) if self.batch.get().strip() else None,
-                   "working_memory_mb": float(self.memory.get()),
+                   "working_memory_mb": self.app.apply_working_memory(),
                    "cancel": self.app.cancel_event.is_set}
         if self.bound is not None:
             bound = self.bound
