@@ -209,6 +209,7 @@
 <li class="toctree-l1"><a class="reference internal" href="photometry.html">Combining photometric measurements</a></li>
 <li class="toctree-l1"><a class="reference internal" href="combination.html">Building a combined catalog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="large-catalogs.html">Large catalogs and disk workflows</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration files</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Understanding and reference</span></p>
 <ul>
@@ -268,6 +269,8 @@
 </li>
         <li><a href="api.html#catapack.DistortionMap.affine_rms">affine_rms (catapack.DistortionMap attribute)</a>
 </li>
+        <li><a href="api.html#catapack.CatalogEntry.alias">alias (catapack.CatalogEntry attribute)</a>
+</li>
         <li><a href="api.html#catapack.align">align() (in module catapack)</a>
 </li>
         <li><a href="api.html#catapack.align_from_pairs">align_from_pairs() (in module catapack)</a>
@@ -324,10 +327,16 @@
         </ul></li>
         <li><a href="api.html#catapack.Catalog">Catalog (class in catapack)</a>
 </li>
+        <li><a href="api.html#catapack.CatalogEntry">CatalogEntry (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.CatalogError">CatalogError (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.AssociationSet.catalogs">catalogs (catapack.AssociationSet attribute)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.Config.catalogs">(catapack.Config attribute)</a>
 </li>
+        </ul></li>
         <li><a href="api.html#catapack.CatalogSource">CatalogSource (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.CataPackError">CataPackError (class in catapack)</a>
@@ -346,11 +355,13 @@
 </li>
         <li><a href="api.html#catapack.CombinationError">CombinationError (class in catapack)</a>
 </li>
-    </ul></td>
-    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.CombinationRecipe">CombinationRecipe (class in catapack)</a>
 </li>
+    </ul></td>
+    <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.CombinationResult">CombinationResult (class in catapack)</a>
+</li>
+        <li><a href="api.html#catapack.Config.combine">combine (catapack.Config attribute)</a>
 </li>
         <li><a href="api.html#catapack.DiskAssociations.combine">combine() (catapack.DiskAssociations method)</a>
 </li>
@@ -360,6 +371,8 @@
 </li>
         <li><a href="api.html#catapack.CatalogSource.comment">comment (catapack.CatalogSource attribute)</a>
 </li>
+        <li><a href="api.html#catapack.Config.comparisons">comparisons (catapack.Config property)</a>
+</li>
         <li><a href="api.html#catapack.FitResult.condition_number">condition_number (catapack.FitResult attribute)</a>
 </li>
         <li><a href="api.html#catapack.MatchResult.config">config (catapack.MatchResult attribute)</a>
@@ -368,6 +381,10 @@
           <li><a href="api.html#catapack.PhotometryResult.config">(catapack.PhotometryResult attribute)</a>
 </li>
         </ul></li>
+        <li><a href="api.html#catapack.Config">Config (class in catapack)</a>
+</li>
+        <li><a href="api.html#catapack.ConfigError">ConfigError (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.ControlPairs">ControlPairs (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.AlignmentResult.converged">converged (catapack.AlignmentResult attribute)</a>
@@ -406,6 +423,8 @@
 </li>
         <li><a href="api.html#catapack.SkyColumns.dec_unit">dec_unit (catapack.SkyColumns attribute)</a>
 </li>
+        <li><a href="api.html#catapack.default_config_text">default_config_text() (in module catapack)</a>
+</li>
         <li><a href="api.html#catapack.PlateTransform.degree">degree (catapack.PlateTransform attribute)</a>
 </li>
         <li><a href="api.html#catapack.AlignmentAdvice.degree_study">degree_study (catapack.AlignmentAdvice attribute)</a>
@@ -420,10 +439,10 @@
 </li>
         <li><a href="api.html#catapack.CombinationRecipe.detail_columns">detail_columns (catapack.CombinationRecipe attribute)</a>
 </li>
-        <li><a href="api.html#catapack.AlignmentResult.diagnostics">diagnostics (catapack.AlignmentResult attribute)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.AlignmentResult.diagnostics">diagnostics (catapack.AlignmentResult attribute)</a>
+</li>
         <li><a href="api.html#catapack.DiskMatchResult.directory">directory (catapack.DiskMatchResult attribute)</a>
 </li>
         <li><a href="api.html#catapack.DiskAssociations">DiskAssociations (class in catapack)</a>
@@ -541,6 +560,8 @@
         <li><a href="api.html#catapack.Catalog.id_column">id_column (catapack.Catalog attribute)</a>
 
         <ul>
+          <li><a href="api.html#catapack.CatalogEntry.id_column">(catapack.CatalogEntry attribute)</a>
+</li>
           <li><a href="api.html#catapack.CatalogSource.id_column">(catapack.CatalogSource attribute)</a>
 </li>
         </ul></li>
@@ -622,6 +643,8 @@
         </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.load_config">load_config() (in module catapack)</a>
+</li>
         <li><a href="api.html#catapack.ProbabilisticMatch.loglik">loglik (catapack.ProbabilisticMatch attribute)</a>
 </li>
     </ul></td>
@@ -672,8 +695,16 @@
   <h2>N</h2>
   <table style="width: 100%" class="indextable genindextable"><tr>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.CatalogEntry.name">name (catapack.CatalogEntry attribute)</a>
+</li>
         <li><a href="api.html#catapack.CatalogSource.names">names (catapack.CatalogSource attribute)</a>
 </li>
+        <li><a href="api.html#catapack.CatalogEntry.notes">notes (catapack.CatalogEntry attribute)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.Config.notes">(catapack.Config attribute)</a>
+</li>
+        </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.ProbabilisticMatch.null_test">null_test() (catapack.ProbabilisticMatch method)</a>
@@ -690,13 +721,19 @@
     <td style="width: 33%; vertical-align: top;"><ul>
         <li><a href="api.html#catapack.open_catalog">open_catalog() (in module catapack)</a>
 </li>
+        <li><a href="api.html#catapack.CatalogEntry.origins">origins (catapack.CatalogEntry attribute)</a>
+</li>
         <li><a href="api.html#catapack.AlignmentAdvice.outlier_fraction">outlier_fraction (catapack.AlignmentAdvice attribute)</a>
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.Config.output">output (catapack.Config attribute)</a>
+</li>
         <li><a href="api.html#catapack.PlateTransform.outside_domain">outside_domain() (catapack.PlateTransform method)</a>
 </li>
         <li><a href="api.html#catapack.ProbabilisticMatch.overall_density">overall_density (catapack.ProbabilisticMatch attribute)</a>
+</li>
+        <li><a href="api.html#catapack.Config.overrides">overrides (catapack.Config attribute)</a>
 </li>
     </ul></td>
   </tr></table>
@@ -716,18 +753,24 @@
           <li><a href="api.html#catapack.DuplicateReport.pairs">(catapack.DuplicateReport attribute)</a>
 </li>
         </ul></li>
-        <li><a href="api.html#catapack.CatalogSource.path">path (catapack.CatalogSource attribute)</a>
+        <li><a href="api.html#catapack.CatalogEntry.path">path (catapack.CatalogEntry attribute)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.CatalogSource.path">(catapack.CatalogSource attribute)</a>
 </li>
+          <li><a href="api.html#catapack.Config.path">(catapack.Config attribute)</a>
+</li>
+        </ul></li>
         <li><a href="api.html#catapack.PhotometryError">PhotometryError (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.PhotometryResult">PhotometryResult (class in catapack)</a>
 </li>
         <li><a href="api.html#catapack.AstrometricSolution.pixel_origin">pixel_origin (catapack.AstrometricSolution attribute)</a>
 </li>
-        <li><a href="api.html#catapack.PlateTransform">PlateTransform (class in catapack)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.PlateTransform">PlateTransform (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.position_covariance">position_covariance() (in module catapack)</a>
 </li>
         <li><a href="api.html#catapack.CatalogSource.preserve_text">preserve_text (catapack.CatalogSource attribute)</a>
@@ -770,6 +813,8 @@
         </ul></li>
         <li><a href="api.html#catapack.FitResult.rank">rank (catapack.FitResult attribute)</a>
 </li>
+        <li><a href="api.html#catapack.CatalogEntry.read">read (catapack.CatalogEntry attribute)</a>
+</li>
         <li><a href="api.html#catapack.CatalogSource.read">read() (catapack.CatalogSource method)</a>
 </li>
         <li><a href="api.html#catapack.read_catalog">read_catalog() (in module catapack)</a>
@@ -778,10 +823,16 @@
 </li>
         <li><a href="api.html#catapack.DegreeStudy.reason">reason (catapack.DegreeStudy attribute)</a>
 </li>
+        <li><a href="api.html#catapack.AssociationSet.reference">reference (catapack.AssociationSet attribute)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.CatalogEntry.reference">(catapack.CatalogEntry attribute)</a>
+</li>
+          <li><a href="api.html#catapack.Config.reference">(catapack.Config property)</a>
+</li>
+        </ul></li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
-        <li><a href="api.html#catapack.AssociationSet.reference">reference (catapack.AssociationSet attribute)</a>
-</li>
         <li><a href="api.html#catapack.RegistrationResult.reference_columns">reference_columns (catapack.RegistrationResult attribute)</a>
 </li>
         <li><a href="api.html#catapack.PlateTransform.reference_plane">reference_plane (catapack.PlateTransform attribute)</a>
@@ -799,6 +850,8 @@
         <li><a href="api.html#catapack.MatchResult.right">right (catapack.MatchResult attribute)</a>
 </li>
         <li><a href="api.html#catapack.MatchResult.right_xy">right_xy (catapack.MatchResult attribute)</a>
+</li>
+        <li><a href="api.html#catapack.CatalogEntry.roles">roles (catapack.CatalogEntry attribute)</a>
 </li>
         <li><a href="api.html#catapack.DegreeStudy.rows">rows (catapack.DegreeStudy attribute)</a>
 </li>
@@ -829,7 +882,13 @@
         <li><a href="api.html#catapack.set_working_memory">set_working_memory() (in module catapack)</a>
 </li>
         <li><a href="api.html#catapack.AlignmentAdvice.settings">settings (catapack.AlignmentAdvice attribute)</a>
+
+        <ul>
+          <li><a href="api.html#catapack.CatalogEntry.settings">(catapack.CatalogEntry attribute)</a>
 </li>
+          <li><a href="api.html#catapack.Config.settings">(catapack.Config attribute)</a>
+</li>
+        </ul></li>
         <li><a href="api.html#catapack.AlignmentAdvice.sigma">sigma (catapack.AlignmentAdvice attribute)</a>
 
         <ul>
@@ -848,10 +907,10 @@
           <li><a href="api.html#catapack.CatalogSource.sky">(catapack.CatalogSource attribute)</a>
 </li>
         </ul></li>
-        <li><a href="api.html#catapack.SkyColumns">SkyColumns (class in catapack)</a>
-</li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.SkyColumns">SkyColumns (class in catapack)</a>
+</li>
         <li><a href="api.html#catapack.solve_wcs">solve_wcs() (in module catapack)</a>
 </li>
         <li><a href="api.html#catapack.Catalog.source_id">source_id (catapack.Catalog attribute)</a>
@@ -863,6 +922,8 @@
         <li><a href="api.html#catapack.CombinationRecipe.statistics">statistics (catapack.CombinationRecipe attribute)</a>
 </li>
         <li><a href="api.html#catapack.DistortionMap.stderr">stderr (catapack.DistortionMap attribute)</a>
+</li>
+        <li><a href="api.html#catapack.Config.steps">steps (catapack.Config attribute)</a>
 </li>
         <li><a href="api.html#catapack.CombinationResult.summary">summary (catapack.CombinationResult attribute)</a>
 </li>
@@ -976,6 +1037,8 @@
 </li>
     </ul></td>
     <td style="width: 33%; vertical-align: top;"><ul>
+        <li><a href="api.html#catapack.Config.value">value() (catapack.Config method)</a>
+</li>
         <li><a href="api.html#catapack.DistortionMap.vectors">vectors (catapack.DistortionMap attribute)</a>
 </li>
     </ul></td>

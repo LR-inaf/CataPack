@@ -211,6 +211,7 @@
 <li class="toctree-l1"><a class="reference internal" href="photometry.html">Combining photometric measurements</a></li>
 <li class="toctree-l1"><a class="reference internal" href="combination.html">Building a combined catalog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="large-catalogs.html">Large catalogs and disk workflows</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration files</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Understanding and reference</span></p>
 <ul class="current">
@@ -257,6 +258,232 @@
 <h1>Python API reference<a class="headerlink" href="#python-api-reference" title="Link to this heading">¶</a></h1>
 <p>The signatures below come from the installed source. See the tutorials for complete workflows.</p>
 <p>Inputs retain their original rows; arrays and tables returned in memory still require RAM. Cancellation callbacks return True to request a stop. Output paths normally must not exist.</p>
+<section id="config">
+<h2>Config<a class="headerlink" href="#config" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.Config">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config" title="Link to this definition">¶</a></dt>
+<dd><p>A checked configuration file.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>path</strong> (<em>Path</em>)</p></li>
+<li><p><strong>steps</strong> (<em>tuple</em>)</p></li>
+<li><p><strong>output</strong> (<em>dict</em>)</p></li>
+<li><p><strong>settings</strong> (<em>dict</em>)</p></li>
+<li><p><strong>overrides</strong> (<em>dict</em>)</p></li>
+<li><p><strong>combine</strong> (<em>dict</em>)</p></li>
+<li><p><strong>catalogs</strong> (<em>tuple</em>)</p></li>
+<li><p><strong>notes</strong> (<em>tuple</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.path">
+<span class="sig-name descname"><span class="pre">path</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Path</span></em><a class="headerlink" href="#catapack.Config.path" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.steps">
+<span class="sig-name descname"><span class="pre">steps</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><a class="headerlink" href="#catapack.Config.steps" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.output">
+<span class="sig-name descname"><span class="pre">output</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.Config.output" title="Link to this definition">¶</a></dt>
+<dd><p>str, &quot;overwrite&quot;: bool}</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>{&quot;directory&quot;</p>
+</dd>
+<dt class="field-even">Type<span class="colon">:</span></dt>
+<dd class="field-even"><p>Path, &quot;format&quot;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.settings">
+<span class="sig-name descname"><span class="pre">settings</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.Config.settings" title="Link to this definition">¶</a></dt>
+<dd><p>Global parameters written in the file, &quot;section.name&quot; -&gt; value.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.overrides">
+<span class="sig-name descname"><span class="pre">overrides</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.Config.overrides" title="Link to this definition">¶</a></dt>
+<dd><p>Parameters given on the command line (--set), which win over the file.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.combine">
+<span class="sig-name descname"><span class="pre">combine</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.Config.combine" title="Link to this definition">¶</a></dt>
+<dd><p>outputs, columns, selection, uncertainties,
+detail_columns, or recipe (a Path).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>[combine] keys that are not parameters</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.catalogs">
+<span class="sig-name descname"><span class="pre">catalogs</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><a class="headerlink" href="#catapack.Config.catalogs" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.notes">
+<span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#catapack.Config.notes" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Config.value">
+<span class="sig-name descname"><span class="pre">value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalog</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config.value" title="Link to this definition">¶</a></dt>
+<dd><p>Effective value: command line, then the catalog's own layers, then the file, then the default.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.Config.reference">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">reference</span></span><a class="headerlink" href="#catapack.Config.reference" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.Config.comparisons">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">comparisons</span></span><a class="headerlink" href="#catapack.Config.comparisons" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="catalogentry">
+<h2>CatalogEntry<a class="headerlink" href="#catalogentry" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.CatalogEntry">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CatalogEntry</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alias</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">id_column</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CatalogEntry" title="Link to this definition">¶</a></dt>
+<dd><p>One catalog of a configuration, after the layers are applied.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>name</strong> (<em>str</em>)</p></li>
+<li><p><strong>alias</strong> (<em>str</em>)</p></li>
+<li><p><strong>path</strong> (<em>Path</em>)</p></li>
+<li><p><strong>reference</strong> (<em>bool</em>)</p></li>
+<li><p><strong>id_column</strong> (<em>str</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>read</strong> (<em>dict</em>)</p></li>
+<li><p><strong>roles</strong> (<em>dict</em>)</p></li>
+<li><p><strong>settings</strong> (<em>dict</em>)</p></li>
+<li><p><strong>origins</strong> (<em>dict</em>)</p></li>
+<li><p><strong>notes</strong> (<em>tuple</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.name">
+<span class="sig-name descname"><span class="pre">name</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.CatalogEntry.name" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.alias">
+<span class="sig-name descname"><span class="pre">alias</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.CatalogEntry.alias" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.path">
+<span class="sig-name descname"><span class="pre">path</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Path</span></em><a class="headerlink" href="#catapack.CatalogEntry.path" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.reference">
+<span class="sig-name descname"><span class="pre">reference</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><a class="headerlink" href="#catapack.CatalogEntry.reference" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.id_column">
+<span class="sig-name descname"><span class="pre">id_column</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.CatalogEntry.id_column" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.read">
+<span class="sig-name descname"><span class="pre">read</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.CatalogEntry.read" title="Link to this definition">¶</a></dt>
+<dd><p>[values]}).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Keyword options of catapack.open_catalog (null_values</p>
+</dd>
+<dt class="field-even">Type<span class="colon">:</span></dt>
+<dd class="field-even"><p>{column</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.roles">
+<span class="sig-name descname"><span class="pre">roles</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.CatalogEntry.roles" title="Link to this definition">¶</a></dt>
+<dd><p>Role -&gt; column name or value; &quot;pos_err&quot; is a nested table.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.settings">
+<span class="sig-name descname"><span class="pre">settings</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.CatalogEntry.settings" title="Link to this definition">¶</a></dt>
+<dd><p>3}.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Parameters changed for this catalog only, e.g. {&quot;align.degree&quot;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.origins">
+<span class="sig-name descname"><span class="pre">origins</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.CatalogEntry.origins" title="Link to this definition">¶</a></dt>
+<dd><p>&quot;defaults&quot;, &quot;profile acs&quot;, &quot;catalog #2&quot; or &quot;proposed&quot;.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Where each value came from</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.notes">
+<span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#catapack.CatalogEntry.notes" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="configerror">
+<h2>ConfigError<a class="headerlink" href="#configerror" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.ConfigError">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">ConfigError</span></span><a class="headerlink" href="#catapack.ConfigError" title="Link to this definition">¶</a></dt>
+<dd><p>A configuration file that cannot be used, with the file and the place named.</p>
+</dd></dl>
+
+</section>
+<section id="load-config">
+<h2>load_config<a class="headerlink" href="#load-config" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.load_config">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">load_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inspect</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.load_config" title="Link to this definition">¶</a></dt>
+<dd><p>Read and check a configuration file.</p>
+<p>overrides are command-line values ({&quot;align.degree&quot;: 3}) that win over the
+file. With inspect=True the column names of every catalog are read (only
+the header): roles that name missing columns are dropped (inherited) or
+refused (written for that catalog), and roles left unset are proposed from
+the column names. Raises ConfigError naming the file and the place.</p>
+</dd></dl>
+
+</section>
+<section id="default-config-text">
+<h2>default_config_text<a class="headerlink" href="#default-config-text" title="Link to this heading">¶</a></h2>
+<dl class="py function">
+<dt class="sig sig-object py" id="catapack.default_config_text">
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">default_config_text</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.default_config_text" title="Link to this definition">¶</a></dt>
+<dd><p>A complete, commented configuration file with every default (the output of catapack -d).</p>
+</dd></dl>
+
+</section>
 <section id="set-working-memory">
 <h2>set_working_memory<a class="headerlink" href="#set-working-memory" title="Link to this heading">¶</a></h2>
 <dl class="py function">
@@ -2547,6 +2774,51 @@ Internal generated row identifiers are skipped.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Python API reference</a><ul>
+<li><a class="reference internal" href="#config">Config</a><ul>
+<li><a class="reference internal" href="#catapack.Config"><code class="docutils literal notranslate"><span class="pre">Config</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.Config.path"><code class="docutils literal notranslate"><span class="pre">Config.path</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.steps"><code class="docutils literal notranslate"><span class="pre">Config.steps</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.output"><code class="docutils literal notranslate"><span class="pre">Config.output</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.settings"><code class="docutils literal notranslate"><span class="pre">Config.settings</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.overrides"><code class="docutils literal notranslate"><span class="pre">Config.overrides</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.combine"><code class="docutils literal notranslate"><span class="pre">Config.combine</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.catalogs"><code class="docutils literal notranslate"><span class="pre">Config.catalogs</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.notes"><code class="docutils literal notranslate"><span class="pre">Config.notes</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.value"><code class="docutils literal notranslate"><span class="pre">Config.value()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.reference"><code class="docutils literal notranslate"><span class="pre">Config.reference</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.comparisons"><code class="docutils literal notranslate"><span class="pre">Config.comparisons</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#catalogentry">CatalogEntry</a><ul>
+<li><a class="reference internal" href="#catapack.CatalogEntry"><code class="docutils literal notranslate"><span class="pre">CatalogEntry</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.CatalogEntry.name"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.name</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.alias"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.alias</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.path"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.path</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.reference"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.reference</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.id_column"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.id_column</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.read"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.read</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.roles"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.roles</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.settings"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.settings</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.origins"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.origins</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.notes"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.notes</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#configerror">ConfigError</a><ul>
+<li><a class="reference internal" href="#catapack.ConfigError"><code class="docutils literal notranslate"><span class="pre">ConfigError</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#load-config">load_config</a><ul>
+<li><a class="reference internal" href="#catapack.load_config"><code class="docutils literal notranslate"><span class="pre">load_config()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#default-config-text">default_config_text</a><ul>
+<li><a class="reference internal" href="#catapack.default_config_text"><code class="docutils literal notranslate"><span class="pre">default_config_text()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#set-working-memory">set_working_memory</a><ul>
 <li><a class="reference internal" href="#catapack.set_working_memory"><code class="docutils literal notranslate"><span class="pre">set_working_memory()</span></code></a></li>
 </ul>
