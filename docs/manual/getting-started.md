@@ -2,7 +2,7 @@
 
 ## Installation and first launch
 
-Use Python 3.10 or newer in an isolated environment. Until a public PyPI release
+Use Python 3.11 or newer in an isolated environment. Until a public PyPI release
 is announced, install a supplied wheel or a local checkout; the examples below
 do not imply that the public `catapack` name has been published by this project.
 

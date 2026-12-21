@@ -17,7 +17,7 @@ published on PyPI and is not yet a 1.0 release.
 
 Download the wheel from [GitHub Releases](https://github.com/LR-inaf/CataPack/releases).
 Python **3.12** is the recommended
-starting point; the package supports Python 3.10+.
+starting point; the package supports Python 3.11+.
 
 ```console
 python -m venv .venv
@@ -82,12 +82,12 @@ proper-motion measurement, blind sky solving, GPU mode, image-FITS modification 
 automatic calibration between photometric bands. Working-memory settings are not
 hard process-RAM limits. Validate your associations and WCS before scientific use.
 
-The full test suite (over 300 tests) passes on Linux with Python 3.10–3.14 (pandas 2
-with Astropy 6 on 3.10, pandas 3 on the newest), on Windows with Python 3.10 and 3.14
+The full test suite (over 300 tests) passes on Linux with Python 3.11–3.14 (pandas 2
+with Astropy 6 on 3.11, pandas 3 on the newest), on Windows with Python 3.11 and 3.14
 and on macOS with Python 3.12; the 0.12.0 validation is described in
 [validation details](analysis/VALIDAZIONE_0.12.0.md). Continuous integration has
 three levels, to keep billed minutes low: every ready pull request runs Linux with
-Python 3.10 and 3.14 plus the manual (`verify.yml`); the complete Linux and Windows
+Python 3.11 and 3.14 plus the manual (`verify.yml`); the complete Linux and Windows
 matrix and a single macOS job run only on demand (`full.yml`, Actions → Run workflow,
 optionally on selected test files). Report any other OS/Python/pandas combination you
 use.

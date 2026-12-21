@@ -20,6 +20,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft
     uses: ./.github/workflows/tests.yml
     with:
-      matrix: '[{"os": "ubuntu-latest", "python": "3.10"}, {"os": "ubuntu-latest", "python": "3.14"}]'
+      matrix: '[{"os": "ubuntu-latest", "python": "3.11"}, {"os": "ubuntu-latest", "python": "3.14"}]'
       timeout: 20
       documentation: true
