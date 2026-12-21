@@ -1,6 +1,6 @@
 {
-  "version": "0.15.0",
-  "source_hash": "f62f308247abce7186671772f4612daacd51895f2d5b37248e8323bcfd8f6a51",
+  "version": "0.15.1",
+  "source_hash": "03b165f03232d212f11cef0354d14f19fa18ef4ab82f6cd1ba5450c4efaf8c1d",
   "api_exports": [
     "crossmatch_planar_to_disk",
     "crossmatch_planar",

@@ -7,7 +7,7 @@
 
 # CataPack
 
-**Astronomical catalog registration, matching, photometry and combination — Python beta 0.15.0.**
+**Astronomical catalog registration, matching, photometry and combination — Python beta 0.15.1.**
 
 CataPack provides an interactive desktop GUI, a CLI and the same scientific API for
 Python scripts and Jupyter notebooks. It is a public beta: the project has not been
@@ -27,7 +27,7 @@ Activate with `.venv\Scripts\Activate.ps1` on Windows PowerShell or
 `source .venv/bin/activate` on Linux/macOS. From the wheel's download directory:
 
 ```console
-python -m pip install ./catapack-0.15.0-py3-none-any.whl
+python -m pip install ./catapack-0.15.1-py3-none-any.whl
 python -m catapack gui
 python -m catapack docs
 ```
