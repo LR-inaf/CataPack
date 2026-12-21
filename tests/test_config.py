@@ -247,10 +247,11 @@ def test_inherited_role_missing_in_file_is_dropped(tmp_path):
 
 def test_explicit_role_missing_is_an_error(tmp_path):
     extra = "\n[[catalog]]\nfile = 'data/f_acs_1.txt'\nroles.error = 'm814_err'\n"
-    with pytest.raises(ConfigError, match="f_acs_1.txt: roles.error = 'm814_err' is not a column"):
+    with pytest.raises(ConfigError, match="f_acs_1.txt: roles.error names 'm814_err', which is not a column"):
         load_config(field(tmp_path, extra))
-    with pytest.raises(ConfigError, match="not a column"):
+    with pytest.raises(ConfigError, match="not a column") as error:
         load_config(field(tmp_path, body=FIELD.replace("roles.spatial = 'sky'", "roles.spatial = 'sky'\nid = 'n'")))
+    assert "_catapack" not in str(error.value)
 
 
 def test_missing_roles_are_proposed(tmp_path):

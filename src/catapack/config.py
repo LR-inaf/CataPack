@@ -553,7 +553,8 @@ def _inspect(entry, written):
     from .io import open_catalog
     options = {k: v for k, v in entry["read"].items()}
     try:
-        columns = list(open_catalog(entry["path"], **options).inspect()["columns"])
+        columns = [c for c in open_catalog(entry["path"], **options).inspect()["columns"]
+                   if not str(c).startswith("_catapack")]
     except TypeError as exc:
         raise ConfigError(f"{entry['name']}: a read option does not apply to this file type ({exc}).") from None
     except (CatalogError, OSError, ValueError) as exc:
@@ -563,7 +564,8 @@ def _inspect(entry, written):
     def missing(label, value, origin_key, drop):
         if origin_key in written:
             close = suggestion(value, columns)
-            raise ConfigError(f"{entry['name']}: {label} = {value!r} is not a column of {entry['path'].name}{close}")
+            raise ConfigError(f"{entry['name']}: {label} names {value!r}, which is not a column of "
+                              f"{entry['path'].name}{close}")
         entry["notes"].append(f"{label} = {value!r} (from {origins.get(origin_key, 'defaults')}) is not a column "
                               f"of {entry['path'].name}: not used.")
         drop()
@@ -580,7 +582,7 @@ def _inspect(entry, written):
             missing(f"roles.{name}", value, f"roles.{name}", drop)
     for column in list(entry["read"].get("null_values", {})):
         if column not in columns:
-            missing(f"read.null_values.{column}", column, f"read.null_values.{column}",
+            missing("read.null_values", column, f"read.null_values.{column}",
                     lambda column=column: entry["read"]["null_values"].pop(column))
     if entry.get("id") and entry["id"] not in columns:
         missing("id", entry["id"], "id", lambda: entry.pop("id"))
