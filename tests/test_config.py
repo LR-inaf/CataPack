@@ -109,3 +109,128 @@ def test_parse_overrides():
         parse_overrides(["align.degree"])
     with pytest.raises(ConfigError, match="did you mean"):
         parse_overrides(["align.degre=3"])
+
+
+FIELD = """
+[defaults]
+roles.x = 'x'
+roles.y = 'y'
+roles.magnitude = 'mag'
+read.null_values = { mag = [99.999] }
+
+[profile.wfc3]
+roles.band = 'F606W'
+
+[profile.acs]
+roles.magnitude = 'm814'
+roles.band = 'F814W'
+wcs.pixel_origin = 1
+
+[[catalog]]
+file = 'gaia_dr3.csv'
+reference = true
+roles.spatial = 'sky'
+
+[[catalog]]
+files = 'data/*_wfc3_*.txt'
+profile = 'wfc3'
+
+[[catalog]]
+files = 'data/*_acs_*.txt'
+profile = 'acs'
+"""
+
+
+def field(folder, extra="", body=FIELD):
+    write(folder, REFERENCE, "gaia_dr3.csv")
+    for i in (1, 2, 3):
+        write(folder, "x y mag\n1 2 18.1\n3 4 99.999\n", f"data/f_wfc3_{i}.txt")
+    for i in (1, 2):
+        write(folder, "x y m814 mag\n1 2 18.1 0\n3 4 19.2 0\n", f"data/f_acs_{i}.txt")
+    return write(folder, body + extra)
+
+
+def test_wildcards_expand_in_order(tmp_path):
+    config = load_config(field(tmp_path), inspect=False)
+    assert [c.name for c in config.catalogs] == ["gaia_dr3.csv", "f_wfc3_1.txt", "f_wfc3_2.txt", "f_wfc3_3.txt",
+                                                 "f_acs_1.txt", "f_acs_2.txt"]
+    assert config.reference.name == "gaia_dr3.csv" and len(config.comparisons) == 5
+    assert config.catalogs[1].path == (tmp_path/"data"/"f_wfc3_1.txt").resolve()
+
+
+def test_layers_merge_and_record_origins(tmp_path):
+    acs = load_config(field(tmp_path), inspect=False).catalogs[4]
+    assert acs.roles["magnitude"] == "m814" and acs.origins["roles.magnitude"] == "profile acs"
+    assert acs.roles["x"] == "x" and acs.origins["roles.x"] == "defaults"
+    assert acs.settings == {"wcs.pixel_origin": 1} and acs.origins["wcs.pixel_origin"] == "profile acs"
+    assert acs.roles["spatial"] == "xy"
+
+
+def test_exception_block_inherits_the_profile(tmp_path):
+    extra = "\n[[catalog]]\nfile = 'data/f_acs_2.txt'\nread.null_values = { m814 = -99.0 }\n"
+    config = load_config(field(tmp_path, extra), inspect=False)
+    assert [c.name for c in config.catalogs][-1] == "f_acs_2.txt"
+    last = config.catalogs[-1]
+    assert last.roles["band"] == "F814W"
+    assert last.read["null_values"] == {"mag": [99.999], "m814": [-99.0]}
+    assert last.origins["read.null_values.m814"] == "catalog #4"
+
+
+def test_reference_is_not_taken_by_patterns(tmp_path):
+    extra = "\n[[catalog]]\nfiles = '*.csv'\nroles.band = 'X'\n"
+    config = load_config(field(tmp_path, extra), inspect=False)
+    assert "band" not in config.reference.roles and len(config.catalogs) == 6
+    assert any("reference" in note for note in config.reference.notes)
+
+
+def test_same_file_twice_is_one_catalog(tmp_path):
+    body = FIELD.replace("files = 'data/*_wfc3_*.txt'", "files = ['./data/*_wfc3_*.txt', 'data/f_wfc3_1.txt']")
+    config = load_config(field(tmp_path, body=body), inspect=False)
+    assert [c.name for c in config.catalogs].count("f_wfc3_1.txt") == 1 and len(config.catalogs) == 6
+    excluded = FIELD.replace("profile = 'wfc3'", "profile = 'wfc3'\nexclude = '**/*_2.txt'")
+    names = [c.name for c in load_config(field(tmp_path, body=excluded), inspect=False).catalogs]
+    assert "f_wfc3_2.txt" not in names and "f_acs_2.txt" in names
+
+
+def test_reference_must_be_unique(tmp_path):
+    with pytest.raises(ConfigError, match="none found"):
+        load_config(field(tmp_path, body=FIELD.replace("reference = true\n", "")), inspect=False)
+    extra = "\n[[catalog]]\nfile = 'data/f_acs_1.txt'\nreference = true\n"
+    with pytest.raises(ConfigError, match="found 2: gaia_dr3.csv, f_acs_1.txt"):
+        load_config(field(tmp_path, extra), inspect=False)
+
+
+def test_empty_pattern_is_an_error(tmp_path):
+    with pytest.raises(ConfigError, match=r"#4.*found no file"):
+        load_config(field(tmp_path, "\n[[catalog]]\nfiles = 'data/*.fits'\n"), inspect=False)
+    with pytest.raises(ConfigError, match=r"#4.*file not found"):
+        load_config(field(tmp_path, "\n[[catalog]]\nfile = 'data/none.txt'\n"), inspect=False)
+
+
+def test_unknown_profile_suggests(tmp_path):
+    with pytest.raises(ConfigError, match="did you mean 'acs'"):
+        load_config(field(tmp_path, body=FIELD.replace("profile = 'acs'", "profile = 'acss'")), inspect=False)
+
+
+def test_alias_rules(tmp_path):
+    write(tmp_path, REFERENCE, "2mass-J.csv")
+    catalogs = "[[catalog]]\nfile = 'ref.csv'\nreference = true\n[[catalog]]\nfile = '2mass-J.csv'\n"
+    config = load_config(job(tmp_path, catalogs=catalogs), inspect=False)
+    assert [c.alias for c in config.catalogs] == ["ref", "c2mass_J"]
+    clash = catalogs + "alias = 'ref'\n"
+    with pytest.raises(ConfigError, match="alias 'ref'"):
+        load_config(job(tmp_path, catalogs=clash), inspect=False)
+    with pytest.raises(ConfigError, match="must start with a letter"):
+        load_config(job(tmp_path, catalogs=catalogs + "alias = '1x'\n"), inspect=False)
+    with pytest.raises(ConfigError, match="use file ="):
+        load_config(field(tmp_path, body=FIELD.replace("profile = 'wfc3'", "profile = 'wfc3'\nname = 'w'")),
+                    inspect=False)
+
+
+def test_catalog_settings_are_checked(tmp_path):
+    with pytest.raises(ConfigError, match=r"\[profile.acs\].*align.degree"):
+        load_config(field(tmp_path, body=FIELD.replace("wcs.pixel_origin = 1", "align.degree = 0")),
+                    inspect=False)
+    with pytest.raises(ConfigError, match=r"\[defaults\].*\[align\]"):
+        load_config(field(tmp_path, body=FIELD.replace("[defaults]\n", "[defaults]\nalign.degree = 2\n")),
+                    inspect=False)
