@@ -172,7 +172,7 @@ def format_config(config):
                     value = _relative(value, base)
                 lines.append(_line(f"{key} = {toml_value(value)}", "file"))
     for catalog in config.catalogs:
-        lines += _catalog_lines(catalog, base)
+        lines += _catalog_lines(catalog, base, config.overrides)
     return "\n".join(lines) + "\n"
 
 
@@ -182,7 +182,7 @@ def _setting(key, value, base):
     return value
 
 
-def _catalog_lines(catalog, base):
+def _catalog_lines(catalog, base, overrides):
     origins = catalog.origins
     lines = ["", "[[catalog]]", f"file = {toml_value(_relative(catalog.path, base))}",
              f"name = {toml_value(catalog.name)}", f"alias = {toml_value(catalog.alias)}"]
@@ -193,7 +193,7 @@ def _catalog_lines(catalog, base):
     for key, value in catalog.read.items():
         if key == "id_column":
             continue
-        if key == "comment" and value is None:
+        if key in ("comment", "format") and value is None:
             value = ""
         if key == "null_values":
             origin = ", ".join(dict.fromkeys(origins.get(f"read.null_values.{c}", "") for c in value))
@@ -207,5 +207,7 @@ def _catalog_lines(catalog, base):
         else:
             lines.append(_line(f"roles.{key} = {toml_value(value)}", origins.get(f"roles.{key}", "")))
     for key, value in catalog.settings.items():
+        if key in overrides:  # the command line wins: its value is in the global section
+            continue
         lines.append(_line(f"{key} = {toml_value(_setting(key, value, base))}", origins.get(key, "")))
     return lines

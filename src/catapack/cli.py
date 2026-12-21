@@ -55,24 +55,31 @@ class _DefaultConfig(argparse.Action):
             path = Path(values)
             if path.exists():
                 parser.error(f"{path} already exists; choose a new file name.")
-            path.write_bytes(text.encode("utf-8"))
+            try:
+                path.write_bytes(text.encode("utf-8"))
+            except OSError as exc:
+                parser.error(f"cannot write {path}: {exc.strerror or exc}")
             print(f"Wrote {path}. Check it with: catapack config show {path}", file=sys.stderr)
         parser.exit(0)
 
 
 def _write_text(text):
-    """Print text; UTF-8 bytes when the console code page cannot show a character."""
-    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    """Print text: UTF-8 bytes when redirected (configuration files are read as UTF-8) or when the
+    console code page cannot show a character."""
+    stream = sys.stdout
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    redirected = not (hasattr(stream, "isatty") and stream.isatty())
     try:
         text.encode(encoding)
+        fits = True
     except UnicodeEncodeError:
-        if hasattr(sys.stdout, "buffer"):
-            sys.stdout.flush()
-            sys.stdout.buffer.write(text.encode("utf-8"))
-            sys.stdout.buffer.flush()
-            return
-        text = text.encode(encoding, "replace").decode(encoding)
-    sys.stdout.write(text)
+        fits = False
+    if (redirected or not fits) and hasattr(stream, "buffer") and encoding.lower().replace("-", "") != "utf8":
+        stream.flush()
+        stream.buffer.write(text.encode("utf-8"))
+        stream.buffer.flush()
+        return
+    stream.write(text if fits else text.encode(encoding, "replace").decode(encoding))
 
 
 def build_parser():

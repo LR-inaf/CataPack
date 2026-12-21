@@ -100,3 +100,22 @@ def test_config_show_error_exit_code(tmp_path, capsys):
     assert main(["config", "show", str(path)]) == 2
     assert "did you mean 'align'" in capsys.readouterr().err
     assert main(["config", "show", str(field(tmp_path)), "--set", "align.degree"]) == 2
+
+
+def test_redirected_output_is_utf8(monkeypatch):
+    import io
+    import sys
+
+    from catapack.cli import _write_text
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    _write_text("città\n")  # cp1252 could write it, but the file would not be UTF-8
+    stream.flush()
+    assert stream.buffer.getvalue().decode("utf-8") == "città\n"
+
+
+def test_default_config_into_a_missing_folder(tmp_path, capsys):
+    import pytest
+    with pytest.raises(SystemExit) as stop:
+        main(["-d", str(tmp_path/"nodir"/"job.toml")])
+    assert stop.value.code == 2 and "nodir" in capsys.readouterr().err

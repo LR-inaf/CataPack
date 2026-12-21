@@ -261,7 +261,7 @@ def test_missing_roles_are_proposed(tmp_path):
     assert reference.roles["spatial"] == "sky"
     # A role cleared on purpose is not proposed again.
     body = FIELD.replace("roles.spatial = 'sky'", "roles.spatial = 'sky'\nroles.magnitude = ''")
-    assert "magnitude" not in load_config(field(tmp_path, body=body)).reference.roles
+    assert load_config(field(tmp_path, body=body)).reference.roles["magnitude"] == ""
 
 
 def test_scalar_null_value_becomes_a_list(tmp_path):
@@ -278,3 +278,118 @@ def test_unreadable_file_only_with_inspect(tmp_path):
     text_option = "\n[[catalog]]\nfile = 'data/broken.fits'\nread.delimiter = ','\n"
     with pytest.raises(ConfigError, match="broken.fits"):
         load_config(field(tmp_path, text_option))
+
+
+# -- Found in review ---------------------------------------------------------------------------
+
+def fits_reference(folder, name="ref.fits"):
+    from astropy.table import Table
+    path = folder/name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Table({"ra": [10.0, 10.1], "dec": [-5.0, -5.1], "gmag": [18.1, 18.2]}).write(path)
+    return path
+
+
+def test_text_options_are_skipped_for_binary_files(tmp_path):
+    fits_reference(tmp_path)
+    write(tmp_path, "# x y mag\n1 2 18.1\n3 4 19.2\n", "data/a_1.txt")
+    body = ("[defaults]\nread.comment = '#'\nread.format = 'whitespace'\nread.skip_lines = 0\n"
+            "[[catalog]]\nfile = 'ref.fits'\nreference = true\n[[catalog]]\nfiles = 'data/*.txt'\n")
+    config = load_config(write(tmp_path, body))
+    assert config.reference.read == {} and config.reference.roles["ra"] == "ra"
+    assert any("read.comment" in n and "FITS" in n for n in config.reference.notes)
+    assert config.comparisons[0].read == {"comment": "#", "format": "whitespace", "skip_lines": 0}
+    explicit = body.replace("reference = true\n", "reference = true\nread.delimiter = ','\n")
+    with pytest.raises(ConfigError, match="ref.fits.*read.delimiter.*FITS"):
+        load_config(write(tmp_path, explicit), inspect=False)
+    with pytest.raises(ConfigError, match="read.hdu.*text"):
+        load_config(write(tmp_path, body + "read.hdu = 1\n"), inspect=False)
+
+
+def test_show_with_set_and_a_catalog_setting_round_trips(tmp_path):
+    from catapack.config_text import format_config
+    write(tmp_path, REFERENCE, "other.csv")
+    catalogs = ("[[catalog]]\nfile = 'ref.csv'\nreference = true\n"
+                "[[catalog]]\nfile = 'other.csv'\nalign.degree = 2\n")
+    config = load_config(job(tmp_path, catalogs=catalogs), overrides={"align.degree": 3}, inspect=False)
+    text = format_config(config)
+    assert "align.degree = 2" not in text
+    again = load_config(write(tmp_path, text, "shown.toml"), inspect=False)
+    assert again.value("align.degree", again.comparisons[0]) == 3
+
+
+def test_profiles_come_before_every_block(tmp_path):
+    for i in (1, 2):
+        write(tmp_path, "x y m1 mq\n1 2 3 4\n", f"data/a_{i}.txt")
+    catalogs = ("[profile.q]\nroles.magnitude = 'mq'\n"
+                "[[catalog]]\nfile = 'ref.csv'\nreference = true\n"
+                "[[catalog]]\nfiles = 'data/a_*.txt'\nroles.magnitude = 'm1'\n"
+                "[[catalog]]\nfile = 'data/a_2.txt'\nprofile = 'q'\n")
+    last = load_config(job(tmp_path, catalogs=catalogs)).catalogs[-1]
+    assert last.roles["magnitude"] == "m1" and last.origins["roles.magnitude"] == "catalog #2"
+
+
+def test_cleared_role_round_trips(tmp_path):
+    from catapack.config_text import format_config
+    write(tmp_path, "ra,dec,gmag,x,y\n1,2,3,4,5\n", "ref.csv")
+    path = write(tmp_path, "[[catalog]]\nfile = 'ref.csv'\nreference = true\nroles.x = ''\nroles.y = ''\n")
+    config = load_config(path)
+    assert not config.reference.roles["x"] and config.reference.roles["spatial"] == "sky"
+    again = load_config(write(tmp_path, format_config(config), "shown.toml"))
+    assert again.reference.roles == config.reference.roles
+
+
+def test_wildcards_in_a_folder_with_brackets(tmp_path):
+    folder = tmp_path/"proj[1]"
+    write(folder, REFERENCE, "data/a.csv")
+    config = load_config(job(folder, catalogs="[[catalog]]\nfile = 'ref.csv'\nreference = true\n"
+                                              "[[catalog]]\nfiles = 'data/*.csv'\n"), inspect=False)
+    assert [c.name for c in config.comparisons] == ["a.csv"]
+
+
+def test_utf16_files_from_windows_powershell_are_read(tmp_path):
+    path = job(tmp_path, "[align]\ndegree = 2\n")
+    path.write_bytes(path.read_text(encoding="utf-8").encode("utf-16"))
+    assert load_config(path, inspect=False).value("align.degree") == 2
+
+
+def test_empty_read_format_means_automatic(tmp_path):
+    body = "[defaults]\nread.format = 'csv'\n[[catalog]]\nfile = 'ref.csv'\nreference = true\nread.format = ''\n"
+    write(tmp_path, REFERENCE, "ref.csv")
+    reference = load_config(write(tmp_path, body)).reference
+    assert reference.read["format"] is None and reference.roles["ra"] == "ra"
+
+
+def test_wrong_values_give_config_errors(tmp_path):
+    fits_reference(tmp_path)
+    for body in ("[[catalog]]\nfile = 'ref.fits'\nreference = true\nread.hdu = 7\n",
+                 "[[catalog]]\nfile = 'ref.fits'\nreference = true\nread.hdu = 'NOPE'\n"):
+        with pytest.raises(ConfigError, match="ref.fits"):
+            load_config(write(tmp_path, body))
+    with pytest.raises(ConfigError, match=r"\[run\]"):
+        load_config(job(tmp_path, "[run]\nsteps = [['align']]\n"), inspect=False)
+
+
+def test_exclude_by_file_name_and_unused_exclude(tmp_path):
+    for name in ("a_06.csv", "a_07.csv"):
+        write(tmp_path, REFERENCE, f"data/{name}")
+    catalogs = "[[catalog]]\nfile = 'ref.csv'\nreference = true\n[[catalog]]\nfiles = 'data/*.csv'\n"
+    config = load_config(job(tmp_path, catalogs=catalogs + "exclude = '*_07.csv'\n"), inspect=False)
+    assert [c.name for c in config.comparisons] == ["a_06.csv"]
+    config = load_config(job(tmp_path, catalogs=catalogs + "exclude = '*_99.csv'\n"), inspect=False)
+    assert any("*_99.csv" in note and "removed no file" in note for note in config.notes)
+
+
+def test_combine_keys_are_checked_without_outputs(tmp_path):
+    for line in ("selection = 5", "uncertainties = 3", "detail_columns = 'x'", "columns = 3"):
+        with pytest.raises(ConfigError, match=r"\[combine\]"):
+            load_config(job(tmp_path, f"[combine]\n{line}\n"), inspect=False)
+
+
+def test_initial_wcs_file_must_exist_and_set_is_relative_to_the_current_folder(tmp_path, monkeypatch):
+    with pytest.raises(ConfigError, match="image.fits"):
+        load_config(job(tmp_path, "[wcs]\ninitial = 'image.fits'\n"), inspect=False)
+    fits_reference(tmp_path/"here", "image.fits")
+    monkeypatch.chdir(tmp_path/"here")
+    config = load_config(job(tmp_path), overrides=parse_overrides(["wcs.initial=image.fits"]), inspect=False)
+    assert config.value("wcs.initial") == str((tmp_path/"here"/"image.fits").resolve())

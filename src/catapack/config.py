@@ -7,6 +7,7 @@ and where results go. Catalogs take their settings in three layers:
 blocks. ``load_config`` checks everything and returns an immutable
 :class:`Config`; nothing is computed and no input file is changed.
 """
+import fnmatch
 import glob
 import os
 import re
@@ -59,7 +60,7 @@ class CatalogEntry:
     id_column: str | None
     #: Keyword options of catapack.open_catalog (null_values: {column: [values]}).
     read: dict
-    #: Role -> column name or value; "pos_err" is a nested table.
+    #: Role -> column name or value; "pos_err" is a nested table. "" marks a role cleared on purpose.
     roles: dict
     #: Parameters changed for this catalog only, e.g. {"align.degree": 3}.
     settings: dict
@@ -152,8 +153,9 @@ def load_config(path, *, overrides=None, inspect=True):
     settings = _resolve_initial(settings, base)
     combine, combine_settings = _combine(raw.get("combine", {}), base)
     settings.update(combine_settings)
-    catalogs = _catalogs(raw, profiles, path, inspect)
+    catalogs = _catalogs(raw, profiles, path, inspect, notes)
     checked = {key: checked_value(key, value, "command line") for key, value in (overrides or {}).items()}
+    checked = _resolve_initial(checked, Path.cwd())
     return Config(path, steps, output, settings, checked, combine, catalogs, tuple(notes))
 
 
@@ -165,7 +167,8 @@ def _read_toml(path):
     except OSError as exc:
         raise ConfigError(f"Cannot read the configuration file {path}: {exc}") from None
     try:
-        text = data.decode("utf-8-sig")
+        # Windows PowerShell 5.1 writes redirected output as UTF-16 with a BOM.
+        text = data.decode("utf-16") if data[:2] in (b"\xff\xfe", b"\xfe\xff") else data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ConfigError(f"{path.name}: not UTF-8 text.") from None
     try:
@@ -229,8 +232,8 @@ def _steps(table):
     if "steps" not in table:
         return DEFAULT_STEPS
     steps = table["steps"]
-    if (not isinstance(steps, list) or not steps or len(set(steps)) != len(steps)
-            or not all(s in STEPS for s in steps)):
+    if (not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s in STEPS for s in steps)
+            or len(set(steps)) != len(steps)):
         raise ConfigError(f"[run] steps must list each of {', '.join(STEPS)} at most once, e.g. "
                           "['align', 'match', 'combine'].")
     return tuple(steps)
@@ -254,7 +257,10 @@ def _resolve_initial(settings, base):
     """wcs.initial may name a FITS file: resolve it against the file that wrote it."""
     initial = settings.get("wcs.initial")
     if initial not in (None, "header", "columns"):
-        settings = {**settings, "wcs.initial": str(_path(base, initial, "wcs.initial"))}
+        file = _path(base, initial, "wcs.initial")
+        if not file.is_file():
+            raise ConfigError(f"wcs.initial: {initial} is not header, columns or an existing FITS file (in {base}).")
+        settings = {**settings, "wcs.initial": str(file)}
     return settings
 
 
@@ -284,6 +290,15 @@ def _combine(table, base):
         raise ConfigError("[combine] outputs map each output column to an expression text.")
     if not isinstance(columns, list) or not all(isinstance(c, dict) for c in columns):
         raise ConfigError("[combine] columns must be a list of tables, as in a saved recipe.")
+    if not isinstance(extra.get("selection", ""), str):
+        raise ConfigError("[combine] selection must be an expression text.")
+    uncertainties = extra.get("uncertainties", {})
+    if not isinstance(uncertainties, dict) or not all(
+            isinstance(k, str) and isinstance(v, str) and k and v for k, v in uncertainties.items()):
+        raise ConfigError("[combine] uncertainties must map output columns to uncertainty columns, e.g. "
+                          "{ F606W = 'F606W_unc' }.")
+    if not isinstance(extra.get("detail_columns", False), bool):
+        raise ConfigError("[combine] detail_columns must be true or false.")
     if outputs or columns:
         value = {**{f"combine.{p.name}": p.default for p in section("combine")}, **settings}.get
         statistics = {"space": value("combine.space"), "sigma": value("combine.sigma"),
@@ -327,7 +342,7 @@ def _read_options(table, where):
     options = {}
     for key, value in table.items():
         ok = {
-            "format": value in READ_FORMATS,
+            "format": value in READ_FORMATS or value == "",
             "hdu": isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool) and value >= 0),
             "dataset": isinstance(value, str),
             "profile": value == "hugs",
@@ -343,7 +358,7 @@ def _read_options(table, where):
         }[key]
         if not ok:
             raise ConfigError(f"{where}: {key} = {value!r} is not valid ({_READ_EXPECTED[key]}).")
-        if key == "comment":
+        if key in ("comment", "format"):
             value = value or None
         if key == "null_values":
             value = {column: _markers(markers, f"{where} null_values.{column}") for column, markers in value.items()}
@@ -418,13 +433,22 @@ def _merge(target, layer, origin, origins):
 
 # -- catalogs ----------------------------------------------------------------------------------
 
-def _catalogs(raw, profiles, path, inspect):
+#: Read options that only text files accept, and those that only binary tables accept.
+_TEXT_ONLY = ("header", "header_line", "skip_lines", "skip_footer", "delimiter", "comment", "preserve_text",
+              "profile")
+_BINARY_ONLY = ("hdu", "dataset")
+_TEXT_FORMATS = ("csv", "tsv", "whitespace")
+_KINDS = {"fits": "FITS", "parquet": "Parquet", "hdf5": "HDF5"}
+
+
+def _catalogs(raw, profiles, path, inspect, config_notes):
     base = path.parent
     defaults = _layer(raw.get("defaults", {}), DEFAULTS_KEYS, "[defaults]", base)
     blocks = raw.get("catalog", [])
     if not isinstance(blocks, list) or not blocks:
         raise ConfigError(f"{path.name}: no [[catalog]] blocks; list at least the reference catalog.")
     parsed = [_block(block, i, profiles, base) for i, block in enumerate(blocks, 1)]
+    config_notes += [note for block in parsed for note in block["notes"]]
     order = {}
     for block in parsed:
         for file in block["files"]:
@@ -442,28 +466,59 @@ def _catalogs(raw, profiles, path, inspect):
         origins, notes, written = {}, [], set()
         _merge(merged, defaults, "defaults", origins)
         name = alias = None
+        naming = []
         for block in parsed:
             if key not in block["keys"]:
                 continue
             if block["pattern"] and is_reference:
                 notes.append(f"{block['where']} (files = ...) does not apply to the reference catalog.")
                 continue
+            naming.append(block)
+        # [defaults], then the profiles of every block naming the file, then the blocks' own values.
+        for block in naming:
             for profile in block["profiles"]:
                 _merge(merged, profiles[profile], f"profile {profile}", origins)
+        for block in naming:
             _merge(merged, block["layer"], block["origin"], origins)
             written |= {f"roles.{k}" for k in block["layer"]["roles"] if k != "pos_err"}
             written |= {f"roles.pos_err.{k}" for k in block["layer"]["roles"].get("pos_err", {})}
             written |= {f"read.null_values.{c}" for c in block["layer"]["read"].get("null_values", {})}
+            written |= {f"read.{k}" for k in block["layer"]["read"] if k != "null_values"}
             written |= {"id"} if "id" in block["layer"] else set()
             name, alias = block["name"] or name, block["alias"] or alias
         entry = {"name": name or file.name, "alias": alias or _alias(file.stem), "path": file,
                  "reference": is_reference, **merged, "origins": origins, "notes": notes}
+        _file_type_options(entry, written)
         if inspect:
             _inspect(entry, written)
         entries.append(_finish(entry))
     _check_unique(entries, "name")
     _check_unique(entries, "alias")
     return tuple(entries)
+
+
+def _file_type_options(entry, written):
+    """Inherited read options for the other kind of file (text or FITS/Parquet/HDF5) are skipped with a note."""
+    from .binary_io import binary_format
+    read, origins, label = entry["read"], entry["origins"], entry["path"].name
+    fmt = read.get("format")
+    by_name = binary_format(entry["path"])
+    if fmt is not None and "read.format" not in written and (fmt in _TEXT_FORMATS) == (by_name is not None):
+        entry["notes"].append(f"read.format = {fmt!r} (from {origins.pop('read.format')}) does not fit "
+                              f"{label}: recognised from the file instead.")
+        read.pop("format")
+    kind = binary_format(entry["path"], read.get("format"))
+    binary = kind in _KINDS
+    for key in (_TEXT_ONLY if binary else _BINARY_ONLY):
+        if key not in read:
+            continue
+        applies = "text files" if binary else "FITS and HDF5 tables"
+        this = f"this {_KINDS[kind]} file" if binary else "a text file"
+        if f"read.{key}" in written:
+            raise ConfigError(f"{label}: read.{key} applies to {applies}, not to {this}.")
+        entry["notes"].append(f"read.{key} (from {origins.pop(f'read.{key}')}) applies to {applies}: "
+                              f"not used for {this}.")
+        read.pop(key)
 
 
 def _block(block, index, profiles, base):
@@ -477,11 +532,15 @@ def _block(block, index, profiles, base):
         raise ConfigError(f"{where}: {single[0]} applies to one catalog: use file = ... instead of files.")
     if not pattern and "exclude" in block:
         raise ConfigError(f"{where}: exclude applies to files = ... patterns.")
+    notes = []
     if pattern:
         found = _expand(_strings(block["files"], f"{where} files"), base, where)
-        excluded = set() if "exclude" not in block else {
-            os.path.normcase(str(p)) for p in _expand(_strings(block["exclude"], f"{where} exclude"), base, where)}
-        files = [p for p in found if os.path.normcase(str(p)) not in excluded]
+        files = found
+        for rule in [] if "exclude" not in block else _strings(block["exclude"], f"{where} exclude"):
+            kept = [p for p in files if not _excluded(p, rule, base, where)]
+            if len(kept) == len(files):
+                notes.append(f"{where}: exclude = {rule!r} removed no file.")
+            files = kept
         if not files:
             raise ConfigError(f"{where}: files = {block['files']!r} found no file"
                               + (" after exclude." if found else f" in {base}."))
@@ -509,14 +568,24 @@ def _block(block, index, profiles, base):
     return {"where": where, "origin": f"catalog #{index}", "files": files,
             "keys": {os.path.normcase(str(p)) for p in files}, "pattern": pattern, "profiles": names,
             "layer": layer, "reference": block.get("reference", False), "name": block.get("name"),
-            "alias": block.get("alias")}
+            "alias": block.get("alias"), "notes": notes}
+
+
+def _excluded(file, rule, base, where):
+    """A rule without a folder matches file names (*_07.txt); one with a folder is a pattern like files."""
+    if "/" not in rule and "\\" not in rule:
+        return fnmatch.fnmatch(os.path.normcase(file.name), os.path.normcase(rule))
+    return os.path.normcase(str(file)) in {os.path.normcase(str(p)) for p in _expand([rule], base, where)}
 
 
 def _expand(patterns, base, where):
     files, seen = [], set()
     for pattern in patterns:
         _path(base, pattern, f"{where} files")
-        for text in sorted(glob.glob(str(base/pattern), recursive=True)):
+        # root_dir keeps glob characters in the folder name (e.g. proj[1]) out of the pattern.
+        matches = (glob.glob(pattern, recursive=True) if Path(pattern).is_absolute() else
+                   [str(base/m) for m in glob.glob(pattern, root_dir=base, recursive=True)])
+        for text in sorted(matches):
             file = Path(text).resolve()
             key = os.path.normcase(str(file))
             if file.is_file() and key not in seen:
@@ -557,7 +626,7 @@ def _inspect(entry, written):
                    if not str(c).startswith("_catapack")]
     except TypeError as exc:
         raise ConfigError(f"{entry['name']}: a read option does not apply to this file type ({exc}).") from None
-    except (CatalogError, OSError, ValueError) as exc:
+    except (CatalogError, OSError, ValueError, KeyError, IndexError) as exc:
         raise ConfigError(f"{entry['name']}: cannot read the column names: {exc}") from None
     origins, roles = entry["origins"], entry["roles"]
 
@@ -599,9 +668,7 @@ def _finish(entry):
         roles["spatial"] = ("sky" if roles.get("ra") and roles.get("dec") else
                             "xy" if roles.get("x") and roles.get("y") else "none")
         entry["origins"]["roles.spatial"] = "proposed"
-    roles = {k: v for k, v in roles.items() if v != "" and v != {}}
-    if "pos_err" in roles:
-        roles["pos_err"] = {k: v for k, v in roles["pos_err"].items() if v != ""}
+    roles = {k: v for k, v in roles.items() if v != {}}
     read = dict(entry["read"])
     if read.get("null_values") == {}:
         read.pop("null_values")

@@ -18,7 +18,10 @@ catapack config show job.toml
 ```
 
 `catapack -d job.toml` writes a new file with every key, its default and an
-explanation; lines starting with `#` are comments. `catapack -d` alone prints it.
+explanation; lines starting with `#` are comments. `catapack -d` alone prints it
+(`catapack -d > job.toml` works too). Read options that apply only to text files
+(or only to FITS/HDF5), inherited from `[defaults]` or a profile, are skipped for
+the other kind of file, with a note.
 `catapack config show` checks the file and prints what CataPack will use: every
 catalog with its final settings, each value commented with where it came from
 (`defaults`, `profile acs`, `catalog #3`, `proposed`, `file`, `--set`, `default`).
@@ -76,11 +79,13 @@ outputs = { F606W = "WAVE(@F606W)", F814W = "WAVE(@F814W)" }
 
 ## How the values are found
 
-- Every catalog takes `[defaults]`, then the profiles named by its blocks, then
-  its own `[[catalog]]` blocks, in the order of the file. Tables such as `roles`,
+- Every catalog takes `[defaults]`, then the profiles named by all its blocks,
+  then the values written in its own `[[catalog]]` blocks, in the order of the file. Tables such as `roles`,
   `read` and `null_values` merge key by key; other values replace.
-- `files` takes wildcards (`*`, `?`, `**` for subfolders) and `exclude` removes
-  files; matches are taken in alphabetical order. A file named by several blocks
+- `files` takes wildcards (`*`, `?`, `**` for subfolders), relative to the
+  configuration file; matches are taken in alphabetical order. `exclude` removes
+  files: a pattern without a folder matches file names (`*_07.txt`), one with a
+  folder works like `files`. A file named by several blocks
   is one catalog, at the place of its first mention. Patterns never apply to the
   reference catalog.
 - Exactly one catalog has `reference = true`.
