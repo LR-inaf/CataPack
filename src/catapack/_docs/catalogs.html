@@ -477,6 +477,19 @@ roles</strong>, exact values such as <code class="docutils literal notranslate">
 are pre-filled in <em>Ignore priority values</em> and reported; edit them, or type <code class="docutils literal notranslate"><span class="pre">none</span></code> when
 such a value is a genuine magnitude. Priority exclusion does not erase photometric values
 or input rows and is not used for spherical sky-seed matching.</p>
+<p><strong>Missing-value markers in magnitudes and uncertainties.</strong> When a catalog is loaded,
+and when Column roles are applied, the same markers (<code class="docutils literal notranslate"><span class="pre">0</span></code>, <code class="docutils literal notranslate"><span class="pre">±99</span></code>, <code class="docutils literal notranslate"><span class="pre">±99.9</span></code>, <code class="docutils literal notranslate"><span class="pre">±99.99</span></code>,
+<code class="docutils literal notranslate"><span class="pre">±99.999</span></code>, <code class="docutils literal notranslate"><span class="pre">±99.9999</span></code>, <code class="docutils literal notranslate"><span class="pre">±999</span></code>, <code class="docutils literal notranslate"><span class="pre">±9999</span></code>, and <code class="docutils literal notranslate"><span class="pre">9.999</span></code>/<code class="docutils literal notranslate"><span class="pre">9.9999</span></code> used for missing
+uncertainties) become <strong>missing values</strong> if they are repeated exactly in at least
+0.5% of the rows (and five rows) of a magnitude or uncertainty column. These are the
+declared Magnitude and Uncertainty columns and any column named like one (<code class="docutils literal notranslate"><span class="pre">F606W_mag</span></code>,
+<code class="docutils literal notranslate"><span class="pre">MAG_AUTO</span></code>, <code class="docutils literal notranslate"><span class="pre">phot_g_mean_mag</span></code>, <code class="docutils literal notranslate"><span class="pre">g_psf</span></code>, <code class="docutils literal notranslate"><span class="pre">e_g</span></code>, <code class="docutils literal notranslate"><span class="pre">F606W_err</span></code>). Missing values never
+enter averages or other combination statistics: before 0.15.1, <code class="docutils literal notranslate"><span class="pre">WAVE</span></code> of 19.0 and a
+99.999 marker returned 59.4995. The status line reports each column and how many
+rows were affected, and saved recipes read the same markers as missing when they are
+replayed. Other columns (flags, sharpness, counts) are never changed.</p>
+<p>In Python, declare the markers when reading: <code class="docutils literal notranslate"><span class="pre">read_catalog(path,</span> <span class="pre">null_values={&quot;F606W_mag&quot;:</span> <span class="pre">[99.999]})</span></code>. The command line applies the same detection to
+<code class="docutils literal notranslate"><span class="pre">combine</span> <span class="pre">--columns/--errors</span></code> and to <code class="docutils literal notranslate"><span class="pre">--*-priority</span></code> columns, and reports it on stderr.</p>
 <p><strong>Positional uncertainty</strong> declares position errors in whatever convention the
 catalog uses, distinct from the magnitude uncertainty:</p>
 <div class="table-wrapper colwidths-auto docutils container">

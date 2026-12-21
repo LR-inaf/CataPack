@@ -414,7 +414,9 @@ assumed independent, and a measurement used twice is correlated with itself
 names ending in <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> are reserved for them.</p>
 <p>Legacy physical-column references such as <code class="docutils literal notranslate"><span class="pre">C2_1</span></code> refer to columns by input/physical
 position; prefer named references for readable new recipes. Missing values,
-clipping and minimum counts affect statistics; turn on <strong>Detail columns</strong> to inspect them.</p>
+clipping and minimum counts affect statistics; turn on <strong>Detail columns</strong> to inspect them.
+Repeated missing-value markers such as 99.999 in magnitude and uncertainty columns are
+missing values, never measurements (see <a class="reference internal" href="catalogs.html"><span class="std std-doc">Catalogs</span></a>).</p>
 <p>The result holds <code class="docutils literal notranslate"><span class="pre">object_id</span></code>, each catalog's source ID (<code class="docutils literal notranslate"><span class="pre">a.__id</span></code>, <code class="docutils literal notranslate"><span class="pre">b.__id</span></code> …), your
 output columns and their <code class="docutils literal notranslate"><span class="pre">_ERR</span></code> uncertainties. <strong>Detail columns</strong> (saved with the
 recipe; <code class="docutils literal notranslate"><span class="pre">detail_columns=True</span></code> in Python) also adds each catalog's source row
