@@ -234,3 +234,46 @@ def test_catalog_settings_are_checked(tmp_path):
     with pytest.raises(ConfigError, match=r"\[defaults\].*\[align\]"):
         load_config(field(tmp_path, body=FIELD.replace("[defaults]\n", "[defaults]\nalign.degree = 2\n")),
                     inspect=False)
+
+
+def test_inherited_role_missing_in_file_is_dropped(tmp_path):
+    config = load_config(field(tmp_path))
+    reference = config.reference
+    assert "x" not in reference.roles and "magnitude" in reference.roles
+    assert any("roles.x = 'x' (from defaults) is not a column of gaia_dr3.csv" in n for n in reference.notes)
+    assert "null_values" not in reference.read
+    assert config.catalogs[1].roles["x"] == "x"
+
+
+def test_explicit_role_missing_is_an_error(tmp_path):
+    extra = "\n[[catalog]]\nfile = 'data/f_acs_1.txt'\nroles.error = 'm814_err'\n"
+    with pytest.raises(ConfigError, match="f_acs_1.txt: roles.error = 'm814_err' is not a column"):
+        load_config(field(tmp_path, extra))
+    with pytest.raises(ConfigError, match="not a column"):
+        load_config(field(tmp_path, body=FIELD.replace("roles.spatial = 'sky'", "roles.spatial = 'sky'\nid = 'n'")))
+
+
+def test_missing_roles_are_proposed(tmp_path):
+    reference = load_config(field(tmp_path)).reference
+    assert reference.roles["ra"] == "ra" and reference.origins["roles.ra"] == "proposed"
+    assert reference.roles["magnitude"] == "gmag" and reference.origins["roles.magnitude"] == "proposed"
+    assert reference.roles["spatial"] == "sky"
+    # A role cleared on purpose is not proposed again.
+    body = FIELD.replace("roles.spatial = 'sky'", "roles.spatial = 'sky'\nroles.magnitude = ''")
+    assert "magnitude" not in load_config(field(tmp_path, body=body)).reference.roles
+
+
+def test_scalar_null_value_becomes_a_list(tmp_path):
+    body = FIELD.replace("read.null_values = { mag = [99.999] }", "read.null_values = { mag = 99.999 }")
+    assert load_config(field(tmp_path, body=body)).catalogs[1].read["null_values"] == {"mag": [99.999]}
+
+
+def test_unreadable_file_only_with_inspect(tmp_path):
+    write(tmp_path, "", "data/broken.fits")
+    extra = "\n[[catalog]]\nfile = 'data/broken.fits'\n"
+    assert load_config(field(tmp_path, extra), inspect=False).catalogs[-1].name == "broken.fits"
+    with pytest.raises(ConfigError, match="broken.fits: cannot read"):
+        load_config(field(tmp_path, extra))
+    text_option = "\n[[catalog]]\nfile = 'data/broken.fits'\nread.delimiter = ','\n"
+    with pytest.raises(ConfigError, match="broken.fits"):
+        load_config(field(tmp_path, text_option))
