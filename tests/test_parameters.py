@@ -148,3 +148,23 @@ def test_rows_per_block_derive_from_memory_unless_given():
     blocks = list(recipe.iter_batches(assoc, batch_size=2))
     assert [len(b) for b in blocks] == [2, 1]
     pd.testing.assert_frame_equal(recipe.execute(assoc).table, recipe.execute(assoc, batch_size=1).table)
+
+
+@pytest.mark.parametrize("key, value, choices", [
+    ("align.tangent_plane", True, None),
+    ("align.auto", False, None),
+    ("match.coordinates", "auto", ("auto", "sky", "aligned", "native")),
+    ("wcs.mode", "auto", ("auto", "solve", "refine")),
+    ("wcs.initial", None, None),
+    ("wcs.refine_radius_arcsec", 1.0, None),
+    ("combine.join", "reference", ("reference", "common", "outer")),
+    ("combine.link", "matching", ("matching", "alignment", "ids")),
+])
+def test_configuration_keys_are_in_the_list(key, value, choices):
+    p = parameter(key)
+    assert p.default == value and p.choices == choices
+    if choices:
+        with pytest.raises(ParameterError):
+            p.validate("other")
+    assert parameter("wcs.initial").optional
+    assert parameter("wcs.refine_radius_arcsec").unit == "arcsec"

@@ -5,6 +5,37 @@ The signatures below come from the installed source. See the tutorials for compl
 
 Inputs retain their original rows; arrays and tables returned in memory still require RAM. Cancellation callbacks return True to request a stop. Output paths normally must not exist.
 
+Config
+------
+
+.. autoclass:: catapack.Config
+   :members:
+   :undoc-members:
+
+CatalogEntry
+------------
+
+.. autoclass:: catapack.CatalogEntry
+   :members:
+   :undoc-members:
+
+ConfigError
+-----------
+
+.. autoclass:: catapack.ConfigError
+   :members:
+   :undoc-members:
+
+load_config
+-----------
+
+.. autofunction:: catapack.load_config
+
+default_config_text
+-------------------
+
+.. autofunction:: catapack.default_config_text
+
 set_working_memory
 ------------------
 

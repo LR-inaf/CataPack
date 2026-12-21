@@ -1,4 +1,4 @@
-# Compatibility lane; verified by the Python 3.10 CI jobs, not a global pin.
+# Compatibility lane; verified by the Python 3.11 CI jobs, not a global pin.
 numpy>=1.24,<2.3
 pandas>=2,<3
 scipy>=1.10,<1.16

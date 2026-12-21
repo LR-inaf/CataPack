@@ -1,7 +1,12 @@
 {
   "version": "0.15.1",
-  "source_hash": "e15fd6d75c2bf3646b9d3e9f34de33313b094d45f4640e5eae068e4f2b0fbc3f",
+  "source_hash": "40065c1558e842febe91063e70cd5572c059150643247174496ed410c42b7867",
   "api_exports": [
+    "Config",
+    "CatalogEntry",
+    "ConfigError",
+    "load_config",
+    "default_config_text",
     "set_working_memory",
     "working_memory_settings",
     "crossmatch_planar_to_disk",
@@ -109,6 +114,7 @@
     "catalogs.html",
     "cli.html",
     "combination.html",
+    "configuration.html",
     "fields.html",
     "genindex.html",
     "getting-started.html",

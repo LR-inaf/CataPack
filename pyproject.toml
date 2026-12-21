@@ -7,7 +7,7 @@ name = "catapack"
 version = "0.15.1"
 description = "Catalog alignment, photometry and interactive astronomical analysis"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "GPL-2.0-or-later"
 license-files = ["LICENSE", "CREDITS.md"]
 authors = [{name = "Luca Rosignoli and CataPack contributors"}]

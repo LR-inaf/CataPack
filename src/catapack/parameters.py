@@ -137,6 +137,9 @@ PARAMETERS = (
        choices=("triangles", "local", "auto", "icp")),
     _p("align", "rejection", str, "clip", "Outlier rejection of the fit", choices=("clip", "ransac")),
     _p("align", "max_degree", int, 7, "Highest degree Auto-align considers", minimum=1, maximum=9),
+    _p("align", "auto", bool, False, "Auto-align: choose the degree, up to max_degree, from the residuals"),
+    _p("align", "tangent_plane", bool, True,
+       "Align in the tangent plane (TAN, arcsec) when the reference has sky coordinates; false uses its columns"),
     # Matching: association of two catalogs.
     _p("match", "radius_arcsec", float, None, "Sky matching radius", unit="arcsec",
        required=True, initial=0.3, minimum=0, exclusive_minimum=True),
@@ -150,6 +153,9 @@ PARAMETERS = (
     _p("match", "false_matches", float, 1.0, "Probabilistic policy: largest expected false-match fraction",
        unit="%", minimum=0, maximum=100, exclusive_minimum=True),
     _p("match", "max_candidates", int, 1_000_000, "Largest number of candidate pairs kept in memory", minimum=1),
+    _p("match", "coordinates", str, "auto",
+       "Coordinates compared: auto (the aligned plane after an alignment, otherwise the sky), sky, aligned, "
+       "or native (columns already in one common plane)", choices=("auto", "sky", "aligned", "native")),
     # Astrometric calibration (TAN or TAN-SIP).
     _p("wcs", "tolerance", float, None, "Discovery tolerance", unit="arcsec", required=True,
        minimum=0, exclusive_minimum=True),
@@ -162,12 +168,26 @@ PARAMETERS = (
     _p("wcs", "strategy", str, "auto", "Initialization", choices=("triangles", "local", "auto")),
     _p("wcs", "pixel_origin", int, None, "Pixel coordinate of the first pixel centre (0 or 1)", required=True,
        choices=(0, 1)),
+    _p("wcs", "mode", str, "auto",
+       "solve from pixel positions alone, refine an existing WCS, or auto (refine when a starting WCS exists)",
+       choices=("auto", "solve", "refine")),
+    _p("wcs", "initial", str, None,
+       "Starting WCS for refine: header (of the FITS catalog), columns (RA/Dec beside x/y) or a FITS file; "
+       "empty for the header when present, otherwise the columns", optional=True),
+    _p("wcs", "refine_radius_arcsec", float, 1.0, "Refine: search radius around the starting WCS positions",
+       unit="arcsec", minimum=0, exclusive_minimum=True),
     # Photometric combination.
     _p("combine", "space", str, "magnitude",
        "Average magnitudes directly, or relative fluxes 10^(-0.4 m) converted back", choices=("magnitude", "flux")),
     _p("combine", "sigma", float, None, "Symmetric sigma clipping; empty for none", optional=True, minimum=0,
        exclusive_minimum=True),
     _p("combine", "min_count", int, 1, "Fewest valid measurements that give a combined value", minimum=1),
+    _p("combine", "join", str, "reference",
+       "Objects kept: those of the reference, those in every catalog (common), or all (outer)",
+       choices=("reference", "common", "outer")),
+    _p("combine", "link", str, "matching",
+       "How catalogs are linked: by the matching results, by the alignment pairs, or by equal IDs",
+       choices=("matching", "alignment", "ids")),
     # Resources shared by every phase.
     _p("performance", "working_memory_mb", float, None,
        "Working memory for blocks, buffers and caches; empty for automatic: one eighth of the RAM "

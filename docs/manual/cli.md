@@ -3,14 +3,14 @@
 Generated from the same parser as `catapack --help`. Use `python -m catapack` if the launcher is not on PATH. Paths containing spaces must be quoted in your shell.
 
 ```text
-usage: catapack [-h]
-                {match,gui,run-recipe,convert,combine,align,solve-wcs,docs}
+usage: catapack [-h] [-d [FILE]]
+                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
                 ...
 
 CataPack: sky or common-plane catalog matching (no epoch propagation)
 
 positional arguments:
-  {match,gui,run-recipe,convert,combine,align,solve-wcs,docs}
+  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
     match               Associate explicitly declared ICRS coordinates
     gui                 Open the CataPack desktop interface
     run-recipe          Run a saved, source-bound combination recipe
@@ -21,10 +21,14 @@ positional arguments:
                         left/reference
     solve-wcs           Calibrate pixel positions against a supplied ICRS
                         catalog
+    config              Check a configuration file (catapack -d writes one)
     docs                Open the versioned offline manual
 
 options:
   -h, --help            show this help message and exit
+  -d [FILE], --default-config [FILE]
+                        Print the commented default configuration file, or
+                        write it to a new FILE
 ```
 
 ## match
@@ -372,14 +376,28 @@ options:
                         working memory
 ```
 
+## config
+
+```text
+usage: catapack config [-h] {show} ...
+
+positional arguments:
+  {show}
+    show      Print every catalog and value after the layers, with where each
+              one came from
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## docs
 
 ```text
 usage: catapack docs [-h] [--list] [--path]
-                     [{alignment,api,catalogs,cli,combination,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}]
+                     [{alignment,api,catalogs,cli,combination,configuration,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}]
 
 positional arguments:
-  {alignment,api,catalogs,cli,combination,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}
+  {alignment,api,catalogs,cli,combination,configuration,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}
 
 options:
   -h, --help            show this help message and exit

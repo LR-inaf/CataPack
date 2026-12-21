@@ -211,6 +211,7 @@
 <li class="toctree-l1"><a class="reference internal" href="photometry.html">Combining photometric measurements</a></li>
 <li class="toctree-l1"><a class="reference internal" href="combination.html">Building a combined catalog</a></li>
 <li class="toctree-l1"><a class="reference internal" href="large-catalogs.html">Large catalogs and disk workflows</a></li>
+<li class="toctree-l1"><a class="reference internal" href="configuration.html">Configuration files</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Understanding and reference</span></p>
 <ul class="current">
@@ -256,14 +257,14 @@
           <section id="command-line-reference">
 <h1>Command-line reference<a class="headerlink" href="#command-line-reference" title="Link to this heading">¶</a></h1>
 <p>Generated from the same parser as <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">--help</span></code>. Use <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">catapack</span></code> if the launcher is not on PATH. Paths containing spaces must be quoted in your shell.</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>usage: catapack [-h]
-                {match,gui,run-recipe,convert,combine,align,solve-wcs,docs}
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>usage: catapack [-h] [-d [FILE]]
+                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
                 ...
 
 CataPack: sky or common-plane catalog matching (no epoch propagation)
 
 positional arguments:
-  {match,gui,run-recipe,convert,combine,align,solve-wcs,docs}
+  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
     match               Associate explicitly declared ICRS coordinates
     gui                 Open the CataPack desktop interface
     run-recipe          Run a saved, source-bound combination recipe
@@ -274,10 +275,14 @@ positional arguments:
                         left/reference
     solve-wcs           Calibrate pixel positions against a supplied ICRS
                         catalog
+    config              Check a configuration file (catapack -d writes one)
     docs                Open the versioned offline manual
 
 options:
   -h, --help            show this help message and exit
+  -d [FILE], --default-config [FILE]
+                        Print the commented default configuration file, or
+                        write it to a new FILE
 </pre></div>
 </div>
 <section id="match">
@@ -625,13 +630,27 @@ options:
 </pre></div>
 </div>
 </section>
+<section id="config">
+<h2>config<a class="headerlink" href="#config" title="Link to this heading">¶</a></h2>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>usage: catapack config [-h] {show} ...
+
+positional arguments:
+  {show}
+    show      Print every catalog and value after the layers, with where each
+              one came from
+
+options:
+  -h, --help  show this help message and exit
+</pre></div>
+</div>
+</section>
 <section id="docs">
 <h2>docs<a class="headerlink" href="#docs" title="Link to this heading">¶</a></h2>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>usage: catapack docs [-h] [--list] [--path]
-                     [{alignment,api,catalogs,cli,combination,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}]
+                     [{alignment,api,catalogs,cli,combination,configuration,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}]
 
 positional arguments:
-  {alignment,api,catalogs,cli,combination,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}
+  {alignment,api,catalogs,cli,combination,configuration,fields,glossary,index,large-catalogs,matching,methods,photometry,quickstart,residuals,roles,troubleshooting,wcs}
 
 options:
   -h, --help            show this help message and exit
@@ -705,6 +724,7 @@ options:
 <li><a class="reference internal" href="#combine">combine</a></li>
 <li><a class="reference internal" href="#align">align</a></li>
 <li><a class="reference internal" href="#solve-wcs">solve-wcs</a></li>
+<li><a class="reference internal" href="#config">config</a></li>
 <li><a class="reference internal" href="#docs">docs</a></li>
 </ul>
 </li>

@@ -18,9 +18,12 @@ from .astrometry import AstrometricSolution, solve_wcs
 from .disk import DiskMatchResult, crossmatch_to_disk, crossmatch_planar_to_disk
 from .storage import DiskCatalog, DiskAssociations
 from .source_registration import DiskRegistrationResult, register_sources
+from .config import CatalogEntry, Config, load_config
+from .config_schema import ConfigError
+from .config_text import default_config_text
 
 __version__ = "0.15.1"
-__all__ = ["set_working_memory", "working_memory_settings", "crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "DuplicateReport", "find_duplicates", "ProbabilisticMatch", "counterparts_planar", "counterparts_sky", "position_covariance", "AlignmentAdvice", "DegreeStudy", "DistortionMap", "auto_align", "distortion_map", "select_degree", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
+__all__ = ["Config", "CatalogEntry", "ConfigError", "load_config", "default_config_text", "set_working_memory", "working_memory_settings", "crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "DuplicateReport", "find_duplicates", "ProbabilisticMatch", "counterparts_planar", "counterparts_sky", "position_covariance", "AlignmentAdvice", "DegreeStudy", "DistortionMap", "auto_align", "distortion_map", "select_degree", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
            "open_catalog", "read_catalog", "write_catalog", "read_export", "crossmatch",
            "CataPackError", "CatalogError", "MatchError", "CandidateLimitError", "CancelledError",
            "AlignmentError", "AlignmentResult", "FitResult", "PlateTransform", "TangentPlane",

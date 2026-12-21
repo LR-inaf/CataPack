@@ -65,3 +65,57 @@ def test_cli_auto_align_and_probabilistic_match(tmp_path, capsys):
     assert abs(result["accepted_pairs"]-has.sum()) < .05*has.sum()
     assert main(["match", str(tmp_path/"ref.csv"), str(tmp_path/"aligned.csv"), "--plane", "--radius", "2",
                  "--right-mag", "mag", "--output", str(tmp_path/"m2")]) == 2
+
+
+def test_default_config_without_command(tmp_path, capsys):
+    import tomllib
+
+    import pytest
+    with pytest.raises(SystemExit) as stop:
+        main(["-d"])
+    assert stop.value.code == 0
+    assert tomllib.loads(capsys.readouterr().out)["format"] == 1
+    target = tmp_path/"job.toml"
+    with pytest.raises(SystemExit):
+        main(["-d", str(target)])
+    assert tomllib.loads(target.read_text(encoding="utf-8"))["output"]["format"] == "parquet"
+    with pytest.raises(SystemExit) as stop:
+        main(["-d", str(target)])
+    assert stop.value.code == 2 and "already exists" in capsys.readouterr().err
+
+
+def test_config_show(tmp_path, capsys):
+    from test_config import field
+    path = field(tmp_path)
+    assert main(["config", "show", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "[[catalog]]" in out and "# profile acs" in out and "# proposed" in out
+    assert main(["config", "show", str(path), "--set", "align.degree=4", "--no-inspect"]) == 0
+    assert "degree = 4" in capsys.readouterr().out.split("[match]")[0]
+
+
+def test_config_show_error_exit_code(tmp_path, capsys):
+    from test_config import field
+    path = field(tmp_path, "\n[algin]\ndegree = 2\n")
+    assert main(["config", "show", str(path)]) == 2
+    assert "did you mean 'align'" in capsys.readouterr().err
+    assert main(["config", "show", str(field(tmp_path)), "--set", "align.degree"]) == 2
+
+
+def test_redirected_output_is_utf8(monkeypatch):
+    import io
+    import sys
+
+    from catapack.cli import _write_text
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    _write_text("città\n")  # cp1252 could write it, but the file would not be UTF-8
+    stream.flush()
+    assert stream.buffer.getvalue().decode("utf-8") == "città\n"
+
+
+def test_default_config_into_a_missing_folder(tmp_path, capsys):
+    import pytest
+    with pytest.raises(SystemExit) as stop:
+        main(["-d", str(tmp_path/"nodir"/"job.toml")])
+    assert stop.value.code == 2 and "nodir" in capsys.readouterr().err
