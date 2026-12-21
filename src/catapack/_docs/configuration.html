@@ -272,7 +272,10 @@ job from it (<code class="docutils literal notranslate"><span class="pre">catapa
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span> <span class="pre">job.toml</span></code> writes a new file with every key, its default and an
-explanation; lines starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> are comments. <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span></code> alone prints it.
+explanation; lines starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> are comments. <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span></code> alone prints it
+(<code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span> <span class="pre">&gt;</span> <span class="pre">job.toml</span></code> works too). Read options that apply only to text files
+(or only to FITS/HDF5), inherited from <code class="docutils literal notranslate"><span class="pre">[defaults]</span></code> or a profile, are skipped for
+the other kind of file, with a note.
 <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">config</span> <span class="pre">show</span></code> checks the file and prints what CataPack will use: every
 catalog with its final settings, each value commented with where it came from
 (<code class="docutils literal notranslate"><span class="pre">defaults</span></code>, <code class="docutils literal notranslate"><span class="pre">profile</span> <span class="pre">acs</span></code>, <code class="docutils literal notranslate"><span class="pre">catalog</span> <span class="pre">#3</span></code>, <code class="docutils literal notranslate"><span class="pre">proposed</span></code>, <code class="docutils literal notranslate"><span class="pre">file</span></code>, <code class="docutils literal notranslate"><span class="pre">--set</span></code>, <code class="docutils literal notranslate"><span class="pre">default</span></code>).
@@ -331,11 +334,13 @@ opening the catalogs.</p>
 <section id="how-the-values-are-found">
 <h2>How the values are found<a class="headerlink" href="#how-the-values-are-found" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>Every catalog takes <code class="docutils literal notranslate"><span class="pre">[defaults]</span></code>, then the profiles named by its blocks, then
-its own <code class="docutils literal notranslate"><span class="pre">[[catalog]]</span></code> blocks, in the order of the file. Tables such as <code class="docutils literal notranslate"><span class="pre">roles</span></code>,
+<li><p>Every catalog takes <code class="docutils literal notranslate"><span class="pre">[defaults]</span></code>, then the profiles named by all its blocks,
+then the values written in its own <code class="docutils literal notranslate"><span class="pre">[[catalog]]</span></code> blocks, in the order of the file. Tables such as <code class="docutils literal notranslate"><span class="pre">roles</span></code>,
 <code class="docutils literal notranslate"><span class="pre">read</span></code> and <code class="docutils literal notranslate"><span class="pre">null_values</span></code> merge key by key; other values replace.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">files</span></code> takes wildcards (<code class="docutils literal notranslate"><span class="pre">*</span></code>, <code class="docutils literal notranslate"><span class="pre">?</span></code>, <code class="docutils literal notranslate"><span class="pre">**</span></code> for subfolders) and <code class="docutils literal notranslate"><span class="pre">exclude</span></code> removes
-files; matches are taken in alphabetical order. A file named by several blocks
+<li><p><code class="docutils literal notranslate"><span class="pre">files</span></code> takes wildcards (<code class="docutils literal notranslate"><span class="pre">*</span></code>, <code class="docutils literal notranslate"><span class="pre">?</span></code>, <code class="docutils literal notranslate"><span class="pre">**</span></code> for subfolders), relative to the
+configuration file; matches are taken in alphabetical order. <code class="docutils literal notranslate"><span class="pre">exclude</span></code> removes
+files: a pattern without a folder matches file names (<code class="docutils literal notranslate"><span class="pre">*_07.txt</span></code>), one with a
+folder works like <code class="docutils literal notranslate"><span class="pre">files</span></code>. A file named by several blocks
 is one catalog, at the place of its first mention. Patterns never apply to the
 reference catalog.</p></li>
 <li><p>Exactly one catalog has <code class="docutils literal notranslate"><span class="pre">reference</span> <span class="pre">=</span> <span class="pre">true</span></code>.</p></li>

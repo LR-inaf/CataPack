@@ -1,6 +1,6 @@
 {
   "version": "0.15.1",
-  "source_hash": "1483ba4957d1b2c4d022f7364882ff74455831450d7576515544a2001d5511b8",
+  "source_hash": "7c5a6ec7e08499b723e0a3e8b833db4522e4899141ee681ba4bd25bf8aee62d8",
   "api_exports": [
     "Config",
     "CatalogEntry",
