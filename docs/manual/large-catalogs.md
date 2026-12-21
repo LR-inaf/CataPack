@@ -24,7 +24,8 @@ file-source API.
 4. Assignment unique/greedy/all applies to **Sky match**. Registration uses unique
    pairs, bounded local initialization and an affine refinement by default; this
    dialog does not expose every in-memory strategy or output a standard WCS.
-5. Set working memory in MiB (256 is the default) and **Run to new folder**. Ensure
+5. Check the working memory in MiB (blank for automatic; see [Working memory](#working-memory))
+   and **Run to new folder**. Ensure
    room for caches, indices, candidates and results. Existing targets are protected.
 6. Inspect the bounded pair/plot sample. Full data remain on disk, separate from
    main GUI catalogs; selecting a pair does not load the complete result table.
@@ -43,8 +44,8 @@ sky = SkyColumns("ra", "dec", "icrs")
 a = open_catalog("reference.csv", sky=sky)
 b = open_catalog("sky-comparison.csv", sky=sky)
 result = crossmatch_to_disk(a, b, "new-disk-matches",
-    radius=0.05*u.arcsec, policy="unique", working_memory_mb=256, workers=1)
-for pairs in result.iter_batches(batch_size=20000):
+    radius=0.05*u.arcsec, policy="unique", workers=1)
+for pairs in result.iter_batches():
     print(len(pairs))
 ```
 
@@ -59,6 +60,29 @@ the API specify which settings apply to each disk entry point.
 `combine()` iterator and the recipe's streaming outputs to avoid collecting the
 complete combined catalog. An in-memory `AssociationSet` or `execute()` can still
 be unsuitable even if matching itself ran on disk.
+
+## Working memory
+
+One setting, the **working memory** in MiB, sizes the blocks of every step: reading
+files, matching, registration and combination, in memory or on disk. Blocks change
+speed and peak memory only; the results are the same with any block size.
+
+Left empty, the working memory is **automatic**: one eighth of the memory CataPack
+may use, at least 256 MiB. That memory is the computer's RAM or, on a shared server,
+the memory limit of the job (Linux cgroups, as set by SLURM or containers), whichever
+is smaller. A laptop with 16 GiB uses 2 GiB; a server job limited to 256 GiB uses
+32 GiB. Set a number to use more or less; there is no upper limit. A number of
+**rows per block**, when given, takes precedence over the memory.
+
+| Interface | Working memory | Rows per block |
+|---|---|---|
+| GUI | **View → Working memory…**, remembered between sessions; the same value appears in Large catalogs and Combination | Combination: Objects/block |
+| CLI | `--working-memory-mb` on every command that reads data | `--rows-per-block` |
+| Python | `catapack.set_working_memory(4096)` for the session, or `working_memory_mb=` on disk functions, matching and recipes | `set_working_memory(..., rows_per_block=...)` or `batch_size=` |
+
+Matching results and recipe plans record the memory and block size they used
+(`working_memory_mb`, `batch_size`). `catapack.working_memory_settings()` shows the
+current session values.
 
 ## Resource and correctness limits
 

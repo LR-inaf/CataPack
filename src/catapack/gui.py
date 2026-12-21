@@ -28,6 +28,8 @@ from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_ro
 from .alignment import MAX_DEGREE
 from .tuning import DEFAULT_MAX_DEGREE
 from .parameters import field_text, parameter
+from .resources import (automatic_working_memory_mb, available_memory_mb, resolve_working_memory,
+                        set_working_memory)
 from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, frame_rect,
                           monitor_work_area, saved_placement, set_frame_rect)
 
@@ -89,6 +91,10 @@ class CataPackApp:
         ttk.Label(titles, textvariable=self.step_caption, style="Subtitle.TLabel", wraplength=640).pack(anchor="w", pady=(2, 0))
         # Appearance and documentation live in the menu bar (View, Help).
         self.text_size = tk.StringVar(value=self.ui.text_size)
+        # One working memory for every phase (blank: automatic), shared by Large catalogs and Combination.
+        self.working_memory = tk.StringVar(value=str(self.preferences.get("working_memory_mb") or ""))
+        self.apply_working_memory(quiet=True)
+        self.working_memory.trace_add("write", lambda *_: self.apply_working_memory(quiet=True))
         shell = content  # the footer below belongs to the content column
         self.tabs = ttk.Notebook(content, style="Steps.TNotebook")
         self.tabs.pack(fill="both", expand=True)
@@ -1676,6 +1682,8 @@ class CataPackApp:
         for label in TEXT_SIZES:
             size.add_radiobutton(label=label, value=label, variable=self.text_size, command=self.change_text_size)
         view.add_cascade(label="Text size", menu=size)
+        view.add_separator()
+        view.add_command(label="Working memory…", command=self.working_memory_dialog)
         bar.add_cascade(label="View", menu=view, underline=0)
         help_menu = tk.Menu(bar, tearoff=False)
         help_menu.add_command(label="Help for this step", accelerator="F1", command=lambda: self.show_documentation())
@@ -1723,6 +1731,50 @@ class CataPackApp:
             label = self.tabs.tab(current, "text")
             self.step_title.set(f"{self.tabs.index(current)+1}  ·  {label}")
             self.step_caption.set(self.STEP_CAPTIONS.get(label, ""))
+
+    def apply_working_memory(self, quiet=False):
+        """Use the working-memory setting in every phase; return the MiB in use (None if quiet and invalid)."""
+        text = self.working_memory.get().strip()
+        try:
+            set_working_memory(float(text) if text else None)
+        except ValueError as exc:
+            if quiet:
+                return None
+            raise ValueError(f"Working memory: {str(exc).split(': ', 1)[-1]}") from None
+        return resolve_working_memory()
+
+    def working_memory_dialog(self):
+        """View → Working memory: one value for reading, matching, alignment and combination."""
+        dialog = tk.Toplevel(self.root); dialog.title("Working memory"); dialog.transient(self.root)
+        value = tk.StringVar(value=self.working_memory.get())
+        frame = ttk.Frame(dialog, padding=12); frame.pack(fill="both", expand=True)
+        available, automatic = available_memory_mb(), automatic_working_memory_mb()
+        text = ("Memory for the blocks of every step: reading, matching, alignment and combination. "
+                f"Leave it blank for automatic: {automatic:,.0f} MiB on this computer"
+                + (f", one eighth of {available/1024:,.1f} GiB" if available else "")
+                + ". More memory means fewer, larger blocks: faster on a computer with RAM to spare. "
+                  "Results do not change.")
+        ttk.Label(frame, text=text, wraplength=self.ui.px(420), justify="left").pack(anchor="w")
+        row = ttk.Frame(frame); row.pack(fill="x", pady=(10, 0))
+        ttk.Label(row, text="Working memory [MiB]").pack(side="left")
+        entry = ttk.Entry(row, textvariable=value, width=10); entry.pack(side="left", padx=8)
+        entry.focus_set()
+        def accept(_=None):
+            old = self.working_memory.get()
+            self.working_memory.set(value.get().strip())
+            try:
+                memory = self.apply_working_memory()
+            except ValueError as exc:
+                self.working_memory.set(old)
+                messagebox.showerror("Working memory", str(exc), parent=dialog); return
+            self._save_preferences(); dialog.destroy()
+            self.status.set(f"Working memory: {memory:,.0f} MiB" + ("" if value.get().strip() else " (automatic)") + ".")
+        buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(12, 0))
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
+        ttk.Button(buttons, text="OK", command=accept, style="Accent.TButton").pack(side="right", padx=(0, 8))
+        dialog.bind("<Return>", accept); dialog.bind("<Escape>", lambda _: dialog.destroy())
+        dialog.accept = accept
+        return dialog
 
     def change_text_size(self):
         if self.ui.set_text_size(self.text_size.get()):
@@ -1895,7 +1947,7 @@ class CataPackApp:
                        "field_aspect": self.workspace.aspect.get(),
                        "marker_size": self.workspace.marker_size.get(), "invert_ra": self.workspace.invert_ra.get(),
                        "residual_aspect": self.residuals.aspect.get(), "residual_plot": self.residuals.plot_kind.get(),
-                       "text_size": self.ui.text_size}
+                       "text_size": self.ui.text_size, "working_memory_mb": self.working_memory.get().strip()}
         window = self._window_preference()
         if window is not None:
             preferences["window"] = window

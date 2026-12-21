@@ -1,6 +1,7 @@
 """Public Python API shared by scripts, notebooks and the command line."""
 from .catalog import Catalog, SkyColumns
 from .errors import CataPackError, CatalogError, MatchError, CandidateLimitError, CancelledError
+from .resources import set_working_memory, working_memory_settings
 from .io import CatalogSource, inspect_catalog, preview_catalog, open_catalog, read_catalog, read_export, write_catalog
 from .matching import MatchResult, crossmatch, crossmatch_planar
 from .alignment import (AlignmentError, AlignmentResult, FitResult, PlateTransform,
@@ -19,7 +20,7 @@ from .storage import DiskCatalog, DiskAssociations
 from .source_registration import DiskRegistrationResult, register_sources
 
 __version__ = "0.15.1"
-__all__ = ["crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "DuplicateReport", "find_duplicates", "ProbabilisticMatch", "counterparts_planar", "counterparts_sky", "position_covariance", "AlignmentAdvice", "DegreeStudy", "DistortionMap", "auto_align", "distortion_map", "select_degree", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
+__all__ = ["set_working_memory", "working_memory_settings", "crossmatch_planar_to_disk", "crossmatch_planar", "DiskCatalog", "DiskAssociations", "DiskRegistrationResult", "register_sources", "DiskMatchResult", "crossmatch_to_disk", "AstrometricSolution", "solve_wcs", "RegistrationResult", "register_catalogs", "DuplicateReport", "find_duplicates", "ProbabilisticMatch", "counterparts_planar", "counterparts_sky", "position_covariance", "AlignmentAdvice", "DegreeStudy", "DistortionMap", "auto_align", "distortion_map", "select_degree", "Catalog", "SkyColumns", "CatalogSource", "MatchResult", "inspect_catalog", "preview_catalog",
            "open_catalog", "read_catalog", "write_catalog", "read_export", "crossmatch",
            "CataPackError", "CatalogError", "MatchError", "CandidateLimitError", "CancelledError",
            "AlignmentError", "AlignmentResult", "FitResult", "PlateTransform", "TangentPlane",

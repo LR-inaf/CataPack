@@ -46,13 +46,13 @@ class LargeCatalogDialog:
             panel=ttk.Frame(self.previews); self.previews.add(panel,text=label+" preview")
             self.tables[side]=app._table(panel)
         self.mode=tk.StringVar(value="Sky match"); self.radius=tk.StringVar(value=field_text("match.radius_arcsec"))
-        self.memory=tk.StringVar(value=field_text("performance.working_memory_mb"))
+        self.memory=app.working_memory  # shared with Combination and View → Working memory
         self.policy=tk.StringVar(value=field_text("match.policy"))
         for label,var,choices,description in (("Operation",self.mode,["Sky match","Pixel → pixel","Pixel → sky"],"Sky match searches the original RA/Dec in both catalogs, in ICRS degrees, without fitting. Pixel → pixel registers comparison X/Y into reference X/Y. Pixel → sky registers comparison X/Y into the reference celestial tangent plane in arcseconds. Registration uses local triangles and an affine model; it does not export a standard WCS. Preview both files and assign the columns required by your chosen operation first."),
                                   ("Assignment",self.policy,["unique","greedy","all"],field_help("policy")+" This choice applies to Sky match only. Registration uses unique pairs.")):
             caption=ttk.Label(controls,text=label);caption.pack(anchor="w");hint(caption,description,app)
             widget=ttk.Combobox(controls,textvariable=var,values=choices,state="readonly");widget.pack(fill="x");hint(widget,description,app)
-        for label,var,description in (("Radius / tolerance [arcsec or pixel]",self.radius,"Maximum allowed separation: arcseconds for Sky match or Pixel → sky, reference pixels for Pixel → pixel. For registration this controls fitting/refinement; for Sky match it is the search radius. A larger value admits more distant and potentially ambiguous neighbors."),("Working memory [MiB]",self.memory,"Target budget in mebibytes for temporary numeric processing buffers (256 MiB is the starting value). Catalog caches and results are stored on disk. This is not a hard limit on total process RAM; indices and other bookkeeping also need memory. Allow disk space for caches and output.")):
+        for label,var,description in (("Radius / tolerance [arcsec or pixel]",self.radius,"Maximum allowed separation: arcseconds for Sky match or Pixel → sky, reference pixels for Pixel → pixel. For registration this controls fitting/refinement; for Sky match it is the search radius. A larger value admits more distant and potentially ambiguous neighbors."),("Working memory [MiB]",self.memory,"Target budget in mebibytes for temporary numeric processing buffers; blank for automatic (one eighth of the RAM, at least 256 MiB). The same value as View → Working memory and Combination. Catalog caches and results are stored on disk. This is not a hard limit on total process RAM; indices and other bookkeeping also need memory. Allow disk space for caches and output.")):
             caption=ttk.Label(controls,text=label);caption.pack(anchor="w");hint(caption,description,app)
             widget=ttk.Entry(controls,textvariable=var);widget.pack(fill="x");hint(widget,description,app)
         ttk.Button(controls,text="Run to new folder…",command=self.run).pack(fill="x",pady=10)
@@ -98,7 +98,7 @@ class LargeCatalogDialog:
         if any(s not in self.sources or str(self.sources[s].path)!=str(Path(self.vars[s+"_path"].get()).resolve()) for s in ("left","right")):
             messagebox.showerror("Catalog preview","Preview both input files before assigning their roles and running the disk workflow.",parent=self.root);return
         try:
-            mode=self.mode.get(); tolerance=float(self.radius.get()); memory=float(self.memory.get()); policy=self.policy.get()
+            mode=self.mode.get(); tolerance=float(self.radius.get()); memory=self.app.apply_working_memory(); policy=self.policy.get()
             sources={s:self.source(s,sky=mode == "Sky match" or (mode == "Pixel → sky" and s == "left")) for s in ("left","right")}
             columns={s:(self.vars[s+"_x"].get(),self.vars[s+"_y"].get()) for s in sources}
         except Exception as exc:messagebox.showerror("Disk settings",str(exc),parent=self.root);return

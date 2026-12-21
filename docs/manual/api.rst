@@ -5,6 +5,16 @@ The signatures below come from the installed source. See the tutorials for compl
 
 Inputs retain their original rows; arrays and tables returned in memory still require RAM. Cancellation callbacks return True to request a stop. Output paths normally must not exist.
 
+set_working_memory
+------------------
+
+.. autofunction:: catapack.set_working_memory
+
+working_memory_settings
+-----------------------
+
+.. autofunction:: catapack.working_memory_settings
+
 crossmatch_planar_to_disk
 -------------------------
 

@@ -348,3 +348,28 @@ def test_closing_the_window_asks_first(tk_root, tmp_path, monkeypatch):
     finally:
         if window.winfo_exists():
             app._close()
+
+
+def test_one_working_memory_setting_for_every_step(app, monkeypatch):
+    import json
+    from tkinter import messagebox
+
+    import catapack
+    errors = []
+    monkeypatch.setattr(messagebox, "showerror", lambda *a, **k: errors.append(a))
+    assert app.combinations.memory is app.working_memory and app.working_memory.get() == ""
+    try:
+        dialog = app.working_memory_dialog()
+        entry = next(w for w in dialog.winfo_children()[0].winfo_children()[1].winfo_children() if w.winfo_class() == "TEntry")
+        entry.delete(0, "end"); entry.insert(0, "-5")
+        dialog.accept(); app.root.update()
+        assert errors and catapack.working_memory_settings()["working_memory_mb"] is None
+        entry.delete(0, "end"); entry.insert(0, "8192")
+        dialog.accept(); app.root.update()
+        assert catapack.working_memory_settings()["working_memory_mb"] == 8192
+        assert app.working_memory.get() == "8192" and "8,192 MiB" in app.status.get()
+        assert json.loads(app.settings_path.read_text(encoding="utf-8"))["working_memory_mb"] == "8192"
+        app.working_memory.set("")
+        assert catapack.working_memory_settings()["working_memory_mb"] is None
+    finally:
+        catapack.set_working_memory(None)

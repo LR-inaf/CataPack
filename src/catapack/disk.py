@@ -20,6 +20,8 @@ from threadpoolctl import threadpool_limits
 from .catalog import Catalog
 from .errors import MatchError, CandidateLimitError, CancelledError
 from .matching import _vectors
+from .parameters import ParameterError
+from .resources import MATCH_BYTES_PER_ROW, reading_rows, resolve_working_memory, rows_per_block
 
 RECORD = np.dtype([(f"v{i}", "f8") for i in range(3)]+[("pos", "i8"), ("row", "i8")])
 
@@ -41,8 +43,10 @@ def publish(stage, directory):
             time.sleep(min(1.,.1*(attempt+1)))
 
 
-def batches(source, *, batch_size=20_000, columns=None):
+def batches(source, *, batch_size=None, columns=None):
     if isinstance(source, Catalog):
+        if batch_size is None:
+            batch_size = reading_rows(len(source.table.columns))
         for start in range(0, len(source), batch_size):
             batch = source.take(slice(start, start+batch_size))
             if columns is not None:
@@ -137,12 +141,14 @@ class DiskMatchResult:
         """Read the published manifest with counts, configuration, source provenance and timings."""
         return json.loads((self.directory/"manifest.json").read_text(encoding="utf-8"))
 
-    def iter_batches(self, *, kind="matches", batch_size=20_000):
+    def iter_batches(self, *, kind="matches", batch_size=None):
         """Yield a result table in bounded pandas blocks.
-        
-        kind is matches, candidates, unmatched_left or unmatched_right; default batch_size is 20,000. Accepted matches and candidates are distance ordered. Sky distances use separation_arcsec; planar results expose their recorded metric and unit."""
+
+        kind is matches, candidates, unmatched_left or unmatched_right; by default batch_size follows the working memory. Accepted matches and candidates are distance ordered. Sky distances use separation_arcsec; planar results expose their recorded metric and unit."""
         if kind not in ("matches", "candidates", "unmatched_left", "unmatched_right"):
             raise MatchError("Unknown result table.")
+        if batch_size is None:
+            batch_size = rows_per_block(MATCH_BYTES_PER_ROW)
         if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
             raise MatchError("batch_size must be a positive integer.")
         db = sqlite3.connect(self.directory/"results.sqlite")
@@ -186,7 +192,7 @@ class DiskMatchResult:
             return pd.read_sql_query("SELECT * FROM candidates WHERE l=? AND r=?", db,
                                     params=(int(left_index), int(right_index)))
 
-    def write_csv(self, path, *, kind="matches", batch_size=20_000):
+    def write_csv(self, path, *, kind="matches", batch_size=None):
         """Stream a selected result table to CSV; consult kind for matches, candidates or unmatched tables."""
         with Path(path).open("x", newline="", encoding="utf-8") as stream:
             for number, batch in enumerate(self.iter_batches(kind=kind, batch_size=batch_size)):
@@ -195,12 +201,14 @@ class DiskMatchResult:
 
 @threadpool_limits.wrap(limits=1, user_api="blas")
 def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", invalid="error",
-                       batch_size=20_000, working_memory_mb=256, max_candidates=100_000_000,
+                       batch_size=None, working_memory_mb=None, max_candidates=100_000_000,
                        workers=1, progress=None, cancel=None, _planar=None, _plane_unit=None):
     """Exact counterpart of crossmatch for Catalog or CatalogSource inputs.
 
     The budget controls explicit numeric buffers/SQLite cache, not OS page cache
     or a caller's already resident Catalog. Temporary data lives beside output.
+    ``working_memory_mb`` defaults to catapack.set_working_memory or the automatic
+    value (at least 16 MiB); ``batch_size`` rows per block, when given, take precedence.
     """
     if _planar is not None:
         rad = float(radius)
@@ -215,6 +223,12 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
         raise MatchError("Probabilistic acceptance is available for in-memory matching only.")
     if policy not in ("unique", "greedy", "all") or invalid not in ("error", "exclude"):
         raise MatchError("Unknown assignment or invalid-coordinate policy.")
+    try:
+        working_memory_mb = resolve_working_memory(working_memory_mb)
+    except ParameterError as exc:
+        raise MatchError(str(exc)) from None
+    if batch_size is None:
+        batch_size = rows_per_block(MATCH_BYTES_PER_ROW, working_memory_mb=working_memory_mb)
     if (not np.isfinite(working_memory_mb) or working_memory_mb < 16 or
         any(isinstance(v, bool) or not isinstance(v, int) or v < 1 for v in (batch_size, max_candidates)) or
         isinstance(workers, bool) or not isinstance(workers, int) or workers == 0 or workers < -1):

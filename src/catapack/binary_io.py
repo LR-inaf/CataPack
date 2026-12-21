@@ -22,6 +22,7 @@ from astropy.table import Table, MaskedColumn
 
 from .catalog import Catalog, SkyColumns, row_id_name
 from .errors import CatalogError
+from .resources import reading_rows
 
 ROW = "__catapack_source_row__"
 META = "catapack.metadata.v1"
@@ -319,10 +320,13 @@ class BinaryCatalogSource:
         return Catalog(table, None if self.generated_id else self.id_column, self.sky, self.source_id,
                        np.arange(start, start+len(table)) if rows is None else rows, self.metadata)
 
-    def iter_batches(self, *, batch_size=50_000, columns=None):
+    def iter_batches(self, *, batch_size=None, columns=None):
+        """Yield catalog blocks; by default the rows per block follow the working memory."""
+        selected = self._selected(columns)
+        if batch_size is None:
+            batch_size = reading_rows(len(selected))
         if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
             raise CatalogError("batch_size must be a positive integer.")
-        selected = self._selected(columns)
         physical = [c for c in selected if c in self.columns]
         selected = physical or self.columns[:1]
         storage = selected + ([ROW] if self.payload else [])

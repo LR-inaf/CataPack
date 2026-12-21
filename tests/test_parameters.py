@@ -61,7 +61,7 @@ def test_unified_defaults():
     """Values decided for 1.0; before, API, CLI and GUI disagreed on several of them."""
     assert DEFAULTS["align.max_stars"] == 80 and DEFAULTS["align.max_trials"] == 3000
     assert DEFAULTS["combine.sigma"] is None and DEFAULTS["combine.min_count"] == 1
-    assert DEFAULTS["performance.working_memory_mb"] == 256
+    assert DEFAULTS["performance.working_memory_mb"] is None  # automatic, see test_resources.py
     assert DEFAULTS["performance.rows_per_block"] is None
     assert DEFAULTS["wcs.max_stars"] == 100
 
@@ -112,7 +112,7 @@ def test_cli_defaults_come_from_the_list(argv, section_name):
 def test_cli_validates_and_keeps_old_option_names(capsys):
     parser = build_parser()
     args = parser.parse_args(["run-recipe", "r.json", "--batch-size", "500"])
-    assert args.rows_per_block == 500 and args.working_memory_mb == 256
+    assert args.rows_per_block == 500 and args.working_memory_mb is None
     assert parser.parse_args(["run-recipe", "r.json"]).rows_per_block is None
     with pytest.raises(SystemExit):
         parser.parse_args(["align", "m", "r", "--tolerance", "1", "--output", "o", "--degree", "10"])
@@ -132,7 +132,7 @@ def test_cli_initial_tolerance_is_in_memory_only(tmp_path, capsys):
 def test_gui_fields_start_from_the_list():
     assert field_text("align.tolerance") == "0.2" and field_text("align.max_stars") == "80"
     assert field_text("align.initial_tolerance") == "" and field_text("combine.sigma") == ""
-    assert field_text("match.radius_arcsec") == "0.3" and field_text("performance.working_memory_mb") == "256"
+    assert field_text("match.radius_arcsec") == "0.3" and field_text("performance.working_memory_mb") == ""
     assert field_text("performance.rows_per_block") == ""
 
 

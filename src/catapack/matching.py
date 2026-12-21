@@ -13,6 +13,8 @@ from scipy.spatial import cKDTree
 
 from .catalog import Catalog
 from .errors import CancelledError, CandidateLimitError, MatchError
+from .parameters import ParameterError
+from .resources import MATCH_BYTES_PER_ROW, resolve_working_memory, rows_per_block
 
 
 def _vectors(ra, dec):
@@ -203,13 +205,24 @@ class MatchResult:
         return directory
 
 
+def _blocks(batch_size, working_memory_mb):
+    """(rows per query block, working memory in MiB) for an in-memory match."""
+    try:
+        memory = resolve_working_memory(working_memory_mb)
+        if batch_size is None or isinstance(batch_size, int) and not isinstance(batch_size, bool):
+            batch_size = rows_per_block(MATCH_BYTES_PER_ROW, working_memory_mb=memory, rows=batch_size)
+    except ParameterError as exc:
+        raise MatchError(str(exc)) from None
+    return batch_size, memory
+
+
 def crossmatch(
     left: Catalog,
     right: Catalog,
     *,
     radius: u.Quantity,
     policy: Literal["unique", "greedy", "all", "probabilistic"] = "unique",
-    batch_size: int = 20_000,
+    batch_size: int | None = None,
     max_candidates: int = 1_000_000,
     invalid: Literal["error", "exclude"] = "error",
     progress: Callable[[int, int], None] | None = None,
@@ -217,6 +230,7 @@ def crossmatch(
     workers: int = 1,
     alpha: float = .01,
     probabilistic: dict | None = None,
+    working_memory_mb: float | None = None,
 ) -> MatchResult:
     """Search great-circle neighbors without an all-by-all distance matrix.
 
@@ -233,8 +247,11 @@ def crossmatch(
     Both catalogs must declare ICRS coordinates. No frame conversion, proper
     motion propagation, photometric cut or astrometric fitting is performed.
     Candidate pairs stay in memory; a pre-allocation budget guards dense searches.
-    Batching bounds queries, not the whole catalog or spatial index.
+    Batching bounds queries, not the whole catalog or spatial index: ``batch_size``
+    rows per query block, by default derived from ``working_memory_mb`` (default:
+    catapack.set_working_memory or the automatic value).
     """
+    batch_size, working_memory_mb = _blocks(batch_size, working_memory_mb)
     if not isinstance(radius, u.Quantity) or not radius.isscalar:
         raise MatchError("radius must be a scalar angular Quantity, e.g. 0.3 * u.arcsec.")
     try:
@@ -352,8 +369,8 @@ def crossmatch(
                              "candidate_count": counts[positions], "reason": reason})
 
     config = {"radius_arcsec": float(radius.to_value(u.arcsec)), "policy": policy,
-              "invalid": invalid, "batch_size": batch_size, "max_candidates": max_candidates,
-              "frame": "icrs", "epoch_propagated": False,
+              "invalid": invalid, "batch_size": batch_size, "working_memory_mb": working_memory_mb,
+              "max_candidates": max_candidates, "frame": "icrs", "epoch_propagated": False,
               "epoch_note": "Positions compared as supplied; no proper motion or epoch correction.",
               "left_epoch": left.sky.epoch, "right_epoch": right.sky.epoch}
     return MatchResult(left, right, candidates, unmatched(left, li[accepted], valid[0], lc),
@@ -361,17 +378,18 @@ def crossmatch(
 
 
 def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_columns=("x","y"),
-                      right_columns=("x","y"),unit="pixel",policy="unique",batch_size=20000,
+                      right_columns=("x","y"),unit="pixel",policy="unique",batch_size=None,
                       max_candidates=1_000_000,invalid="error",workers=1,progress=None,cancel=None,context=None,
-                      alpha=.01,probabilistic=None):
+                      alpha=.01,probabilistic=None,working_memory_mb=None):
     """Match positions already expressed in ONE declared common plane.
 
     radius is numeric in unit. Optional arrays allow registered coordinates while
     results remain bound to original catalogs/row identities. No fit or sky inference.
     Full candidate counts/assignments are global across batches, as in crossmatch.
     policy="probabilistic" accepts pairs at an expected false-match fraction alpha
-    (left = reference; see crossmatch); covariances are in unit².
+    (left = reference; see crossmatch); covariances are in unit². Block sizes as in crossmatch.
     """
+    batch_size, working_memory_mb = _blocks(batch_size, working_memory_mb)
     if isinstance(radius,(bool,np.bool_)) or not isinstance(radius,(int,float,np.integer,np.floating)) or not np.isfinite(radius) or radius<=0:
         raise MatchError("Planar radius must be a positive finite number in the declared plane unit.")
     if policy not in ("unique","greedy","all","probabilistic") or invalid not in ("error","exclude") or not isinstance(unit,str) or not unit.strip():
@@ -449,7 +467,7 @@ def crossmatch_planar(left,right,*,radius,left_xy=None,right_xy=None,left_column
         reason=np.where(~good[pos],"invalid_coordinates",np.where(counts[pos]==0,"no_candidate","ambiguous" if policy=="unique" else "assignment_conflict"))
         return pd.DataFrame({"index":pos,"source_row":cat.source_rows[pos],"id":cat.table[cat.id_column].iloc[pos].to_numpy(str),"candidate_count":counts[pos],"reason":reason})
     config={"metric":"planar","distance_unit":unit,"radius":float(radius),"policy":policy,"invalid":invalid,
-            "batch_size":batch_size,"max_candidates":max_candidates,"epoch_propagated":False,
+            "batch_size":batch_size,"working_memory_mb":working_memory_mb,"max_candidates":max_candidates,"epoch_propagated":False,
             "context":dict(context or {}),"left_columns":list(left_columns),"right_columns":list(right_columns)}
     return MatchResult(left,right,candidates,unmatched(left,li[accepted],valid[0],lc),unmatched(right,ri[accepted],valid[1],rc),
                        config,*coordinates)

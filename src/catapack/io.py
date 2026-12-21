@@ -17,6 +17,7 @@ import pandas as pd
 
 from .catalog import Catalog, SkyColumns, row_id_name
 from .errors import CatalogError
+from .resources import reading_rows
 from .text_layout import inspect_text
 
 
@@ -146,8 +147,13 @@ class CatalogSource:
             output.update(rows=rows, duplicate_id_rows=int(repeats))
         return output
 
-    def iter_batches(self, *, batch_size=50_000, columns=None):
-        """Yield catalogs retaining their zero-based source data row numbers."""
+    def iter_batches(self, *, batch_size=None, columns=None):
+        """Yield catalogs retaining their zero-based source data row numbers.
+
+        ``batch_size`` rows per block; by default derived from the working memory
+        (catapack.set_working_memory) and the number of columns read."""
+        if batch_size is None:
+            batch_size = reading_rows(len(columns) if columns is not None else len(self._column_names))
         if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1:
             raise CatalogError("batch_size must be a positive integer.")
         offset = 0
