@@ -279,7 +279,10 @@ def test_role_suggestions_are_generic():
              ("id", "x", "y", "V", "e_V", "I", "e_I"): ("x", "y", "", "", "V", "e_V"),
              ("ra", "dec", "F606W", "F606W_err", "F814W"): ("", "", "ra", "dec", "F606W", "F606W_err"),
              ("x", "y", "Ks", "sigKs"): ("x", "y", "", "", "Ks", "sigKs"),
-             ("x", "y", "radius", "rank"): ("x", "y", "", "", "", "")}
+             ("x", "y", "radius", "rank"): ("x", "y", "", "", "", ""),
+             # IRAF/DAOPHOT text output (names from "#N" lines).
+             ("ID", "XCENTER", "YCENTER", "MAG", "MERR"): ("XCENTER", "YCENTER", "", "", "MAG", "MERR"),
+             ("ID", "XCENTRE", "YCENTRE", "MSKY", "MAG", "MERR", "PIER"): ("XCENTRE", "YCENTRE", "", "", "MAG", "MERR")}
     for columns, expected in cases.items():
         guess = suggest_roles(columns)
         assert tuple(guess[k] for k in ("x", "y", "ra", "dec", "magnitude", "error")) == expected, columns

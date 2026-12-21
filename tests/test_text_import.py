@@ -164,6 +164,39 @@ def test_commented_column_names_are_found_automatically(tmp_path):
     assert read_catalog(path, header=False).table.columns[0] == "column_1"
 
 
+def test_hash_n_names_line_is_found_automatically(tmp_path):
+    # "#N id x y mag": the N marks the names line (IRAF/DAOPHOT text output and many
+    # plain ASCII catalogs); it is not a column name.
+    path = tmp_path/"phot.txt"
+    path.write_text("#N id x y mag\n1 10.5 20.5 18.1\n2 11.5 21.5 19.2\n", encoding="utf-8")
+    cat = read_catalog(path)
+    assert [c for c in cat.table.columns if not c.startswith("_")] == ["id", "x", "y", "mag"]
+    assert cat.metadata["header_line"] == 1 and not cat.metadata.get("names_mismatch")
+    # Names over several "#N ... \" lines, followed by #U units and #F formats lines.
+    iraf = tmp_path/"iraf.txt"
+    iraf.write_text("#K IRAF = NOAO/IRAFV2.16\n"
+                    "#N ID XCENTER YCENTER \\\n"
+                    "#N MAG MERR\n"
+                    "#U ## pixels pixels mag mag\n"
+                    "#F %-9d %-10.3f %-10.3f %-7.3f %-6.3f\n"
+                    "1 10.5 20.5 18.1 0.01\n2 11.5 21.5 19.2 0.02\n", encoding="utf-8")
+    cat = read_catalog(iraf)
+    assert [c for c in cat.table.columns if not c.startswith("_")] == ["ID", "XCENTER", "YCENTER", "MAG", "MERR"]
+    assert cat.table["MERR"].astype(float).tolist() == [0.01, 0.02]
+    # An explicit names line removes the marker too.
+    assert list(read_catalog(path, header_line=1).table.columns[:4]) == ["id", "x", "y", "mag"]
+    # The beta tester's catalog first read as "one name too many": N was the marker.
+    real = tmp_path/"real.dat"
+    real.write_text("#N ID nn RA Dec mag err\n"+ROWS, encoding="utf-8")
+    cat = read_catalog(real)
+    assert list(cat.table.columns[:6]) == ["ID", "nn", "RA", "Dec", "mag", "err"]
+    assert cat.metadata["names_mismatch"] is None
+    # A comment that merely starts with N is not a names marker.
+    note = tmp_path/"note.txt"
+    note.write_text("#Note x y z\n1 2 3\n4 5 6\n", encoding="utf-8")
+    assert read_catalog(note).table.columns[0] == "column_1"
+
+
 def test_header_line_comment_character_and_skipped_lines(tmp_path):
     path = tmp_path/"report.txt"
     path.write_text("Observation log, night 3\n"
@@ -240,7 +273,7 @@ def test_import_dialog_sets_names_line_skipped_lines_and_comment(tk_root, tmp_pa
         app._close()
 
 
-NAMES_25 = "N ID nn RA Dec mag err"  # one name too many for six data columns
+NAMES_25 = "ID nn RA Dec mag err flag"  # one name too many for six data columns
 ROWS = "1016 83133 15.7942788 -70.8808408 20.90878 0.00960\n89067 89083 15.7823128 -70.8723886 21.00378 0.00920\n"
 
 

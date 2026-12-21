@@ -40,9 +40,9 @@ exports keep their own order and every row.
 
 Detected roles are proposals made from column names only, with generic rules rather
 than names of particular surveys or instruments: an x/y pair with the same qualifier
-(`x`, `xpix`, `X_IMAGE`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
+(`x`, `xpix`, `X_IMAGE`, `XCENTER`, `x(3)`), common RA/Dec spellings (`ra`, `RAJ2000`, `alpha`),
 a magnitude word (`mag`, `Vmag`, `MAG_AUTO`, `F606W_mag`) and its error (`e_Vmag`,
-`MAGERR_AUTO`, `F606W_err`). Without a magnitude word, a column named like a band is
+`MAGERR_AUTO`, `F606W_err`, or `MERR` beside `MAG` as in IRAF/DAOPHOT output). Without a magnitude word, a column named like a band is
 proposed (`g`, `r_psf`, `V`, `Ks`, `F606W`, `W1`), with its error (`e_g`, `eg_psf`,
 `g_err`). The *Band / system label* is never guessed, because equal labels declare
 comparable magnitudes: an instrumental `g` and a calibrated SDSS `g` are not.
@@ -70,6 +70,11 @@ Many astronomical tables keep the column names in a commented line above the dat
 (`#  n  RA  Dec  g  r`). With **Header: Auto** the last non-empty comment line before
 the data supplies the names when it has exactly one distinct, non-numeric label per
 column; the preview reports the line it used.
+
+Lines marked **`#N`** (as in IRAF/DAOPHOT text output, `#N ID XCENTER YCENTER MAG`)
+always give the names, and the `N` is not a column name. Names may continue over
+several `#N … \` lines; the `#U` (units) and `#F` (formats) lines that follow are
+skipped. A comment that only begins with N, such as `#Note`, is not a marker.
 
 A names line whose number of names differs from the number of data columns (for
 example 25 names over 24 columns, because one name has no data) is **never applied**:
