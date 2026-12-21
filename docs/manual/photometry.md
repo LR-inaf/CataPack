@@ -62,6 +62,8 @@ For a single matched pair, `combine_matched_photometry(matches, left_column=...,
 right_column=..., left_error=..., right_error=...)` remains available. For
 repeated measurements already arranged as an N-object × M-measurement array, use
 `combine_photometry(values, errors=..., space=..., sigma=..., min_count=...)`; the
-result also records the used-measurement mask. Association correctness remains the
+result also records the used-measurement mask. As in the GUI and the CLI, the defaults
+are no clipping (`sigma=None`) and `min_count=1`, so an object measured once keeps
+that value. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.

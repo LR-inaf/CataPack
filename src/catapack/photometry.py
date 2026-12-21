@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from .errors import CataPackError
+from .parameters import DEFAULTS
 
 
 class PhotometryError(CataPackError, ValueError):
@@ -27,8 +28,8 @@ class PhotometryResult:
     config: dict
 
 
-def combine_photometry(values, *, errors=None, space="magnitude", sigma=3., max_iter=5,
-                       min_count=1, invalid_errors="exclude", zero_point=0.):
+def combine_photometry(values, *, errors=None, space=DEFAULTS["combine.space"], sigma=DEFAULTS["combine.sigma"],
+                       max_iter=5, min_count=DEFAULTS["combine.min_count"], invalid_errors="exclude", zero_point=0.):
     """Combine N objects × M measurements; NaN and masked entries are missing.
 
     space='magnitude' averages magnitudes directly; space='flux' converts them

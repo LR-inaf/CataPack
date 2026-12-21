@@ -62,6 +62,11 @@ is not provided. Read [Methods](methods.md) before interpreting a fitted solutio
 | CLI | Repeatable file-based operations | `catapack --help` |
 | Python / Jupyter | Pipelines, custom analysis and block processing | `import catapack` |
 
+The three interfaces share one list of processing parameters, so a setting left at its
+default has the same value in the GUI, on the command line and in Python (for example
+80 sample stars and 3000 trials for alignment, 256 MiB of working memory). `catapack
+<command> --help` shows each default.
+
 GUI role assignments are a convenience of the desktop client. In scripts explicitly
 declare `SkyColumns` and pass native column names to the relevant function. Plot
 sampling limits never define how many sources are used by the underlying analysis.

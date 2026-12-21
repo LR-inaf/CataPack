@@ -10,6 +10,7 @@ from astropy import units as u
 
 from . import (Catalog, CataPackError, SkyColumns, crossmatch, read_catalog, write_catalog,
                align, transform, project_sky, combine_photometry)
+from .parameters import add_options
 
 
 def _measurements(catalog, columns):
@@ -42,6 +43,7 @@ def _probabilistic_arguments(args, comparison):
 
 
 def build_parser():
+    """Command-line parser; processing options come from the parameter list (parameters.py)."""
     parser = argparse.ArgumentParser(prog="catapack", description="CataPack: sky or common-plane catalog matching (no epoch propagation)")
     commands = parser.add_subparsers(dest="command", required=True)
     match = commands.add_parser("match", help="Associate explicitly declared ICRS coordinates")
@@ -58,24 +60,18 @@ def build_parser():
         match.add_argument(f"--{side}-hdu", help="FITS table name or index")
         match.add_argument(f"--{side}-dataset", help="HDF5 table/group path")
     match.add_argument("--frame", choices=["icrs"], help="Explicit interpretation of both coordinate systems")
-    match.add_argument("--radius-arcsec", type=float)
-    match.add_argument("--policy", choices=["unique", "greedy", "all", "probabilistic"], default="unique",
-                       help="probabilistic: accept one-to-one pairs at --false-matches percent (left = reference); "
-                            "the radius is then the initial search radius")
-    match.add_argument("--false-matches", type=float, default=1.,
-                       help="Probabilistic policy: largest expected false-match fraction, in percent (default 1)")
+    add_options(match, ["match.radius_arcsec", "match.policy", "match.false_matches"],
+                required={"match.radius_arcsec": False})
     match.add_argument("--right-mag", help="Probabilistic policy: comparison magnitude column (σ is fitted per magnitude)")
-    match.add_argument("--max-candidates", type=int, default=1_000_000)
+    add_options(match, ["match.max_candidates"])
     match.add_argument("--output", required=True)
     match.add_argument("--results-format", choices=["csv", "txt"], default="csv",
                        help="Result tables as CSV or as space-aligned plain text with a '#' header")
     match.add_argument("--overwrite", action="store_true")
     match.add_argument("--disk", action="store_true", help="Stream sources and results to a new directory")
-    match.add_argument("--working-memory-mb", type=float, default=256)
-    match.add_argument("--workers", type=int, default=1)
+    add_options(match, ["performance.working_memory_mb", "performance.workers"])
     match.add_argument("--plane",action="store_true",help="Match columns already in a common native/registered plane")
-    match.add_argument("--radius",type=float,help="Planar radius in --unit")
-    match.add_argument("--unit",default="pixel")
+    add_options(match, ["match.radius", "match.unit"], required={"match.radius": False})
     for side in ("left","right"):
         match.add_argument(f"--{side}-x",default="x")
         match.add_argument(f"--{side}-y",default="y")
@@ -86,8 +82,7 @@ def build_parser():
     recipe_cmd.add_argument("output", nargs="?", help="Catalog file, or new directory with --stream")
     recipe_cmd.add_argument("--inspect", action="store_true", help="Validate sources and print the execution plan")
     recipe_cmd.add_argument("--preview", type=int, help="Only examine the first N associated objects")
-    recipe_cmd.add_argument("--batch-size", type=int, default=10000)
-    recipe_cmd.add_argument("--working-memory-mb", type=float, help="Numeric workspace target; inputs still reside in RAM")
+    add_options(recipe_cmd, ["performance.rows_per_block", "performance.working_memory_mb"])
     recipe_cmd.add_argument("--stream", action="store_true", help="Write a dataset of result blocks without collecting the output")
     recipe_cmd.add_argument("--part-format", choices=["csv", "tsv", "txt", "parquet", "fits", "hdf5"], default="parquet")
     recipe_cmd.add_argument("--expression", help="Override output with semicolon-separated CataComb expressions")
@@ -107,9 +102,7 @@ def build_parser():
         cmd.add_argument("--overwrite", action="store_true")
     combine.add_argument("--columns", nargs="+", required=True, help="Comparable magnitude columns")
     combine.add_argument("--errors", nargs="+")
-    combine.add_argument("--space", choices=["magnitude", "flux"], default="magnitude")
-    combine.add_argument("--sigma", type=float, default=None, help="Symmetric clipping; disabled by default")
-    combine.add_argument("--min-count", type=int, default=2)
+    add_options(combine, ["combine.space", "combine.sigma", "combine.min_count"])
     for side in ("moving", "reference"):
         alignment.add_argument(side)
         alignment.add_argument(f"--{side}-id")
@@ -118,39 +111,28 @@ def build_parser():
         alignment.add_argument(f"--{side}-y", default="y")
         alignment.add_argument(f"--{side}-priority", help="Optional brightness/priority column; lower first")
     alignment.add_argument("--reference-sky", action="store_true", help="Interpret reference X/Y as ICRS degrees, project TAN in arcsec")
-    alignment.add_argument("--tolerance", type=float, required=True, help="Reference-plane units (arcsec with --reference-sky)")
-    alignment.add_argument("--degree", type=int, default=1, choices=range(1, 10), metavar="1-9",
-                           help="Polynomial degree of the plate model (1 = affine)")
-    alignment.add_argument("--max-stars", type=int, default=80)
-    alignment.add_argument("--max-trials", type=int, default=3000)
+    add_options(alignment, ["align.tolerance", "align.initial_tolerance", "align.degree", "align.max_stars",
+                            "align.max_trials"])
     alignment.add_argument("--output", required=True)
     alignment.add_argument("--model")
     alignment.add_argument("--pairs")
     alignment.add_argument("--overwrite", action="store_true")
-    alignment.add_argument("--strategy", choices=["triangles", "local", "auto", "icp"], default="triangles")
-    alignment.add_argument("--rejection", choices=["clip", "ransac"], default="clip")
-    alignment.add_argument("--workers", type=int, default=1)
+    add_options(alignment, ["align.strategy", "align.rejection", "performance.workers"])
     alignment.add_argument("--disk", action="store_true", help="Refine source catalogs in a new disk result directory")
-    alignment.add_argument("--working-memory-mb", type=float, default=256)
+    add_options(alignment, ["performance.working_memory_mb"])
     alignment.add_argument("--initial-model", help="Saved PlateTransform JSON, required by --strategy icp")
     alignment.add_argument("--auto", action="store_true",
-                           help="Two-pass Auto-align: --tolerance is the initial search radius; degree, tolerance, "
-                                "sample and rejection are chosen from the data (in memory only)")
-    alignment.add_argument("--max-degree", type=int, default=7, choices=range(1, 10), metavar="1-9",
-                           help="Highest degree Auto-align considers (default 7)")
+                           help="Two-pass Auto-align: the initial tolerance (or --tolerance) is the initial search radius; "
+                                "degree, tolerance, sample and rejection are chosen from the data (in memory only)")
+    add_options(alignment, ["align.max_degree"])
     wcs = commands.add_parser("solve-wcs", help="Calibrate pixel positions against a supplied ICRS catalog")
     wcs.add_argument("moving"); wcs.add_argument("reference"); wcs.add_argument("output")
     wcs.add_argument("--moving-profile", choices=["hugs"])
     wcs.add_argument("--moving-priority"); wcs.add_argument("--reference-priority")
-    wcs.add_argument("--max-stars",type=int,default=100)
+    add_options(wcs, ["wcs.max_stars"])
     wcs.add_argument("--moving-x", default="x"); wcs.add_argument("--moving-y", default="y")
     wcs.add_argument("--reference-ra", default="ra"); wcs.add_argument("--reference-dec", default="dec")
-    wcs.add_argument("--pixel-origin", type=int, choices=[0, 1], required=True)
-    wcs.add_argument("--tolerance", type=float, required=True, help="Arcsec discovery tolerance")
-    wcs.add_argument("--sip-degree", type=int, choices=[2, 3, 4, 5],
-                     help="TAN-SIP distortion order (independent of the alignment degree, which may reach 9)")
-    wcs.add_argument("--validation-threshold", type=float, help="Holdout p95 limit in arcsec")
-    wcs.add_argument("--strategy", choices=["triangles", "local", "auto"], default="auto")
+    add_options(wcs, ["wcs.pixel_origin", "wcs.tolerance", "wcs.sip_degree", "wcs.validation_threshold", "wcs.strategy"])
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
     docs.add_argument("topic", nargs="?", default="index", choices=sorted(TOPICS))
@@ -212,7 +194,7 @@ def main(argv=None):
                 raise CataPackError("--names requires --expression.")
             elif args.selection is not None:
                 recipe = CombinationRecipe(recipe.columns, args.selection, recipe.statistics)
-            options = {"batch_size": args.batch_size, "working_memory_mb": args.working_memory_mb}
+            options = {"batch_size": args.rows_per_block, "working_memory_mb": args.working_memory_mb}
             if args.inspect:
                 print(json.dumps(recipe.inspect(associations, **options), indent=2))
                 return 0
@@ -255,6 +237,8 @@ def main(argv=None):
             if args.disk:
                 from . import open_catalog, register_sources, PlateTransform
                 if args.overwrite: raise CataPackError("Disk results require a new directory; --overwrite is unavailable.")
+                if args.initial_tolerance is not None:
+                    raise CataPackError("--initial-tolerance applies to in-memory alignment; --disk refines with --tolerance.")
                 sources = [open_catalog(getattr(args,side),id_column=getattr(args,side+"_id"),
                     profile=getattr(args,side+"_profile"),
                     sky=SkyColumns(args.reference_x,args.reference_y,"icrs") if side == "reference" and args.reference_sky else None)
@@ -281,6 +265,11 @@ def main(argv=None):
                                               profile=getattr(args, side+"_profile"), sky=sky))
             moving, reference = catalogs
             from . import register_catalogs
+            # As in the GUI: Auto-align starts from the initial tolerance; a plain fit searches with it first.
+            initial = {} if args.initial_tolerance is None else (
+                {} if args.auto else {"initial_tolerance": args.initial_tolerance})
+            if args.auto and args.initial_tolerance is not None:
+                args.tolerance = args.initial_tolerance
             from .alignment import PlateTransform
             registered = register_catalogs(moving, reference,
                 moving_columns=(args.moving_x, args.moving_y), reference_columns=(args.reference_x, args.reference_y),
@@ -290,7 +279,7 @@ def main(argv=None):
                 initial_model=PlateTransform.load(args.initial_model) if args.initial_model else None,
                 moving_priority=_priority(moving, args.moving_priority),
                 reference_priority=_priority(reference, args.reference_priority),
-                auto_align=args.auto, max_degree=args.max_degree)
+                auto_align=args.auto, max_degree=args.max_degree, **initial)
             result, output = registered.alignment, registered.catalog
             write_catalog(output, args.output, overwrite=args.overwrite)
             result.model.save(args.model, overwrite=args.overwrite)

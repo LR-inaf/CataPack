@@ -27,6 +27,7 @@ from .gui_roles import with_placeholders
 from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
 from .alignment import MAX_DEGREE
 from .tuning import DEFAULT_MAX_DEGREE
+from .parameters import field_text, parameter
 from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awareness, frame_rect,
                           monitor_work_area, saved_placement, set_frame_rect)
 
@@ -422,11 +423,11 @@ class CataPackApp:
         mode.pack();mode.bind("<<ComboboxSelected>>",lambda _:self.refresh_match_frame())
         explanation="Auto uses registered coordinates after alignment; otherwise it uses original ICRS positions when both catalogs have them. Aligned plane searches the comparison transformed into the reference plane, in arcseconds (TAN) or native units (e.g. pixel). Original sky compares the input RA/Dec before fitting. Native plane is an explicit declaration that assigned X/Y already share one coordinate system; it applies no transformation. Radius units are shown and remembered separately for each unit."
         hint(mode,explanation,self);hint(label,explanation,self)
-        box,_=self._entry(controls,"Radius","radius","0.3");box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"Radius","radius",field_text("match.radius_arcsec"));box.pack(side="left",padx=(0,14))
         self.radius_caption=box.winfo_children()[0]
         self.radius_caption.configure(text="Radius [arcsec]")
-        box,_=self._entry(controls,"Policy","policy","unique",choices=["unique","greedy","all","probabilistic"]);box.pack(side="left",padx=(0,14))
-        box,_=self._entry(controls,"False matches [%]","false_rate","1",width=8);box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"Policy","policy",field_text("match.policy"),choices=list(parameter("match.policy").choices));box.pack(side="left",padx=(0,14))
+        box,_=self._entry(controls,"False matches [%]","false_rate",field_text("match.false_matches"),width=8);box.pack(side="left",padx=(0,14))
         optimal = self._button(controls, "Optimal parameters", self.optimal_matching)
         optimal.pack(side="left", padx=(0, 8), pady=(20, 0))
         hint(optimal, "Fit a model of true and chance neighbors to these two catalogs in the current frame: the scatter of true pairs (with heavy tails if needed, and by comparison magnitude when a magnitude is assigned), the local density of unrelated sources and the fraction of reference sources with a counterpart. Sets the search radius and the probabilistic policy, and reports how many pairs are accepted at several false-match levels and a null test on a shifted catalog. Nothing is matched until Find matches.", self)
@@ -456,16 +457,19 @@ class CataPackApp:
         self._button(self.align_tab, "Edit column roles in Catalogs", self.choose_columns).pack(anchor="w", pady=(0,8))
         row = ttk.Frame(self.align_tab); row.pack(fill="x")
         self.tan = tk.BooleanVar(value=True)
-        for label, key, default in (("Initial search tolerance", "initial_tolerance", ""), ("Fit tolerance", "tolerance", "0.2"),
-                                    ("Polynomial degree", "degree", "1"), ("Sample stars", "sample", "80")):
+        for label, key, default in (("Initial search tolerance", "initial_tolerance", field_text("align.initial_tolerance")),
+                                    ("Fit tolerance", "tolerance", field_text("align.tolerance")),
+                                    ("Polynomial degree", "degree", field_text("align.degree")),
+                                    ("Sample stars", "sample", field_text("align.max_stars"))):
             box, _ = self._entry(row, label, key, default, width=12)
             box.pack(side="left", padx=(0, 12))
         box, _ = self._entry(row, "Auto-align up to degree", "auto_max_degree", str(DEFAULT_MAX_DEGREE), width=6,
                              choices=[str(d) for d in range(1, MAX_DEGREE+1)])
         box.pack(side="left", padx=(0, 12))
         row = ttk.Frame(self.align_tab); row.pack(fill="x", pady=(12, 6))
-        for label, key, default, choices in (("Initialization", "strategy", "triangles", ["triangles", "local", "auto"]),
-                                             ("Outlier rejection", "rejection", "clip", ["clip", "ransac"])):
+        for label, key, default, choices in (("Initialization", "strategy", field_text("align.strategy"), ["triangles", "local", "auto"]),
+                                             ("Outlier rejection", "rejection", field_text("align.rejection"),
+                                              list(parameter("align.rejection").choices))):
             box, _ = self._entry(row, label, key, default, width=12, choices=choices)
             box.pack(side="left", padx=(0, 8))
         auto = self._button(row, "Auto-align", lambda: self.align_catalogs(auto=True), style="Accent.TButton")

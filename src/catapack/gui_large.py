@@ -10,6 +10,7 @@ from . import open_catalog, DiskCatalog, crossmatch_to_disk, register_sources
 from .alignment import TangentPlane
 from .gui_navigation import MouseNavigation
 from .gui_help import hint,field_help,help_tree,COMMON_HELP
+from .parameters import field_text
 
 
 class LargeCatalogDialog:
@@ -44,8 +45,9 @@ class LargeCatalogDialog:
                 self.vars[side+"_"+key+"_widget"]=widget
             panel=ttk.Frame(self.previews); self.previews.add(panel,text=label+" preview")
             self.tables[side]=app._table(panel)
-        self.mode=tk.StringVar(value="Sky match"); self.radius=tk.StringVar(value="0.3"); self.memory=tk.StringVar(value="256")
-        self.policy=tk.StringVar(value="unique")
+        self.mode=tk.StringVar(value="Sky match"); self.radius=tk.StringVar(value=field_text("match.radius_arcsec"))
+        self.memory=tk.StringVar(value=field_text("performance.working_memory_mb"))
+        self.policy=tk.StringVar(value=field_text("match.policy"))
         for label,var,choices,description in (("Operation",self.mode,["Sky match","Pixel → pixel","Pixel → sky"],"Sky match searches the original RA/Dec in both catalogs, in ICRS degrees, without fitting. Pixel → pixel registers comparison X/Y into reference X/Y. Pixel → sky registers comparison X/Y into the reference celestial tangent plane in arcseconds. Registration uses local triangles and an affine model; it does not export a standard WCS. Preview both files and assign the columns required by your chosen operation first."),
                                   ("Assignment",self.policy,["unique","greedy","all"],field_help("policy")+" This choice applies to Sky match only. Registration uses unique pairs.")):
             caption=ttk.Label(controls,text=label);caption.pack(anchor="w");hint(caption,description,app)

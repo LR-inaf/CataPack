@@ -18,6 +18,7 @@ from .matching import crossmatch
 from .gui_help import help_tree, COMMON_HELP, hint, field_help
 from .gui_complete import ExpressionCompleter
 from .gui_roles import with_placeholders
+from .parameters import field_text
 
 # Form operations: the reduction each one wraps around the column list (None: written as is).
 OPERATIONS = {"Expression": None, "First valid": None, "Mean": "AVE", "Weighted mean": "WAVE", "Median": "MEDIAN",
@@ -108,13 +109,13 @@ class CombinationWorkspace:
                 "catalog that has both columns. Magnitudes with an Uncertainty in Column roles are paired "
                 "automatically. Outputs whose measurements all have uncertainties gain a <name>_ERR column.")
         hint(caption, text, app); hint(pairs, text, app)
-        self.batch = tk.StringVar(value="10000")
-        self.memory = tk.StringVar(value="64")
+        self.batch = tk.StringVar(value=field_text("performance.rows_per_block"))
+        self.memory = tk.StringVar(value=field_text("performance.working_memory_mb"))
         ttk.Label(settings, text="Objects/block").pack(side="left")
         ttk.Entry(settings, textvariable=self.batch, width=7).pack(side="left", padx=5)
         ttk.Label(settings, text="Numeric work MB*").pack(side="left")
         ttk.Entry(settings, textvariable=self.memory, width=6).pack(side="left", padx=5)
-        note = ttk.Label(parent, text="* Target for temporary numeric arrays, not total RAM. Inputs and associations remain in memory. Preview examines the first 500 objects.",
+        note = ttk.Label(parent, text="* Target for temporary numeric arrays, not total RAM; a blank Objects/block is derived from it. Inputs and associations remain in memory. Preview examines the first 500 objects.",
                          wraplength=1050, style="Subtitle.TLabel")
         note.pack(side="bottom", anchor="w", pady=(5, 0))
 
@@ -151,13 +152,13 @@ class CombinationWorkspace:
                                  "{ for column names; the list narrows as you type. Tab or Enter inserts the "
                                  "highlighted entry, the arrows choose another, Esc closes the list.", app)
         row = ttk.Frame(form); row.pack(fill="x", pady=6)
-        self.space = tk.StringVar(value="magnitude")
+        self.space = tk.StringVar(value=field_text("combine.space"))
         ttk.Label(row, text="Average in").pack(side="left")
         space = ttk.Combobox(row, textvariable=self.space, values=["magnitude", "flux"], state="readonly", width=11)
         space.pack(side="left", padx=5)
         hint(space, "flux: means of magnitudes are computed on relative fluxes 10^(-0.4 m) and converted back; "
                     "the zero point cancels. Other operations are unaffected.", app)
-        self.sigma, self.minimum = tk.StringVar(), tk.StringVar(value="1")
+        self.sigma, self.minimum = tk.StringVar(value=field_text("combine.sigma")), tk.StringVar(value=field_text("combine.min_count"))
         row = ttk.Frame(form); row.pack(fill="x", pady=5)
         ttk.Label(row, text="Clipping σ (blank: none)").pack(side="left")
         ttk.Entry(row, textvariable=self.sigma, width=5).pack(side="left", padx=5)
@@ -234,7 +235,7 @@ class CombinationWorkspace:
             values, errors = ",".join(config["values"]), ",".join(config.get("errors") or [])
             self.values["values"].set(f"WAVE({values}:{errors})" if errors else f"AVE({values})")
         options = spec.get("statistics", spec.get("photometry", {}))
-        self.space.set(options.get("space", "magnitude"))
+        self.space.set(options.get("space", field_text("combine.space")))
         self.sigma.set("" if options.get("sigma") is None else str(options["sigma"]))
         self.minimum.set(str(options.get("min_count", 1)))
 
@@ -455,7 +456,8 @@ class CombinationWorkspace:
 
     def capture(self):
         recipe = self.recipe()
-        options = {"batch_size": int(self.batch.get()), "working_memory_mb": float(self.memory.get()),
+        options = {"batch_size": int(self.batch.get()) if self.batch.get().strip() else None,
+                   "working_memory_mb": float(self.memory.get()),
                    "cancel": self.app.cancel_event.is_set}
         if self.bound is not None:
             bound = self.bound

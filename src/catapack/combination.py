@@ -23,6 +23,7 @@ from .catalog import Catalog
 from .errors import CancelledError
 from .expressions import ExpressionPlan, Evaluator, valid
 from .io import read_catalog, read_export, write_catalog
+from .parameters import default
 from .photometry import combine_photometry
 
 
@@ -207,10 +208,12 @@ class CombinationRecipe:
         selection = ExpressionPlan(self.selection, associations, selection=True) if self.selection else None
         return plans, selection
 
-    def inspect(self, associations, *, batch_size=10000, working_memory_mb=None):
+    def inspect(self, associations, *, batch_size=None, working_memory_mb=None):
         """Validate expressions against associations and return planned columns/counts without collecting the full output.
-        
-        Batch and work-memory options bound numeric evaluation buffers, not total process memory."""
+
+        Objects per block come from ``batch_size`` when given; otherwise they are
+        derived from ``working_memory_mb`` (default: the performance.working_memory_mb
+        parameter). Both bound numeric evaluation buffers, not total process memory."""
         plans, selection = self._compile(associations)
         refs = set()
         width = 1
@@ -221,18 +224,20 @@ class CombinationRecipe:
                 width += len(child.references)+1
         if selection:
             refs.update(selection.references)
-        if type(batch_size) is not int or batch_size < 1:
+        if batch_size is not None and (type(batch_size) is not int or batch_size < 1):
             raise CombinationError("batch_size must be a positive integer.")
         # Planning estimate for numeric temporaries. Object strings, libraries,
         # allocator overhead, resident inputs and collected outputs are separate.
         per_row = max(1024, 128*(width+len(self.columns)*10))
-        if working_memory_mb is not None:
-            if not isinstance(working_memory_mb, (int, float)) or not np.isfinite(working_memory_mb) or working_memory_mb <= 0:
+        if batch_size is None:
+            if working_memory_mb is None:
+                working_memory_mb = default("performance.working_memory_mb")
+            if isinstance(working_memory_mb, bool) or not isinstance(working_memory_mb, (int, float)) or \
+                    not np.isfinite(working_memory_mb) or working_memory_mb <= 0:
                 raise CombinationError("working_memory_mb must be positive.")
-            allowed = int(working_memory_mb*1024**2)//per_row
-            if allowed < 1:
+            batch_size = int(working_memory_mb*1024**2)//per_row
+            if batch_size < 1:
                 raise CombinationError("Working memory target is too small for even one object.")
-            batch_size = min(batch_size, allowed)
         return {"objects": len(associations), "catalogs": list(associations.catalogs), "join": associations.join,
                 "required_columns": {a: sorted(c for alias, c in refs if alias == a) for a in associations.catalogs},
                 "batch_size": batch_size, "estimated_numeric_workspace_bytes": per_row*min(batch_size, len(associations)),
@@ -240,7 +245,7 @@ class CombinationRecipe:
                                         + int(associations.indices.memory_usage(deep=True).sum()),
                 "memory_scope": "Inputs and association indices remain in RAM; estimate is not a hard process memory limit."}
 
-    def iter_batches(self, associations, *, batch_size=10000, working_memory_mb=None, cancel=None, limit=None):
+    def iter_batches(self, associations, *, batch_size=None, working_memory_mb=None, cancel=None, limit=None):
         """Yield Catalog blocks. limit caps examined objects for previews only."""
         report = self.inspect(associations, batch_size=batch_size, working_memory_mb=working_memory_mb)
         batch_size = report["batch_size"]

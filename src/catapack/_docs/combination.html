@@ -425,6 +425,10 @@ reduced χ², input/used/rejected counts and which measurements were used
 (<code class="docutils literal notranslate"><span class="pre">name.__stat1_value</span></code>, <code class="docutils literal notranslate"><span class="pre">name.__stat1_n_used</span></code>, <code class="docutils literal notranslate"><span class="pre">name.__stat1_used_1</span></code> …).</p>
 <p>Preview the recipe, then <strong>Calculate all</strong> and <strong>Export result</strong> for the full table.
 Objects/block and numeric-work budget alter execution sizing, not object membership.
+Leave Objects/block blank to derive it from the numeric-work budget (256 MiB by
+default); a number typed there takes precedence. On the command line the same pair is
+<code class="docutils literal notranslate"><span class="pre">run-recipe</span> <span class="pre">--rows-per-block</span></code> (formerly <code class="docutils literal notranslate"><span class="pre">--batch-size</span></code>, still accepted) and
+<code class="docutils literal notranslate"><span class="pre">--working-memory-mb</span></code>.
 Input catalogs, association indices and collected outputs still occupy memory.</p>
 </section>
 </section>

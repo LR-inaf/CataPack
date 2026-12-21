@@ -18,6 +18,7 @@ from threadpoolctl import threadpool_limits
 
 from .catalog import Catalog
 from .errors import CataPackError, CancelledError
+from .parameters import DEFAULTS
 
 
 class AlignmentError(CataPackError, ValueError):
@@ -448,7 +449,8 @@ class AlignmentResult:
 
 
 @threadpool_limits.wrap(limits=1, user_api="blas")
-def align(moving, reference, *, tolerance, degree=1, max_stars=60, max_trials=1500,
+def align(moving, reference, *, tolerance, degree=DEFAULTS["align.degree"], max_stars=DEFAULTS["align.max_stars"],
+          max_trials=DEFAULTS["align.max_trials"],
           descriptor_tolerance=.015, moving_priority=None, reference_priority=None,
           min_matches=6, max_iter=10, unit="pixel", progress=None, cancel=None, initial_pairs=None,
           strategy="triangles", rejection="clip", random_state=0, initial_model=None, workers=1,

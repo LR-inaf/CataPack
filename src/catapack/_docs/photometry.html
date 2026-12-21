@@ -327,7 +327,9 @@ power: inspect discrepancies rather than relying only on rejection.</p>
 <p>For a single matched pair, <code class="docutils literal notranslate"><span class="pre">combine_matched_photometry(matches,</span> <span class="pre">left_column=...,</span> <span class="pre">right_column=...,</span> <span class="pre">left_error=...,</span> <span class="pre">right_error=...)</span></code> remains available. For
 repeated measurements already arranged as an N-object × M-measurement array, use
 <code class="docutils literal notranslate"><span class="pre">combine_photometry(values,</span> <span class="pre">errors=...,</span> <span class="pre">space=...,</span> <span class="pre">sigma=...,</span> <span class="pre">min_count=...)</span></code>; the
-result also records the used-measurement mask. Association correctness remains the
+result also records the used-measurement mask. As in the GUI and the CLI, the defaults
+are no clipping (<code class="docutils literal notranslate"><span class="pre">sigma=None</span></code>) and <code class="docutils literal notranslate"><span class="pre">min_count=1</span></code>, so an object measured once keeps
+that value. Association correctness remains the
 caller's responsibility: a mathematically correct average of unrelated stars is
 not valid photometry.</p>
 </section>

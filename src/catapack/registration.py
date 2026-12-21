@@ -5,6 +5,7 @@ from astropy import units as u
 from .alignment import align, transform, project_sky, AlignmentError
 from .catalog import Catalog, SkyColumns
 from .matching import crossmatch
+from .parameters import DEFAULTS
 
 
 @dataclass
@@ -29,7 +30,7 @@ class RegistrationResult:
 def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
                       reference_columns=("x", "y"), reference_sky=False,
                       sky_seed_radius=None, moving_priority=None, reference_priority=None,
-                      auto_align=False, max_degree=7, **options):
+                      auto_align=False, max_degree=DEFAULTS["align.max_degree"], **options):
     """Register moving into reference; sky roles must be explicitly declared.
 
     reference_sky=True projects reference into TAN arcsec. Sky seed matching is

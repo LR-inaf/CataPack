@@ -42,15 +42,15 @@ usage: catapack match [-h] [--left-id LEFT_ID] [--left-ra LEFT_RA]
                       [--right-epoch RIGHT_EPOCH] [--right-profile {hugs}]
                       [--right-format {csv,tsv,whitespace,fits,parquet,hdf5}]
                       [--right-hdu RIGHT_HDU] [--right-dataset RIGHT_DATASET]
-                      [--frame {icrs}] [--radius-arcsec RADIUS_ARCSEC]
+                      [--frame {icrs}] [--radius-arcsec X]
                       [--policy {unique,greedy,all,probabilistic}]
-                      [--false-matches FALSE_MATCHES] [--right-mag RIGHT_MAG]
-                      [--max-candidates MAX_CANDIDATES] --output OUTPUT
+                      [--false-matches X] [--right-mag RIGHT_MAG]
+                      [--max-candidates N] --output OUTPUT
                       [--results-format {csv,txt}] [--overwrite] [--disk]
-                      [--working-memory-mb WORKING_MEMORY_MB]
-                      [--workers WORKERS] [--plane] [--radius RADIUS]
-                      [--unit UNIT] [--left-x LEFT_X] [--left-y LEFT_Y]
-                      [--right-x RIGHT_X] [--right-y RIGHT_Y]
+                      [--working-memory-mb X] [--workers N] [--plane]
+                      [--radius X] [--unit TEXT] [--left-x LEFT_X]
+                      [--left-y LEFT_Y] [--right-x RIGHT_X]
+                      [--right-y RIGHT_Y]
                       left right
 
 positional arguments:
@@ -85,30 +85,34 @@ options:
   --right-dataset RIGHT_DATASET
                         HDF5 table/group path
   --frame {icrs}        Explicit interpretation of both coordinate systems
-  --radius-arcsec RADIUS_ARCSEC
+  --radius-arcsec X     Sky matching radius [arcsec]
   --policy {unique,greedy,all,probabilistic}
-                        probabilistic: accept one-to-one pairs at --false-
-                        matches percent (left = reference); the radius is then
-                        the initial search radius
-  --false-matches FALSE_MATCHES
-                        Probabilistic policy: largest expected false-match
-                        fraction, in percent (default 1)
+                        Assignment of candidates; probabilistic accepts one-
+                        to-one pairs at --false-matches percent (left =
+                        reference) and the radius is then the initial search
+                        radius (default unique)
+  --false-matches X     Probabilistic policy: largest expected false-match
+                        fraction [%] (default 1)
   --right-mag RIGHT_MAG
                         Probabilistic policy: comparison magnitude column (σ
                         is fitted per magnitude)
-  --max-candidates MAX_CANDIDATES
+  --max-candidates N    Largest number of candidate pairs kept in memory
+                        (default 1000000)
   --output OUTPUT
   --results-format {csv,txt}
                         Result tables as CSV or as space-aligned plain text
                         with a '#' header
   --overwrite
   --disk                Stream sources and results to a new directory
-  --working-memory-mb WORKING_MEMORY_MB
-  --workers WORKERS
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches [MiB]
+                        (default 256)
+  --workers N           Parallel workers (-1 = all processors) (default 1)
   --plane               Match columns already in a common native/registered
                         plane
-  --radius RADIUS       Planar radius in --unit
-  --unit UNIT
+  --radius X            Planar matching radius, in --unit
+  --unit TEXT           Unit of the planar radius and coordinates (default
+                        pixel)
   --left-x LEFT_X
   --left-y LEFT_Y
   --right-x RIGHT_X
@@ -129,8 +133,8 @@ options:
 
 ```text
 usage: catapack run-recipe [-h] [--inspect] [--preview PREVIEW]
-                           [--batch-size BATCH_SIZE]
-                           [--working-memory-mb WORKING_MEMORY_MB] [--stream]
+                           [--rows-per-block N] [--working-memory-mb X]
+                           [--stream]
                            [--part-format {csv,tsv,txt,parquet,fits,hdf5}]
                            [--expression EXPRESSION]
                            [--names NAMES [NAMES ...]] [--selection SELECTION]
@@ -145,9 +149,12 @@ options:
   -h, --help            show this help message and exit
   --inspect             Validate sources and print the execution plan
   --preview PREVIEW     Only examine the first N associated objects
-  --batch-size BATCH_SIZE
-  --working-memory-mb WORKING_MEMORY_MB
-                        Numeric workspace target; inputs still reside in RAM
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches [MiB]
+                        (default 256)
   --stream              Write a dataset of result blocks without collecting
                         the output
   --part-format {csv,tsv,txt,parquet,fits,hdf5}
@@ -187,8 +194,7 @@ options:
 usage: catapack combine [-h] [--id ID] [--profile {hugs}] [--hdu HDU]
                         [--dataset DATASET] [--overwrite] --columns COLUMNS
                         [COLUMNS ...] [--errors ERRORS [ERRORS ...]]
-                        [--space {magnitude,flux}] [--sigma SIGMA]
-                        [--min-count MIN_COUNT]
+                        [--space {magnitude,flux}] [--sigma X] [--min-count N]
                         input output
 
 positional arguments:
@@ -206,8 +212,11 @@ options:
                         Comparable magnitude columns
   --errors ERRORS [ERRORS ...]
   --space {magnitude,flux}
-  --sigma SIGMA         Symmetric clipping; disabled by default
-  --min-count MIN_COUNT
+                        Average magnitudes directly, or relative fluxes
+                        10^(-0.4 m) converted back (default magnitude)
+  --sigma X             Symmetric sigma clipping; empty for none
+  --min-count N         Fewest valid measurements that give a combined value
+                        (default 1)
 ```
 
 ## align
@@ -220,14 +229,13 @@ usage: catapack align [-h] [--moving-id MOVING_ID] [--moving-profile {hugs}]
                       [--reference-profile {hugs}] [--reference-x REFERENCE_X]
                       [--reference-y REFERENCE_Y]
                       [--reference-priority REFERENCE_PRIORITY]
-                      [--reference-sky] --tolerance TOLERANCE [--degree 1-9]
-                      [--max-stars MAX_STARS] [--max-trials MAX_TRIALS]
-                      --output OUTPUT [--model MODEL] [--pairs PAIRS]
-                      [--overwrite] [--strategy {triangles,local,auto,icp}]
-                      [--rejection {clip,ransac}] [--workers WORKERS] [--disk]
-                      [--working-memory-mb WORKING_MEMORY_MB]
-                      [--initial-model INITIAL_MODEL] [--auto]
-                      [--max-degree 1-9]
+                      [--reference-sky] --tolerance X [--initial-tolerance X]
+                      [--degree 1-9] [--max-stars N] [--max-trials N] --output
+                      OUTPUT [--model MODEL] [--pairs PAIRS] [--overwrite]
+                      [--strategy {triangles,local,auto,icp}]
+                      [--rejection {clip,ransac}] [--workers N] [--disk]
+                      [--working-memory-mb X] [--initial-model INITIAL_MODEL]
+                      [--auto] [--max-degree 1-9]
                       moving reference
 
 positional arguments:
@@ -250,25 +258,37 @@ options:
                         Optional brightness/priority column; lower first
   --reference-sky       Interpret reference X/Y as ICRS degrees, project TAN
                         in arcsec
-  --tolerance TOLERANCE
-                        Reference-plane units (arcsec with --reference-sky)
+  --tolerance X         Fit tolerance: largest distance of an accepted pair,
+                        in reference-plane units (arcsec with --reference-sky)
+  --initial-tolerance X
+                        Search tolerance of the first, affine pass; empty to
+                        use the fit tolerance
   --degree 1-9          Polynomial degree of the plate model (1 = affine)
-  --max-stars MAX_STARS
-  --max-trials MAX_TRIALS
+                        (default 1)
+  --max-stars N         Stars of each catalog sampled to find the initial
+                        triangles (default 80)
+  --max-trials N        Largest number of triangle hypotheses tested (default
+                        3000)
   --output OUTPUT
   --model MODEL
   --pairs PAIRS
   --overwrite
   --strategy {triangles,local,auto,icp}
+                        Initialization: triangles, local triangles, automatic,
+                        or ICP from --initial-model (default triangles)
   --rejection {clip,ransac}
-  --workers WORKERS
+                        Outlier rejection of the fit (default clip)
+  --workers N           Parallel workers (-1 = all processors) (default 1)
   --disk                Refine source catalogs in a new disk result directory
-  --working-memory-mb WORKING_MEMORY_MB
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches [MiB]
+                        (default 256)
   --initial-model INITIAL_MODEL
                         Saved PlateTransform JSON, required by --strategy icp
-  --auto                Two-pass Auto-align: --tolerance is the initial search
-                        radius; degree, tolerance, sample and rejection are
-                        chosen from the data (in memory only)
+  --auto                Two-pass Auto-align: the initial tolerance (or
+                        --tolerance) is the initial search radius; degree,
+                        tolerance, sample and rejection are chosen from the
+                        data (in memory only)
   --max-degree 1-9      Highest degree Auto-align considers (default 7)
 ```
 
@@ -278,11 +298,11 @@ options:
 usage: catapack solve-wcs [-h] [--moving-profile {hugs}]
                           [--moving-priority MOVING_PRIORITY]
                           [--reference-priority REFERENCE_PRIORITY]
-                          [--max-stars MAX_STARS] [--moving-x MOVING_X]
+                          [--max-stars N] [--moving-x MOVING_X]
                           [--moving-y MOVING_Y] [--reference-ra REFERENCE_RA]
                           [--reference-dec REFERENCE_DEC] --pixel-origin {0,1}
-                          --tolerance TOLERANCE [--sip-degree {2,3,4,5}]
-                          [--validation-threshold VALIDATION_THRESHOLD]
+                          --tolerance X [--sip-degree 2-5]
+                          [--validation-threshold X]
                           [--strategy {triangles,local,auto}]
                           moving reference output
 
@@ -296,20 +316,20 @@ options:
   --moving-profile {hugs}
   --moving-priority MOVING_PRIORITY
   --reference-priority REFERENCE_PRIORITY
-  --max-stars MAX_STARS
+  --max-stars N         Stars of each catalog sampled to find the initial
+                        triangles (default 100)
   --moving-x MOVING_X
   --moving-y MOVING_Y
   --reference-ra REFERENCE_RA
   --reference-dec REFERENCE_DEC
-  --pixel-origin {0,1}
-  --tolerance TOLERANCE
-                        Arcsec discovery tolerance
-  --sip-degree {2,3,4,5}
-                        TAN-SIP distortion order (independent of the alignment
-                        degree, which may reach 9)
-  --validation-threshold VALIDATION_THRESHOLD
-                        Holdout p95 limit in arcsec
+  --pixel-origin {0,1}  Pixel coordinate of the first pixel centre (0 or 1)
+  --tolerance X         Discovery tolerance [arcsec]
+  --sip-degree 2-5      TAN-SIP distortion order (independent of the alignment
+                        degree, which may reach 9); empty for TAN only
+  --validation-threshold X
+                        Holdout p95 limit [arcsec]
   --strategy {triangles,local,auto}
+                        Initialization (default auto)
 ```
 
 ## docs
