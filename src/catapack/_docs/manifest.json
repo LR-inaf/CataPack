@@ -1,6 +1,6 @@
 {
   "version": "0.15.1",
-  "source_hash": "26f7857e1ea3281e0f4f4a261a7e3b07b19a267f329b9173346e1afd20b7c331",
+  "source_hash": "e15fd6d75c2bf3646b9d3e9f34de33313b094d45f4640e5eae068e4f2b0fbc3f",
   "api_exports": [
     "set_working_memory",
     "working_memory_settings",

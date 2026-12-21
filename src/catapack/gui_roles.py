@@ -8,7 +8,7 @@ from .errors import CatalogError
 # Positional-uncertainty forms and how many columns each takes (see probabilistic.position_covariance).
 POSITION_FORMS = {"": (0,), "axis": (2, 3), "circular": (1,), "radial_rms": (1,), "confidence": (1,), "ellipse": (3,)}
 
-_X = re.compile(r"^x(pix|pixel|image|img|centroid|cen|c|pos|det)?(\d+)?$")
+_X = re.compile(r"^x(pix|pixel|image|img|centroid|center|centre|cen|c|pos|det)?(\d+)?$")
 _RA = {"ra", "radeg", "raj2000", "raicrs", "alpha", "alphaj2000", "rightascension"}
 _DEC = {"dec", "decdeg", "dej2000", "decj2000", "deicrs", "decicrs", "delta", "deltaj2000", "declination"}
 def _key(name):
@@ -59,12 +59,12 @@ def suggest_roles(columns):
     """Editable role proposals from column names alone, without any survey-specific name.
 
     X/Y: a pair of columns named x/y with the same optional qualifier or number
-    (x, xpix, X_IMAGE, xcentroid, "x(3)" / "y(4)" ...). RA/Dec: common generic
+    (x, xpix, X_IMAGE, xcentroid, XCENTER, "x(3)" / "y(4)" ...). RA/Dec: common generic
     spellings (ra, ra_deg, RAJ2000, alpha, dec, DEJ2000, delta ...). Magnitude: the
     first column with a word starting or ending in "mag" (mag, Vmag, MAG_AUTO,
     F606W_mag) and no error or flag word; its error: a column with such a word and
     an error word (err, sigma, unc, e_ prefix), preferring one that contains the
-    magnitude's name. Without such a column, the first column named like a band
+    magnitude's name, or MERR beside MAG (IRAF/DAOPHOT). Without such a column, the first column named like a band
     (g, r_psf, V, Ks, F606W, W1), with its error named e_g, eg_psf, g_err ...
     The band label itself is never guessed: it declares comparability.
     """
@@ -94,8 +94,10 @@ def suggest_roles(columns):
         return {"x": x, "y": y, "ra": ra, "dec": dec, "magnitude": magnitude, "error": error}
     stem = keys.get(magnitude, "")
     band = stem.replace("mag", "")  # e.g. "f606w" for F606W_mag, so that F606W_err is found too
+    # IRAF/DAOPHOT write MERR beside MAG (MERR1 beside MAG1).
+    merr = stem.replace("mag", "merr", 1) if "mag" in stem else None
     errors = [c for c in columns if c != magnitude and _is_error(tokens[c]) and
-              (magnitude_like(c) or (len(band) > 1 and band in keys[c]))]
+              (magnitude_like(c) or (len(band) > 1 and band in keys[c]) or keys[c] == merr)]
     error = next((c for c in errors if stem and stem in keys[c]), errors[0] if magnitude and errors else "")
     return {"x": x, "y": y, "ra": ra, "dec": dec, "magnitude": magnitude, "error": error}
 
