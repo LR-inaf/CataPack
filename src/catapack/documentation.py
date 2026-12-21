@@ -11,6 +11,7 @@ TOPICS = {
     "matching": "matching.html", "residuals": "residuals.html",
     "wcs": "wcs.html", "photometry": "photometry.html",
     "combination": "combination.html", "large-catalogs": "large-catalogs.html",
+    "configuration": "configuration.html",
     "methods": "methods.html", "api": "api.html", "cli": "cli.html",
     "troubleshooting": "troubleshooting.html", "glossary": "glossary.html",
 }

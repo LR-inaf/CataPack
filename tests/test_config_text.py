@@ -54,3 +54,12 @@ def test_show_round_trips(tmp_path, inspect):
 def test_toml_value_quotes_windows_paths():
     for value in ["C:\\a\\b", "it's", 'say "hi"\n', "", 1.5e-05, 3, True, ["a", 1], {"m 1": [99.999]}]:
         assert tomllib.loads(f"v = {toml_value(value)}")["v"] == value
+
+
+def test_manual_page_lists_every_catalog_key():
+    from pathlib import Path
+
+    from catapack.config_schema import CATALOG_KEYS, READ_HELP, ROLE_HELP
+    page = (Path(__file__).parents[1]/"docs"/"manual"/"configuration.md").read_text(encoding="utf-8")
+    for key in [*CATALOG_KEYS, *READ_HELP, *ROLE_HELP]:
+        assert f"`{key}" in page, key

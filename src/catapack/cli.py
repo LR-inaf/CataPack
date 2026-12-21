@@ -43,9 +43,43 @@ def _probabilistic_arguments(args, comparison):
     return {"alpha": args.false_matches/100, "probabilistic": options}
 
 
+class _DefaultConfig(argparse.Action):
+    """catapack -d [FILE]: print, or write to a new FILE, the commented default configuration."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        from .config_text import default_config_text
+        text = default_config_text()
+        if values == "-":
+            _write_text(text)
+        else:
+            path = Path(values)
+            if path.exists():
+                parser.error(f"{path} already exists; choose a new file name.")
+            path.write_bytes(text.encode("utf-8"))
+            print(f"Wrote {path}. Check it with: catapack config show {path}", file=sys.stderr)
+        parser.exit(0)
+
+
+def _write_text(text):
+    """Print text; UTF-8 bytes when the console code page cannot show a character."""
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.flush()
+            sys.stdout.buffer.write(text.encode("utf-8"))
+            sys.stdout.buffer.flush()
+            return
+        text = text.encode(encoding, "replace").decode(encoding)
+    sys.stdout.write(text)
+
+
 def build_parser():
     """Command-line parser; processing options come from the parameter list (parameters.py)."""
     parser = argparse.ArgumentParser(prog="catapack", description="CataPack: sky or common-plane catalog matching (no epoch propagation)")
+    parser.add_argument("-d", "--default-config", nargs="?", const="-", metavar="FILE", action=_DefaultConfig,
+                        help="Print the commented default configuration file, or write it to a new FILE")
     commands = parser.add_subparsers(dest="command", required=True)
     match = commands.add_parser("match", help="Associate explicitly declared ICRS coordinates")
     for side in ("left", "right"):
@@ -136,6 +170,15 @@ def build_parser():
     wcs.add_argument("--reference-ra", default="ra"); wcs.add_argument("--reference-dec", default="dec")
     add_options(wcs, ["wcs.pixel_origin", "wcs.tolerance", "wcs.sip_degree", "wcs.validation_threshold", "wcs.strategy",
                       "performance.working_memory_mb", "performance.rows_per_block"])
+    config = commands.add_parser("config", help="Check a configuration file (catapack -d writes one)")
+    config_commands = config.add_subparsers(dest="config_command", required=True)
+    show = config_commands.add_parser(
+        "show", help="Print every catalog and value after the layers, with where each one came from")
+    show.add_argument("file", help="Configuration file (TOML)")
+    show.add_argument("--set", dest="overrides", action="append", default=[], metavar="SECTION.NAME=VALUE",
+                      help="Change a parameter for this command, e.g. align.degree=3 (repeatable)")
+    show.add_argument("--no-inspect", action="store_true",
+                      help="Do not open the catalogs: no column checks and no proposed roles")
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
     docs.add_argument("topic", nargs="?", default="index", choices=sorted(TOPICS))
@@ -182,6 +225,12 @@ def _run(args):
             return 2
         return 0
     try:
+        if args.command == "config":
+            from .config import load_config, parse_overrides
+            from .config_text import format_config
+            config = load_config(args.file, overrides=parse_overrides(args.overrides), inspect=not args.no_inspect)
+            _write_text(format_config(config))
+            return 0
         if args.command == "solve-wcs":
             from . import solve_wcs
             moving = read_catalog(args.moving, profile=args.moving_profile)

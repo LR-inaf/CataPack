@@ -28,6 +28,7 @@ wcs
 photometry
 combination
 large-catalogs
+configuration
 ```
 
 ```{toctree}
