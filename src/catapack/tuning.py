@@ -18,10 +18,11 @@ import pandas as pd
 
 from .alignment import (MAX_DEGREE, AlignmentError, _pairs, _points, _powers, align, fit_transform)
 from .errors import CancelledError
+from .parameters import DEFAULTS
 
 # (strategy, sampled stars, triangle trials): cheap first, larger samples only if needed.
 LADDER = (("auto", 60, 1500), ("auto", 80, 3000), ("triangles", 120, 6000), ("local", 160, 6000))
-DEFAULT_MAX_DEGREE = 7
+DEFAULT_MAX_DEGREE = DEFAULTS["align.max_degree"]
 
 
 @dataclass

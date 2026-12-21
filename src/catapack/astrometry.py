@@ -14,6 +14,7 @@ from astropy.wcs.utils import fit_wcs_from_points
 from scipy.spatial import Delaunay, QhullError, ConvexHull
 from .alignment import AlignmentError, _design
 from .catalog import Catalog, SkyColumns
+from .parameters import default
 from .registration import register_catalogs
 
 
@@ -163,7 +164,8 @@ def solve_wcs(moving, reference, *, pixel_origin, moving_columns=("x", "y"),
         raise AlignmentError("Validation threshold must be positive arcseconds.")
     if initial_pairs is None:
         options = dict(registration_options)
-        options.setdefault("strategy", "auto")
+        options.setdefault("strategy", default("wcs.strategy"))
+        options.setdefault("max_stars", default("wcs.max_stars"))
         registration = register_catalogs(moving, reference, moving_columns=moving_columns,
               reference_columns=(reference.sky.ra, reference.sky.dec), reference_sky=True, **options)
         pairs = registration.alignment.pairs[["moving_index", "reference_index"]].copy()
