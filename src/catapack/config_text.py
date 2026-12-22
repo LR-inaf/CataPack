@@ -188,7 +188,7 @@ def format_config(config, *, base=None, record=False, origins=None):
 
 
 def _setting(key, value, base):
-    if key == "wcs.initial" and value not in ("header", "columns"):
+    if value is not None and (key == "align.pairs" or key == "wcs.initial" and value not in ("header", "columns")):
         return _relative(value, base)
     return value
 

@@ -141,6 +141,11 @@ PARAMETERS = (
        "search starts from initial_tolerance, or else from tolerance"),
     _p("align", "tangent_plane", bool, True,
        "Align in the tangent plane (TAN, arcsec) when the reference has sky coordinates; false uses its columns"),
+    _p("align", "pairs", str, None,
+       "File of control pairs chosen by hand (CSV, written by the GUI with the session): these stars are fitted "
+       "instead of searching for them; empty to search", optional=True),
+    _p("align", "refine", bool, False,
+       "With align.pairs: add the other stars found within tolerance, and fit again"),
     # Matching: association of two catalogs.
     _p("match", "radius_arcsec", float, None, "Sky matching radius", unit="arcsec",
        required=True, initial=0.3, minimum=0, exclusive_minimum=True),

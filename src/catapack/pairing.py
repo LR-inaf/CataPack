@@ -12,11 +12,15 @@ import numpy as np
 import pandas as pd
 from astropy import units as u
 
-from .alignment import TangentPlane, reference_plane
+from .alignment import AlignmentError, TangentPlane, reference_plane, transform
 from .gui_roles import ColumnRoles
+from .manual import ControlPairs, align_from_pairs
 from .matching import crossmatch, crossmatch_planar
 from .parameters import DEFAULTS
-from .registration import register_catalogs
+from .registration import add_aligned_sky, register_catalogs
+
+_PAIR_COLUMNS = ("reference_row", "comparison_row", "reference_id", "comparison_id",
+                 "reference_x", "reference_y", "comparison_x", "comparison_y")
 
 
 def spatial_columns(catalog):
@@ -109,6 +113,116 @@ def align_pair(moving, reference, settings, *, columns=None, priority=None):
         catalog.metadata["alignment_extrapolated_rows"] = int(result.model.outside_domain(points).sum())
     catalog.metadata["alignment_initialization"] = result.initialization
     return PairAlignment(result, catalog, reference_xy)
+
+
+def align_controls(moving, reference, controls, *, use_tan, degree=1, refine=False, tolerance=None, cancel=None):
+    """Register one comparison from control pairs chosen by hand, in the positions of its roles.
+
+    RA/Dec are always fitted on a tangent plane: that of the reference, or their own when
+    the reference has X/Y. controls are ControlPairs of row indices. With refine, the other stars within
+    tolerance are added to the fit; the control pairs are always kept.
+    """
+    columns, _, roles = spatial_columns(moving)
+    reference_columns, _, _ = spatial_columns(reference)
+    if not all(columns) or not all(reference_columns):
+        raise ValueError("no spatial reference assigned in Column roles")
+    unit, plane = plane_unit(reference, reference_columns, use_tan), None
+    if use_tan:
+        reference_xy, plane = reference_plane(reference)
+    else:
+        reference_xy = reference.table[list(reference_columns)].to_numpy(float, na_value=np.nan)
+    moving_xy = fitted = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
+    moving_plane = None
+    if _is_sky(moving, columns):
+        moving_plane = plane if plane is not None else reference_plane(moving)[1]
+        fitted = moving_plane.project_visible(*moving.coordinates_deg())
+    rows = [np.flatnonzero(np.isfinite(xy).all(axis=1)) for xy in (reference_xy, fitted)]
+    places = [{row: i for i, row in enumerate(found.tolist())} for found in rows]
+    try:
+        chosen = [(places[0][a], places[1][b]) for a, b in controls.pairs]
+    except KeyError as exc:
+        raise AlignmentError("A selected control pair has invalid coordinates.") from exc
+    result = align_from_pairs(fitted[rows[1]], reference_xy[rows[0]], chosen, degree=degree, refine=refine,
+                              tolerance=tolerance, unit=unit, cancel=cancel)
+    for column, found in zip(("reference_index", "moving_index"), rows):
+        result.pairs[column] = found[result.pairs[column].to_numpy()]
+    result.moving_xy = moving_xy
+    result.model.reference_plane = plane
+    if moving_plane is not None:
+        result.model.moving_plane = moving_plane
+        result.model.moving_units = str(moving.sky.ra_unit), str(moving.sky.dec_unit)
+    catalog = transform(moving, result.model, columns=columns)
+    if plane is not None or _is_sky(reference, reference_columns):
+        add_aligned_sky(catalog, plane, reference.sky, moving.sky.epoch if moving.sky else None)
+
+    def view(names, unit, tangent):
+        return {"mode": "TAN" if tangent else "Columns", "columns": None if tangent else list(names),
+                "unit": "arcsec" if tangent else unit,
+                "plane": {"ra_deg": tangent.ra_deg, "dec_deg": tangent.dec_deg} if tangent else None}
+    catalog.metadata["manual_alignment"] = {
+        "views": {"left": view(reference_columns, unit, plane), "right": view(columns, roles.unit, moving_plane)},
+        "degree": degree, "refine": refine, "tolerance": tolerance, "control_pairs": controls.to_dict(reference, moving)}
+    catalog.metadata["alignment_initialization"] = result.initialization
+    return PairAlignment(result, catalog, reference_xy)
+
+
+def _positions(catalog):
+    return catalog.table[list(spatial_columns(catalog)[0])].to_numpy(float, na_value=np.nan)
+
+
+def write_pairs(path, pairs, reference, catalogs):
+    """Write the control pairs of several comparisons, {alias: ControlPairs}, in one CSV file.
+
+    Each star is named by its row in the file, ID and position, so that the file is
+    still valid when the folder is moved, and a changed catalog is noticed.
+    """
+    reference_xy, frames = _positions(reference), []
+    for alias, controls in pairs.items():
+        moving = catalogs[alias]
+        a, b = np.asarray(controls.pairs, dtype=np.int64).reshape(-1, 2).T
+        moving_xy = _positions(moving)
+        values = (reference.source_rows[a], moving.source_rows[b],
+                  reference.table[reference.id_column].iloc[a].astype(str).to_numpy(),
+                  moving.table[moving.id_column].iloc[b].astype(str).to_numpy(), *reference_xy[a].T, *moving_xy[b].T)
+        frames.append(pd.DataFrame({"catalog": alias, **dict(zip(_PAIR_COLUMNS, values))}))
+    pd.concat(frames).to_csv(path, index=False, lineterminator="\n")
+
+
+def saved_pairs(path, alias):
+    """Rows of one comparison in a file of control pairs, as a table; AlignmentError when there are none."""
+    try:
+        table = pd.read_csv(path, dtype={"catalog": str, "reference_id": str, "comparison_id": str},
+                            keep_default_na=False, na_values={c: [""] for c in _PAIR_COLUMNS[4:]})
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise AlignmentError(f"{path} is not a file of control pairs: {exc}") from exc
+    if missing := {"catalog", *_PAIR_COLUMNS}-set(table):
+        raise AlignmentError(f"{path} is not a file of control pairs: no column {', '.join(sorted(missing))}.")
+    found = table[table["catalog"] == alias]
+    if not len(found):
+        raise AlignmentError(f"{path} has no control pairs of {alias!r}.")
+    return found
+
+
+def read_pairs(path, alias, reference, moving):
+    """ControlPairs of one comparison, after checking the row, ID and position of every star."""
+    table, indices = saved_pairs(path, alias), []
+    for side, catalog, name in (("reference", reference, "the reference"), ("comparison", moving, alias)):
+        places, xy = {int(row): i for i, row in enumerate(catalog.source_rows)}, _positions(catalog)
+        ids, found = catalog.table[catalog.id_column], []
+        for row, identifier, x, y in table[[f"{side}_{c}" for c in ("row", "id", "x", "y")]].itertuples(index=False):
+            i = places.get(int(row))
+            problem = ("is missing" if i is None else "has another ID" if str(ids.iloc[i]) != identifier else
+                       None if np.allclose(xy[i], (x, y), rtol=1e-12, atol=1e-9, equal_nan=True) else
+                       "has another position")
+            if problem:
+                raise AlignmentError(f"The control pairs of {alias} do not fit its files: in {name}, row {row} {problem}. "
+                                     "Choose the pairs again.")
+            found.append(i)
+        indices.append(found)
+    controls = ControlPairs()
+    for a, b in zip(*indices):
+        controls.add(a, b)
+    return controls
 
 
 def match_pair(reference, moving, *, coordinates, radius, unit, policy, alpha=None, aligned=None,

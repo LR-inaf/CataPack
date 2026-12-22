@@ -190,12 +190,12 @@ def _build(raw, path, overrides, inspect, reference, output_directory):
     for name in ("align", "match", "wcs", "performance"):
         if name in raw:
             settings.update(check_settings({name: raw[name]}, (name,), f"[{name}]"))
-    settings = _resolve_initial(settings, base)
+    settings = _resolve_files(settings, base)
     combine, combine_settings = _combine(raw.get("combine", {}), base)
     settings.update(combine_settings)
     catalogs = _catalogs(raw, profiles, path, inspect, notes, reference, output["directory"])
     checked = {key: checked_value(key, value, "command line") for key, value in (overrides or {}).items()}
-    checked = _resolve_initial(checked, Path.cwd())
+    checked = _resolve_files(checked, Path.cwd())
     return Config(path, steps, output, settings, checked, combine, catalogs, tuple(notes),
                   steps_given="steps" in raw.get("run", {}), verbosity=_verbosity(raw.get("run", {})))
 
@@ -312,8 +312,14 @@ def _output(table, base):
     return {"directory": _path(base, directory, "[output] directory"), "format": fmt, "overwrite": overwrite}
 
 
-def _resolve_initial(settings, base):
-    """wcs.initial may name a FITS file: resolve it against the file that wrote it."""
+def _resolve_files(settings, base):
+    """wcs.initial and align.pairs may name a file: resolve it against the file that wrote it."""
+    pairs = settings.get("align.pairs")
+    if pairs is not None:
+        file = _path(base, pairs, "align.pairs")
+        if not file.is_file():
+            raise ConfigError(f"align.pairs: file not found: {pairs} (in {base}).")
+        settings = {**settings, "align.pairs": str(file)}
     initial = settings.get("wcs.initial")
     if initial not in (None, "header", "columns"):
         file = _path(base, initial, "wcs.initial")
@@ -392,7 +398,7 @@ def _layer(body, allowed, where, base):
     if "roles" in body:
         layer["roles"] = _roles(body["roles"], f"{where} roles")
     sections = {k: body[k] for k in CATALOG_SECTIONS if k in body}
-    layer["settings"] = _resolve_initial(check_settings(sections, CATALOG_SECTIONS, where), base)
+    layer["settings"] = _resolve_files(check_settings(sections, CATALOG_SECTIONS, where), base)
     return layer
 
 
