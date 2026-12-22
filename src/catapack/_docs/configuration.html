@@ -268,7 +268,7 @@ later, the GUI sessions, so a job can be repeated exactly or shared.</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span> <span class="pre">job.toml</span></code> writes a new file with every key, its default and an
 explanation; lines starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> are comments. <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span></code> alone prints it
-(<code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span> <span class="pre">&gt;</span> <span class="pre">job.toml</span></code> works too). Read options that apply only to text files
+(<code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">-d</span> <span class="pre">&gt;</span> <span class="pre">job.toml</span></code> works too). Missing folders are created. Read options that apply only to text files
 (or only to FITS/HDF5), inherited from <code class="docutils literal notranslate"><span class="pre">[defaults]</span></code> or a profile, are skipped for
 the other kind of file, with a note.
 <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">config</span> <span class="pre">show</span></code> checks the file and prints what CataPack will use: every
@@ -375,6 +375,14 @@ results of an earlier one when an input file, or the way it is read, has changed
 since, and names the step to run again. When only a setting has changed, the saved
 results are used with a note, and <code class="docutils literal notranslate"><span class="pre">catapack-run.toml</span></code> keeps the settings they were
 made with. Results made out of date by running an earlier step again are left out of it.</p>
+</section>
+<section id="automatic-alignment">
+<h3>Automatic alignment<a class="headerlink" href="#automatic-alignment" title="Link to this heading">¶</a></h3>
+<p>With <code class="docutils literal notranslate"><span class="pre">align.auto</span> <span class="pre">=</span> <span class="pre">true</span></code> CataPack chooses the tolerance and the degree of each catalog
+from its residuals. It only needs a radius from which to start searching:
+<code class="docutils literal notranslate"><span class="pre">align.initial_tolerance</span></code>, or else <code class="docutils literal notranslate"><span class="pre">align.tolerance</span></code>, or else 0.2 (arcsec or pixels, as
+in the GUI), which a note reports. A catalog whose pairs are farther apart than that
+fails with a message: give a larger <code class="docutils literal notranslate"><span class="pre">align.initial_tolerance</span></code>.</p>
 </section>
 <section id="catalogs-larger-than-the-memory">
 <h3>Catalogs larger than the memory<a class="headerlink" href="#catalogs-larger-than-the-memory" title="Link to this heading">¶</a></h3>
@@ -694,6 +702,7 @@ position.</p></li>
 <li><a class="reference internal" href="#start-from-the-default-file">Start from the default file</a></li>
 <li><a class="reference internal" href="#run-the-job">Run the job</a><ul>
 <li><a class="reference internal" href="#the-results-folder">The results folder</a></li>
+<li><a class="reference internal" href="#automatic-alignment">Automatic alignment</a></li>
 <li><a class="reference internal" href="#catalogs-larger-than-the-memory">Catalogs larger than the memory</a></li>
 <li><a class="reference internal" href="#from-python">From Python</a></li>
 </ul>

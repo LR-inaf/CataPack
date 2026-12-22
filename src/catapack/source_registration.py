@@ -7,7 +7,6 @@ the whole reference. The data stay on disk and are read one block at a time.
 from pathlib import Path
 import hashlib
 import json
-import shutil
 import sqlite3
 import tempfile
 import numpy as np
@@ -16,7 +15,7 @@ from threadpoolctl import threadpool_limits
 from scipy.spatial import ConvexHull, QhullError
 from .alignment import MAX_DEGREE, ROUNDING_FRACTION, PlateTransform, TangentPlane, align, clip_limit, domain_of, _design, _powers, AlignmentError
 from .catalog import Catalog
-from .disk import crossmatch_to_disk, DiskMatchResult, checkpoint, publish
+from .disk import crossmatch_to_disk, DiskMatchResult, checkpoint, publish, remove_tree
 from .storage import DiskCatalog
 from .resources import resolve_working_memory, rows_per_block
 
@@ -301,7 +300,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
         previous = None; converged = False; target = None
         for iteration in range(max_iter):
             checkpoint(cancel,stage)
-            if target is not None: shutil.rmtree(target)
+            if target is not None: remove_tree(target)
             target = stage/f"pairs-{iteration}"
             matched = crossmatch_to_disk(m,ref,target,radius=tolerance,batch_size=batch_size,_nearest=True,
                     working_memory_mb=working_memory_mb,max_candidates=max_candidates,cancel=cancel,workers=workers,invalid="exclude",
@@ -334,7 +333,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
         return DiskRegistrationResult(directory)
     except BaseException:
         for part in maps: part._mmap.close()
-        shutil.rmtree(stage,ignore_errors=True); raise
+        remove_tree(stage,ignore_errors=True); raise
 
 
 def _finish_pairs(pairs,model,matched,path):

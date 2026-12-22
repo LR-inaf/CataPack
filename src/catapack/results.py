@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import time
 from dataclasses import asdict
 from functools import lru_cache
@@ -20,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from .config_schema import STEP_FOLDERS, ConfigError
+from .disk import remove_folder, remove_tree
 from .loading import column_roles, sky_columns
 
 RECORD = "step.json"
@@ -136,7 +136,10 @@ class Results:
             for parent in file.parents:
                 if parent == root or not parent.is_dir() or any(parent.iterdir()):
                     break
-                parent.rmdir()
+                try:
+                    _patiently(remove_folder, parent)
+                except OSError:  # open in another program: left empty, publish() fills it again
+                    break
         self._save(step, {"schema_version": 1, "step": step, "started": time.time(), "files": [], "catalogs": {}})
 
     def publish(self, step, alias, write):
@@ -165,7 +168,7 @@ class Results:
             else:
                 _patiently(os.replace, stage, target)
         finally:
-            shutil.rmtree(stage, ignore_errors=True)
+            remove_tree(stage, ignore_errors=True)
         return target
 
     def record(self, step, alias, *, status, message="", inputs, settings, upstream=None, storage="memory", **details):

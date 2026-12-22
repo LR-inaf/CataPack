@@ -19,6 +19,7 @@ from catapack import (
     read_export,
 )
 from catapack.alignment import TangentPlane
+from catapack.config import load_config
 from catapack.project import Project
 
 SETTINGS = "[align]\ntolerance = 0.1\n[match]\nradius_arcsec = 0.2\n"
@@ -321,3 +322,29 @@ def test_load_counts_rows_and_reports_markers(tmp_path):
 def test_project_does_not_import_tkinter():
     code = "import sys, catapack.project; assert 'tkinter' not in sys.modules"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_auto_align_needs_no_tolerance(tmp_path):
+    body = "[align]\nauto = true\n[match]\nradius_arcsec = 0.2\n"
+    path, truth = make_job(tmp_path, body, names=("one",))
+    project = Project.from_config(path)
+    notes = project.check(["align"])
+    assert any("align.auto starts from 0.2 arcsec" in note and "one.csv" in note for note in notes), notes
+    assert project.align_all()["one.csv"].status == "done"
+    found = links(project, "align", "one.csv")
+    assert len(found) >= .95*len(truth["one.csv"]) and right(found, truth["one.csv"]) == 1
+    # The initial tolerance alone is enough too, and is not replaced.
+    again = Project.from_config(load_config(path, overrides={"align.initial_tolerance": .3}, output=tmp_path/"b"))
+    assert not any("align.auto starts" in note for note in again.check(["align"]))
+    metrics = again.align_all()["one.csv"].metrics
+    assert metrics["pairs"] >= .95*len(truth["one.csv"])
+
+
+def test_auto_argument_decides_whether_a_tolerance_is_needed(tmp_path):
+    path, _ = make_job(tmp_path, "[align]\ndegree = 1\n", names=("one",))
+    with pytest.raises(ConfigError, match="align.tolerance is required.*unless align.auto = true"):
+        Project.from_config(path).align_all()
+    assert Project.from_config(path).align_all(auto=True)["one.csv"].status == "done"
+    path, _ = make_job(tmp_path/"b", "[align]\nauto = true\n", names=("one",))
+    with pytest.raises(ConfigError, match="align.tolerance is required"):
+        Project.from_config(path).align_all(auto=False)

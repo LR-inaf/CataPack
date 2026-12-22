@@ -12,7 +12,6 @@ import json
 import math
 import os
 import re
-import shutil
 import time
 import tomllib
 from collections.abc import Mapping
@@ -43,7 +42,7 @@ from .config import (
 )
 from .config_schema import STEPS, ConfigError, checked_value, suggestion
 from .config_text import _relative, format_config
-from .disk import checkpoint, crossmatch_to_disk
+from .disk import checkpoint, crossmatch_to_disk, remove_folder, remove_tree
 from .errors import CancelledError, CatalogError, CataPackError
 from .gui_roles import ColumnRoles
 from .io import open_catalog, write_catalog
@@ -56,7 +55,7 @@ from .pairing import (
     plane_unit,
     spatial_columns,
 )
-from .parameters import section
+from .parameters import parameter, section
 from .resources import (
     resolve_working_memory,
     set_working_memory,
@@ -71,6 +70,8 @@ RECORD_FILE, SUMMARY_FILE = "catapack-run.toml", "summary.json"
 _RECORD_START = "# Effective configuration of "
 #: Step whose pairs link the catalogs, for each value of combine.link.
 _LINKS = {"matching": "match", "alignment": "align"}
+# Units in which Auto-align has a starting radius of its own.
+_AUTO_UNITS = ("arcsec", "pixel")
 _NOUNS = {"align": "alignment", "match": "matching", "wcs": "WCS step", "combine": "combination"}
 _SUFFIX = {"hdf5": "h5"}
 
@@ -222,6 +223,8 @@ class Project:
         self.outcomes = {}
         #: Steps of the current run before and after the one being checked or run.
         self._plan = (), ()
+        #: align.auto for every catalog, when align_all was given one.
+        self._auto = None
         self._memory = memory
         self._opened = {}
         self._reference_catalog = None
@@ -310,6 +313,15 @@ class Project:
     def _use_tan(self, entry):
         return (self.config.value("align.tangent_plane", entry)
                 and self.config.reference.roles.get("spatial") == "sky")
+
+    def _auto_radius(self, entry):
+        """Starting radius of Auto-align for a catalog without align.tolerance; None if one is required."""
+        if not (self.config.value("align.auto", entry) if self._auto is None else self._auto):
+            return None
+        initial = self.config.value("align.initial_tolerance", entry)
+        if initial is None and self._plane_unit(entry) in _AUTO_UNITS:
+            return parameter("align.tolerance").initial  # that of the GUI
+        return initial
 
     def _plane_unit(self, entry):
         """Unit of the plane in which this comparison is aligned."""
@@ -443,8 +455,13 @@ class Project:
         value = self.config.value
         problems = []
         if value("align.tolerance", entry) is None:
-            problems.append("align.tolerance is required, in the unit of the reference plane "
-                            f"({self._plane_unit(entry)})")
+            unit, radius = self._plane_unit(entry), self._auto_radius(entry)
+            if radius is None:
+                problems.append(f"align.tolerance is required, in the unit of the reference plane ({unit})"
+                                + (", unless align.auto = true" if unit in _AUTO_UNITS else ""))
+            elif value("align.initial_tolerance", entry) is None and not self._on_disk(entry):
+                notes.setdefault(f"align.auto starts from {radius:g} {unit} (align.tolerance is not set)",
+                                 []).append(entry.name)
         if value("align.strategy", entry) == "icp":
             problems.append("align.strategy = 'icp' needs an initial model, which a job cannot give yet")
         if self.config.reference.roles.get("spatial", "none") == "none":
@@ -563,8 +580,12 @@ class Project:
         returning True to stop. Raises ConfigError, before any calculation, for
         missing settings or existing results.
         """
-        self.check(["align"], overwrite=overwrite)
-        return self._align_all(auto, overwrite, progress, cancel)
+        self._auto = None if auto is None else bool(auto)
+        try:
+            self.check(["align"], overwrite=overwrite)
+            return self._align_all(auto, overwrite, progress, cancel)
+        finally:
+            self._auto = None
 
     def _align_all(self, auto, overwrite, progress, cancel, earlier=()):
         def align(entry):
@@ -574,7 +595,9 @@ class Project:
             values = self._values("align", entry)
             use_tan = self._use_tan(entry)
             columns, _, _ = spatial_columns(reference)
-            options = {"tolerance": values["align.tolerance"], "unit": plane_unit(reference, columns, use_tan),
+            tolerance = values["align.tolerance"]
+            options = {"tolerance": self._auto_radius(entry) if tolerance is None else tolerance,
+                       "unit": plane_unit(reference, columns, use_tan),
                        "workers": self.config.value("performance.workers"), "cancel": cancel}
             options.update({name: values[f"align.{name}"] for name in ("degree", "max_stars", "max_trials", "strategy",
                                                                        "rejection")})
@@ -635,7 +658,7 @@ class Project:
                 write_catalog(block, folder/"aligned"/f"part-{number:04d}.{self._suffix}")
             (work/"model.json").rename(folder/"model.json")
             (work/"fit_pairs.csv").rename(folder/"pairs.csv")
-            _patiently(shutil.rmtree, work)
+            _patiently(remove_tree, work)
         return _Work(metrics, values, write, storage="disk")
 
     def match_all(self, *, overwrite=None, progress=None, cancel=None):
@@ -710,7 +733,7 @@ class Project:
             result.write_csv(folder/"matches.csv")
             for file in list(work.iterdir()):
                 _patiently(file.rename, folder/file.name)
-            work.rmdir()
+            _patiently(remove_folder, work)
         return _Work(metrics, values, write, upstream=upstream, storage="disk")
 
     def _saved_model(self, entry):
@@ -766,7 +789,7 @@ class Project:
                 solution.write(folder/"solution")
                 for file in list((folder/"solution").iterdir()):
                     _patiently(file.rename, folder/file.name)
-                (folder/"solution").rmdir()
+                _patiently(remove_folder, folder/"solution")
                 calibrated = _with_sky(moving, sky)
                 calibrated.metadata["wcs_step"] = metrics
                 write_catalog(calibrated, folder/f"calibrated.{self._suffix}")
@@ -942,7 +965,7 @@ class Project:
             warnings = list(dict.fromkeys([*warnings, *block.metadata["warnings"]]))
         outcome.metrics.update(objects=rows, columns=[c["name"] for c in recipe.columns], warnings=warnings)
         recipe.save(folder/"recipe.json")
-        _patiently(shutil.rmtree, work)
+        _patiently(remove_tree, work)
 
     def _pairs(self, step, entry):
         """(N, 2) reference and comparison rows found by a step."""

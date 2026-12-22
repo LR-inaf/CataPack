@@ -137,7 +137,8 @@ PARAMETERS = (
        choices=("triangles", "local", "auto", "icp")),
     _p("align", "rejection", str, "clip", "Outlier rejection of the fit", choices=("clip", "ransac")),
     _p("align", "max_degree", int, 7, "Highest degree Auto-align considers", minimum=1, maximum=9),
-    _p("align", "auto", bool, False, "Auto-align: choose the degree, up to max_degree, from the residuals"),
+    _p("align", "auto", bool, False, "Auto-align: choose the tolerance and the degree, up to max_degree, from the residuals; the "
+       "search starts from initial_tolerance, or else from tolerance"),
     _p("align", "tangent_plane", bool, True,
        "Align in the tangent plane (TAN, arcsec) when the reference has sky coordinates; false uses its columns"),
     # Matching: association of two catalogs.
