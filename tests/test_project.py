@@ -7,7 +7,6 @@ import time
 import numpy as np
 import pandas as pd
 import pytest
-from catapack.project import Project
 from test_config import write
 
 from catapack import (
@@ -20,6 +19,7 @@ from catapack import (
     read_export,
 )
 from catapack.alignment import TangentPlane
+from catapack.project import Project
 
 SETTINGS = "[align]\ntolerance = 0.1\n[match]\nradius_arcsec = 0.2\n"
 

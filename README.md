@@ -58,17 +58,20 @@ suggested checks, reporting problems and testing the newest `main` between relea
 - Process larger data using explicit file-source/disk APIs and the dedicated GUI
   workflow instead of loading the full input into the main GUI.
 
-## Manual and reproducible examples
+## Many catalogs from the command line
 
-Use **Help → Manual** in the GUI, **F1** for contextual help, or:
-
-Many catalogs at once, from a job file (`catapack docs configuration`):
+One job file describes the catalogs, their columns and the settings of every step
+(`catapack docs configuration`):
 
 ```text
 catapack -d job.toml          # write a commented job file to fill in
 catapack config show job.toml # what will be used, and where each value comes from
 catapack run job.toml         # align, match and combine every catalog
 ```
+
+## Manual and reproducible examples
+
+Use **Help → Manual** in the GUI, **F1** for contextual help, or:
 
 ```console
 catapack docs --list

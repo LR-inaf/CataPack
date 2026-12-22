@@ -36,7 +36,7 @@ def field(n, seed=1, noise=.01, warp=0.):
 def test_blocks_and_memory_agree(tmp_path, n, tolerance, degree, warp):
     """Sparse, dense (a third of the stars have several candidates) and distorted fields."""
     moving, reference = field(n, warp=warp)
-    options = dict(tolerance=tolerance, degree=degree, reference_columns=("ra", "dec"), reference_sky=True)
+    options = {"tolerance": tolerance, "degree": degree, "reference_columns": ("ra", "dec"), "reference_sky": True}
     memory = register_catalogs(moving, reference, moving_priority=moving.table["mag"].to_numpy(),
                                reference_priority=reference.table["mag"].to_numpy(), **options).alignment
     blocks = register_sources(moving, reference, tmp_path/"r", moving_priority="mag", reference_priority="mag",
@@ -76,7 +76,7 @@ def test_clipped_pairs_stay_as_candidates(tmp_path):
 def test_unit_and_sample_are_configurable(tmp_path):
     moving, reference = field(2000)
     plane = Catalog(reference.table.assign(x=(reference.table.ra-150)*-3600, y=(reference.table.dec-2)*3600))
-    options = dict(tolerance=.1, moving_priority="mag", reference_priority="mag")
+    options = {"tolerance": .1, "moving_priority": "mag", "reference_priority": "mag"}
     result = register_sources(moving, plane, tmp_path/"r", unit="mm", **options)
     assert result.model.unit == "mm" and result.summary()["unit"] == "mm"
     with pytest.raises(AlignmentError, match="trial"):
