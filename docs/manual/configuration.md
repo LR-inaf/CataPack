@@ -138,6 +138,7 @@ On Windows write paths with forward slashes or in single quotes
 | `names` | column names, when the file has none |
 | `preserve_text` | keep numbers as text, with their exact digits |
 | `null_values` | missing-value markers per column, e.g. `{ mag = [99.999] }` |
+| `find_null_values` | `true` (default) also looks for repeated markers such as 99.999 in the magnitude columns, as the import window does; `false` uses only `null_values` |
 
 ### `roles.*`
 

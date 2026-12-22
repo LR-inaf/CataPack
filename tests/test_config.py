@@ -1,7 +1,7 @@
 """Configuration files: one TOML file describes a whole job (catalogs, roles, settings, output)."""
 import pytest
 
-from catapack.config import load_config, parse_overrides
+from catapack.config import _alias, config_from_options, load_config, parse_overrides
 from catapack.config_schema import ConfigError
 
 REFERENCE = "ra,dec,gmag\n10.0,-5.0,18.1\n10.1,-5.1,18.2\n"
@@ -393,3 +393,102 @@ def test_initial_wcs_file_must_exist_and_set_is_relative_to_the_current_folder(t
     monkeypatch.chdir(tmp_path/"here")
     config = load_config(job(tmp_path), overrides=parse_overrides(["wcs.initial=image.fits"]), inspect=False)
     assert config.value("wcs.initial") == str((tmp_path/"here"/"image.fits").resolve())
+
+
+# -- keys and rules needed to run a job -----------------------------------------------------------
+
+def test_alias_starts_with_a_letter(tmp_path):
+    """AssociationSet refuses _field; aux and nul are not folder names on Windows."""
+    write(tmp_path, REFERENCE, "_field.csv")
+    catalogs = "[[catalog]]\nfile = 'ref.csv'\nreference = true\n"
+    config = load_config(job(tmp_path, catalogs=catalogs + "[[catalog]]\nfiles = '_*.csv'\n"),
+                         inspect=False)
+    assert [c.alias for c in config.catalogs] == ["ref", "c_field"]
+    assert [_alias(stem) for stem in ("_1", "2mass-J", "con", "COM1", "console")] == \
+        ["c_1", "c2mass_J", "ccon", "cCOM1", "console"]
+    for alias in ("_x", "Nul"):
+        with pytest.raises(ConfigError, match="must start with a letter|not a folder name"):
+            load_config(job(tmp_path, catalogs=catalogs + f"[[catalog]]\nfile = '_field.csv'\nalias = '{alias}'\n"),
+                        inspect=False)
+
+
+def test_aliases_differ_by_more_than_case(tmp_path):
+    write(tmp_path, REFERENCE, "A.csv")
+    write(tmp_path, REFERENCE, "sub/a.csv")
+    catalogs = ("[[catalog]]\nfile = 'ref.csv'\nreference = true\n[[catalog]]\nfile = 'A.csv'\n"
+                "[[catalog]]\nfile = 'sub/a.csv'\n")
+    with pytest.raises(ConfigError, match="alias") as error:
+        load_config(job(tmp_path, catalogs=catalogs), inspect=False)
+    assert str(tmp_path/"A.csv") in str(error.value) and str(tmp_path/"sub"/"a.csv") in str(error.value)
+    assert len(load_config(job(tmp_path, catalogs=catalogs + "alias = 'other'\n"), inspect=False).catalogs) == 3
+
+
+def test_wildcards_skip_the_output_folder(tmp_path):
+    for name in ("data/one.csv", "results/alignment/one/aligned.csv", "results/old.csv"):
+        write(tmp_path, REFERENCE, name)
+    catalogs = "[[catalog]]\nfile = 'ref.csv'\nreference = true\n[[catalog]]\nfiles = '**/*.csv'\n"
+    config = load_config(job(tmp_path, catalogs=catalogs), inspect=False)
+    assert [c.name for c in config.comparisons] == ["one.csv"]
+    assert any("output folder" in note and "2 files" in note for note in config.notes)
+    # Results beside the data: only the folders written by the steps are left out.
+    config = load_config(job(tmp_path, "[output]\ndirectory = '.'\n", catalogs), inspect=False)
+    assert [c.name for c in config.comparisons] == ["one.csv", "aligned.csv", "old.csv"]
+    write(tmp_path, REFERENCE, "alignment/one/aligned2.csv")
+    config = load_config(job(tmp_path, "[output]\ndirectory = '.'\n", catalogs), inspect=False)
+    assert "aligned2.csv" not in [c.name for c in config.comparisons]
+    # A folder given on the command line counts, and is relative to the current folder.
+    config = load_config(job(tmp_path, catalogs=catalogs), output=tmp_path/"data", inspect=False)
+    assert "one.csv" not in [c.name for c in config.comparisons]
+    assert config.output["directory"] == tmp_path/"data"
+
+
+def test_reference_from_the_command_line(tmp_path, monkeypatch):
+    path = field(tmp_path)
+    for text in ("f_acs_1.txt", "f_acs_1", str(tmp_path/"data"/"f_acs_1.txt"), "data/f_acs_1.txt"):
+        config = load_config(path, reference=text, inspect=False)
+        assert config.reference.name == "f_acs_1.txt" and len(config.comparisons) == 5
+        assert config.reference.roles["band"] == "F814W"  # its wildcard block still applies
+    assert not config.catalogs[0].reference
+    monkeypatch.chdir(tmp_path/"data")
+    assert load_config(path, reference="f_wfc3_2.txt", inspect=False).reference.alias == "f_wfc3_2"
+    assert load_config(field(tmp_path, body=FIELD.replace("reference = true\n", "")), reference="gaia_dr3",
+                       inspect=False).reference.name == "gaia_dr3.csv"
+    with pytest.raises(ConfigError, match="reference 'f_acs_9.txt'.*did you mean 'f_acs"):
+        load_config(path, reference="f_acs_9.txt", inspect=False)
+
+
+def test_steps_given(tmp_path):
+    assert not load_config(job(tmp_path), inspect=False).steps_given
+    config = load_config(job(tmp_path, "[run]\nsteps = ['align', 'match', 'combine']\n"), inspect=False)
+    assert config.steps_given
+
+
+def test_find_null_values_is_not_a_reading_option(tmp_path):
+    body = FIELD.replace("[profile.wfc3]", "read.find_null_values = false\n\n[profile.wfc3]")
+    config = load_config(field(tmp_path, "\n[[catalog]]\nfile = 'data/f_acs_1.txt'\nread.find_null_values = true\n",
+                               body))
+    assert [c.find_null_values for c in config.catalogs] == [False, False, False, False, True, False]
+    assert all("find_null_values" not in c.read for c in config.catalogs)
+    assert load_config(job(tmp_path), inspect=False).reference.find_null_values
+    with pytest.raises(ConfigError, match="find_null_values"):
+        load_config(job(tmp_path, "[defaults]\nread.find_null_values = 'no'\n"), inspect=False)
+
+
+def test_config_from_options(tmp_path, monkeypatch):
+    field(tmp_path)
+    write(tmp_path, REFERENCE, "odd[1].csv")
+    monkeypatch.chdir(tmp_path)
+    config = config_from_options("gaia_dr3.csv", ["data/*_acs_*.txt", "odd[1].csv", "gaia_dr3.csv"],
+                                 overrides={"align.degree": 2})
+    assert config.reference.name == "gaia_dr3.csv" and config.reference.roles["ra"] == "ra"
+    assert [c.name for c in config.comparisons] == ["f_acs_1.txt", "f_acs_2.txt", "odd[1].csv"]
+    assert config.value("align.degree") == 2 and config.output["directory"] == tmp_path/"results"
+    assert not config.steps_given
+    assert config_from_options("gaia_dr3.csv", ["data/*"], output="out").output["directory"] == tmp_path/"out"
+    for reference, comparisons in (("none.csv", ["data/*"]), ("gaia_dr3.csv", ["none.csv"]),
+                                   ("gaia_dr3.csv", ["none*.csv"])):
+        with pytest.raises(ConfigError, match="not found: none|'none.*found no file") as error:
+            config_from_options(reference, comparisons)
+        assert "[[catalog]]" not in str(error.value)
+    with pytest.raises(ConfigError, match="comparison"):
+        config_from_options("gaia_dr3.csv", [])
