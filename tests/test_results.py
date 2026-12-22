@@ -1,5 +1,7 @@
 """The results folder: steps are protected, recorded one catalog at a time, and refused when stale."""
 import json
+import os
+import stat
 from dataclasses import replace
 
 import pytest
@@ -143,3 +145,47 @@ def test_combination_goes_in_its_own_folder(tmp_path):
     assert (tmp_path/"results"/"combination"/"combined.csv").exists()
     results.begin("combine", overwrite=True)
     assert not (tmp_path/"results"/"combination"/"combined.csv").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows refuses to remove folders marked read-only")
+def test_overwrite_removes_read_only_folders(tmp_path):
+    # Folders of synchronized or personalized locations carry the read-only attribute on Windows.
+    catalogs, results = entries(tmp_path), Results(tmp_path/"results")
+    results.begin("align", overwrite=False)
+    done(results, "align", "stars", catalogs)
+    folder = tmp_path/"results"/"alignment"/"stars"
+    for path in (folder/"aligned", folder):
+        os.chmod(path, stat.S_IREAD)
+    again = Results(tmp_path/"results")
+    again.begin("align", overwrite=True)
+    assert not folder.exists()
+    done(again, "align", "stars", catalogs, text="2")
+    assert (folder/"pairs.csv").read_text() == "2"
+
+
+def test_overwrite_goes_on_when_a_folder_cannot_be_removed(tmp_path, monkeypatch):
+    # e.g. a folder open in another program: its files are gone, and an empty folder does no harm.
+    catalogs, results = entries(tmp_path), Results(tmp_path/"results")
+    results.begin("align", overwrite=False)
+    done(results, "align", "stars", catalogs)
+
+    def refuse(path, *args, **options):
+        raise PermissionError(13, "Access is denied", str(path))
+    again = Results(tmp_path/"results")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "rmdir", refuse)
+        patch.setattr("catapack.results.time.sleep", lambda seconds: None)
+        again.begin("align", overwrite=True)
+    done(again, "align", "stars", catalogs, text="2")
+    assert (tmp_path/"results"/"alignment"/"stars"/"pairs.csv").read_text() == "2"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows refuses to remove folders marked read-only")
+def test_remove_tree_with_read_only_folders(tmp_path):
+    from catapack.disk import remove_tree
+    (tmp_path/"work"/"part").mkdir(parents=True)
+    (tmp_path/"work"/"part"/"a.csv").write_text("1")
+    for path in (tmp_path/"work"/"part", tmp_path/"work"):
+        os.chmod(path, stat.S_IREAD)
+    remove_tree(tmp_path/"work")
+    assert not (tmp_path/"work").exists()

@@ -7,8 +7,10 @@ inspection, selected-row access and exports never require a full DataFrame.
 from dataclasses import asdict, dataclass
 from pathlib import Path
 import json
+import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
 import hashlib
@@ -30,6 +32,24 @@ def identity_update(digest, batch):
     ids = batch.table[batch.id_column].to_numpy(str).astype(object)
     hashed = pd.util.hash_array(ids,categorize=False).astype("<u8")
     digest.update(np.column_stack((batch.source_rows.astype("<u8"),hashed)).astype("<u8").tobytes())
+
+
+def remove_folder(path):
+    """Remove an empty folder, also one marked read-only (Windows refuses it, and sync programs mark folders)."""
+    if os.name == "nt":
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    os.rmdir(path)
+
+
+def remove_tree(path, *, ignore_errors=False):
+    """shutil.rmtree for the working folders of CataPack, also when Windows marks them read-only."""
+    if os.name == "nt":
+        for folder, _, _ in os.walk(path):
+            try:
+                os.chmod(folder, stat.S_IREAD | stat.S_IWRITE)
+            except OSError:
+                pass  # rmtree reports it, unless errors are ignored
+    shutil.rmtree(path, ignore_errors=ignore_errors)
 
 
 def publish(stage, directory):
@@ -370,7 +390,7 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
         if db is not None: db.close()
         if records is not None: records._mmap.close()
         if left_records is not None: left_records._mmap.close()
-        shutil.rmtree(stage, ignore_errors=True)
+        remove_tree(stage, ignore_errors=True)
         if isinstance(exc,sqlite3.OperationalError):
             if "interrupted" in str(exc):raise CancelledError("Disk assignment cancelled.") from exc
             raise MatchError(f"Disk database operation failed: {exc}") from exc

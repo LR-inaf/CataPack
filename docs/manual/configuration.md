@@ -14,7 +14,7 @@ catapack config show job.toml
 
 `catapack -d job.toml` writes a new file with every key, its default and an
 explanation; lines starting with `#` are comments. `catapack -d` alone prints it
-(`catapack -d > job.toml` works too). Read options that apply only to text files
+(`catapack -d > job.toml` works too). Missing folders are created. Read options that apply only to text files
 (or only to FITS/HDF5), inherited from `[defaults]` or a profile, are skipped for
 the other kind of file, with a note.
 `catapack config show` checks the file and prints what CataPack will use: every
@@ -87,6 +87,14 @@ results of an earlier one when an input file, or the way it is read, has changed
 since, and names the step to run again. When only a setting has changed, the saved
 results are used with a note, and `catapack-run.toml` keeps the settings they were
 made with. Results made out of date by running an earlier step again are left out of it.
+
+### Automatic alignment
+
+With `align.auto = true` CataPack chooses the tolerance and the degree of each catalog
+from its residuals. It only needs a radius from which to start searching:
+`align.initial_tolerance`, or else `align.tolerance`, or else 0.2 (arcsec or pixels, as
+in the GUI), which a note reports. A catalog whose pairs are farther apart than that
+fails with a message: give a larger `align.initial_tolerance`.
 
 ### Catalogs larger than the memory
 

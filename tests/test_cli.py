@@ -116,6 +116,10 @@ def test_redirected_output_is_utf8(monkeypatch):
 
 def test_default_config_into_a_missing_folder(tmp_path, capsys):
     import pytest
+    target = tmp_path/"configs"/"field"/"job.toml"
     with pytest.raises(SystemExit) as stop:
-        main(["-d", str(tmp_path/"nodir"/"job.toml")])
-    assert stop.value.code == 2 and "nodir" in capsys.readouterr().err
+        main(["-d", str(target)])
+    assert stop.value.code == 0 and target.is_file() and "Wrote" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as stop:  # a file where a folder is needed
+        main(["-d", str(target/"job.toml")])
+    assert stop.value.code == 2 and "cannot write" in capsys.readouterr().err

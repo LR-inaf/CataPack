@@ -60,7 +60,7 @@ def _parameter_lines(p):
         lines.append(f"{p.name} = {toml_value(p.default)}")
     elif p.required:
         lines.append(_line(f"# {p.name} = {toml_value(value) if value is not None else ''}".rstrip(),
-                           "required by this step"))
+                           "required by this step"+(", unless auto = true" if p.key == "align.tolerance" else "")))
     else:
         lines.append(f"# {p.name} =")
     return lines

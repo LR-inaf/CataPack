@@ -56,6 +56,7 @@ class _DefaultConfig(argparse.Action):
             if path.exists():
                 parser.error(f"{path} already exists; choose a new file name.")
             try:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(text.encode("utf-8"))
             except OSError as exc:
                 parser.error(f"cannot write {path}: {exc.strerror or exc}")
