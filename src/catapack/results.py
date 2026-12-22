@@ -125,6 +125,10 @@ class Results:
         found = {step: state.get("started", 0) for step, state in states.items() if state and state["catalogs"]}
         return sorted(found, key=found.get)
 
+    def changed_after(self, moment):
+        """True when a step was started after this time (time.time())."""
+        return any((self._load(step) or {}).get("started", 0) > moment for step in STEP_FOLDERS)
+
     def begin(self, step, *, overwrite):
         """Start a step: refuse existing results, or remove the files of the earlier run."""
         state = self.protect(step, overwrite=overwrite)

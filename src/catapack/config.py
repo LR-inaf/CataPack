@@ -282,6 +282,15 @@ def _steps(table):
     return tuple(steps)
 
 
+def output_of(path):
+    """(results folder, verbosity) of a job file, without looking at its catalogs."""
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise ConfigError(f"Configuration file not found: {path}.")
+    raw = _read_toml(path)
+    return _output(raw.get("output", {}), path.parent)["directory"], _verbosity(raw.get("run", {}))
+
+
 def _verbosity(table):
     value = table.get("verbosity", 1)
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 3:

@@ -4,13 +4,13 @@ Generated from the same parser as `catapack --help`. Use `python -m catapack` if
 
 ```text
 usage: catapack [-h] [-d [FILE]]
-                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,docs}
+                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,summary,docs}
                 ...
 
 CataPack: sky or common-plane catalog matching (no epoch propagation)
 
 positional arguments:
-  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,docs}
+  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,summary,docs}
     match               Associate explicitly declared ICRS coordinates
     gui                 Open the CataPack desktop interface
     run-recipe          Run a saved, source-bound combination recipe
@@ -24,6 +24,8 @@ positional arguments:
     config              Check a configuration file (catapack -d writes one)
     run                 Run a job on many catalogs: align, match, wcs and
                         combine
+    summary             Show again the report of the last run in a results
+                        folder
     docs                Open the versioned offline manual
 
 options:
@@ -442,6 +444,28 @@ options:
   --rows-per-block N, --batch-size N
                         Rows processed per block; empty to derive it from the
                         working memory
+```
+
+## summary
+
+```text
+usage: catapack summary [-h] [-q | -v | --verbosity {0,1,2,3}] [path]
+
+Show again the report of the last run in a results folder, as catapack run
+printed it.
+
+positional arguments:
+  path                  Results folder, or the job file that names it
+                        (default: results)
+
+options:
+  -h, --help            show this help message and exit
+  -q, --quiet           Show only what did not complete and the final outcome
+  -v, --verbose         Also show the choices of Auto-align, warnings and
+                        whole notes; -vv everything
+  --verbosity {0,1,2,3}
+                        Level of detail: 0 is -q, 1 the default, 2 is -v, 3 is
+                        -vv (default: that of the job file)
 ```
 
 ## docs

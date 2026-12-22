@@ -105,6 +105,21 @@ class RunSummary:
     notes: list
     #: Results folder, or None for a project that writes nothing.
     directory: Path | None = None
+    #: What was run (Project.job): file, reference, reference_rows, comparisons {alias: name}, steps.
+    job: dict | None = None
+
+    @classmethod
+    def load(cls, path):
+        """The summary of the last run in this results folder (or of this summary.json)."""
+        path = Path(path)
+        path = path/SUMMARY_FILE if path.is_dir() else path
+        if not path.is_file():
+            raise ConfigError(f"No summary of a run here: {path} does not exist.")
+        if not _is_summary(path):
+            raise ConfigError(f"{path} was not written by CataPack.")
+        data, folder = json.loads(path.read_text(encoding="utf-8")), path.parent
+        outcomes = [Outcome(**{**o, "path": None if o["path"] is None else folder/o["path"]}) for o in data["outcomes"]]
+        return cls(outcomes, data["notes"], folder, data.get("job"))
 
     @property
     def ok(self):
@@ -121,7 +136,7 @@ class RunSummary:
     def to_dict(self):
         """The summary as JSON values, as in summary.json; paths are relative to the results folder."""
         return {"ok": self.ok, "directory": None if self.directory is None else str(self.directory),
-                "notes": list(self.notes),
+                "job": self.job, "notes": list(self.notes),
                 "outcomes": [{"step": o.step, "name": o.name, "alias": o.alias, "status": o.status,
                               "message": o.message, "storage": o.storage, "seconds": o.seconds,
                               "path": None if o.path is None else _relative(o.path, self.directory),
@@ -231,6 +246,8 @@ class Project:
         self.outcomes = {}
         #: Steps of the current run before and after the one being checked or run.
         self._plan = (), ()
+        #: Steps of the current run.
+        self._running = ()
         #: align.auto for every catalog, when align_all was given one.
         self._auto = None
         self._memory = memory
@@ -277,15 +294,13 @@ class Project:
         finally:
             set_working_memory(**before)
 
-    @property
-    def planned(self):
-        """Steps of the current run before and after the one being run."""
-        return self._plan
-
-    @property
-    def reference_rows(self):
-        """Rows of the reference catalog, or None before it is read (or when it is read in blocks)."""
-        return None if self._reference_catalog is None else len(self._reference_catalog.table)
+    def job(self):
+        """What is being run, for the head of the report; the rows are None before the reference is read, or in blocks."""
+        path, reference = self.config.path, self._reference_catalog
+        return {"file": path.name if path.suffix else None, "reference": self.config.reference.name,
+                "reference_rows": None if reference is None else len(reference.table),
+                "comparisons": {entry.alias: entry.name for entry in self.config.comparisons},
+                "steps": list(self._running)}
 
     def _reference(self):
         if self._reference_catalog is None:
@@ -1025,6 +1040,7 @@ class Project:
         else:
             steps = _steps({"steps": list(steps)})
             notes = self.check(steps, overwrite=overwrite)
+        self._running = steps
         previous = self._previous_record()
         run = {"align": lambda *options: self._align_all(None, *options), "match": self._match_all,
                "wcs": self._wcs_all, "combine": self._run_combine}
@@ -1052,7 +1068,7 @@ class Project:
             if not _is_summary(directory/SUMMARY_FILE):
                 notes.append(f"{directory/SUMMARY_FILE} was not written by CataPack: it is kept, and this run has no "
                              f"{SUMMARY_FILE}.")
-        summary = RunSummary(outcomes, notes, directory)
+        summary = RunSummary(outcomes, notes, directory, {**self.job(), "finished": time.time()})
         if directory is not None and _is_summary(directory/SUMMARY_FILE):
             text = json.dumps(summary.to_dict(), indent=2, ensure_ascii=False)
             _replace_text(directory/SUMMARY_FILE, text+"\n")

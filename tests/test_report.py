@@ -182,3 +182,51 @@ def test_verbosity_in_the_file(tmp_path):
     for wrong in ("5", "-1", "true", "'high'"):
         with pytest.raises(ConfigError, match="verbosity"):
             load_config(config_job(tmp_path, f"[run]\nverbosity = {wrong}\n"), inspect=False)
+
+
+# -- catapack summary ----------------------------------------------------------------------------
+
+def test_summary_command_repeats_the_text_of_the_run(tmp_path, capsys, monkeypatch):
+    body = SETTINGS+"[run]\nverbosity = 2\n[combine]\noutputs = { m = 'AVE(one.mag)' }\n"
+    path, _ = make_job(tmp_path, body, names=("one", "two", "three"), noise=("three",))
+    monkeypatch.chdir(tmp_path)
+    for level in ("0", "1", "2", "3"):
+        assert main(["run", str(path), "--overwrite", "--verbosity", level]) == 1
+        live = capsys.readouterr().out
+        assert live.startswith("INCOMPLETE" if level == "0" else "CataPack run: job.toml")
+        for where in ("results", "job.toml", "results/summary.json", "results/catapack-run.toml"):
+            assert main(["summary", where, "--verbosity", level]) == 0
+            shown = capsys.readouterr()
+            assert shown.out == live and not shown.err, (level, where)
+    assert main(["summary", "job.toml"]) == 0  # the level of the file
+    assert capsys.readouterr().out.count("candidates") == 2
+    assert main(["summary"]) == 0 and "ALIGN" in capsys.readouterr().out  # results, in the current folder
+    assert main(["run", str(path), "--overwrite", "--steps", "combine", "-v"]) == 0
+    live = capsys.readouterr().out
+    assert main(["summary", "results", "-v"]) == 0 and capsys.readouterr().out == live
+    assert RunSummary.load("results").report(2) == live.rstrip("\n")
+
+
+def test_summary_of_a_moved_folder(tmp_path, capsys, monkeypatch):
+    path, _ = make_job(tmp_path, SETTINGS, names=("one",))
+    summary = Project.from_config(path).run(["align"])
+    (tmp_path/"results").rename(tmp_path/"elsewhere")
+    again = RunSummary.load(tmp_path/"elsewhere")
+    assert again.directory == tmp_path/"elsewhere" and again.outcomes[0].path == tmp_path/"elsewhere"/"alignment"/"one"
+    assert again.outcomes[0].metrics == json.loads(json.dumps(summary.outcomes[0].metrics))
+    assert again.report().replace("elsewhere", "results") == summary.report()
+
+
+def test_summary_that_is_missing_wrong_or_old(tmp_path, capsys):
+    assert main(["summary", str(tmp_path)]) == 2
+    assert "summary.json" in capsys.readouterr().err
+    (tmp_path/"summary.json").write_text('{"mine": 1}')
+    assert main(["summary", str(tmp_path)]) == 2
+    assert "not written by CataPack" in capsys.readouterr().err
+    path, _ = make_job(tmp_path/"b", SETTINGS, names=("one",))
+    project = Project.from_config(path)
+    project.run(["align"])
+    project.match_all()  # changes the results, without a new summary
+    assert main(["summary", str(path)]) == 0
+    shown = capsys.readouterr()
+    assert "ALIGN" in shown.out and "MATCH" not in shown.out and "changed after this summary" in shown.err

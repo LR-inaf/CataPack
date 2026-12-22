@@ -331,6 +331,16 @@ job file; the command line wins, and the level never changes the results. For sc
 <code class="docutils literal notranslate"><span class="pre">--json</span></code> prints the content of <code class="docutils literal notranslate"><span class="pre">summary.json</span></code> on standard output and moves the report to
 standard error. In Python, <code class="docutils literal notranslate"><span class="pre">print(summary)</span></code> shows the same report, and
 <code class="docutils literal notranslate"><span class="pre">summary.report(2)</span></code> another level.</p>
+<p>To see the report of a finished run again, give its results folder, or the job file that
+names it:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">catapack summary results</span>
+<span class="go">catapack summary job.toml -v</span>
+</pre></div>
+</div>
+<p>The text is the same as during the run, at any level, whatever level the run had. It is
+that of the <strong>last</strong> run in the folder: after <code class="docutils literal notranslate"><span class="pre">--steps</span> <span class="pre">combine</span></code> it shows only the
+combination. A note warns if the results changed afterwards, for example because a later
+run was interrupted. In Python: <code class="docutils literal notranslate"><span class="pre">RunSummary.load(&quot;results&quot;)</span></code>.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>

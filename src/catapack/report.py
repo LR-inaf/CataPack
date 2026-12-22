@@ -157,11 +157,11 @@ def _names(names, total=None):
 class RunReport:
     """Write the report of a run, line by line: pass it as ``progress`` to Project.run, then call finish(summary)."""
 
-    def __init__(self, write, verbosity=1, *, project=None, outcomes=()):
+    def __init__(self, write, verbosity=1, *, project=None, summary=None):
         self.write, self.level, self.project = write, verbosity, project
-        names = [o.alias for o in outcomes]
-        if project is not None:
-            names += [entry.alias for entry in project.config.comparisons]
+        #: What the run is about (Project.job): of the running project, or of a finished run.
+        self.job = summary.job if project is None else project.job()
+        names = list(self.job["comparisons"]) if self.job else [o.alias for o in summary.outcomes]
         self._name = min(max([len("combined"), *map(len, names)]), _NAME)
         self._step, self._opened = [], False
 
@@ -169,7 +169,9 @@ class RunReport:
         """Called before the first catalog of a step."""
         if not self._opened:
             self._opened = True
-            self._head(step)
+            if self.project is not None:  # the steps and the reference are known now
+                self.job = self.project.job()
+            self._head()
         self._step = []
         if self.level:
             self._index = 2*len(str(total))+1
@@ -245,17 +247,14 @@ class RunReport:
                                   break_long_words=False, break_on_hyphens=False):
             self.write(line)
 
-    def _head(self, step):
-        if self.project is None or not self.level:
+    def _head(self):
+        if not self.job or not self.level:
             return
-        config, rows = self.project.config, self.project.reference_rows
-        file = config.path.name if config.path.suffix else ""
+        file, rows, count = self.job["file"], self.job["reference_rows"], len(self.job["comparisons"])
         self.write(f"CataPack run: {file}" if file else "CataPack run")
-        self.write(f"Reference    {config.reference.name}"+(f" ({rows:,} rows)" if rows is not None else ""))
-        count = len(config.comparisons)
+        self.write(f"Reference    {self.job['reference']}"+(f" ({rows:,} rows)" if rows is not None else ""))
         self.write(f"Comparisons  {count} catalog{'s' if count != 1 else ''}")
-        before, after = self.project.planned
-        self.write(f"Steps        {', '.join([*before, step, *after])}")
+        self.write(f"Steps        {', '.join(self.job['steps'])}")
 
     def _total(self, step, total):
         done = [o for o in self._step if o.status == "done"]
@@ -294,9 +293,8 @@ class RunReport:
             for note in summary.notes:
                 self._text(f"Note: {note}")
             return
-        known = {o.name for o in summary.outcomes}
-        if self.project is not None:
-            known |= {entry.name for entry in self.project.config.catalogs}
+        known = ({self.job["reference"], *self.job["comparisons"].values()} if self.job else
+                 {o.name for o in summary.outcomes})
         items = []
         for note in summary.notes:
             name = next((n for n in known if note.startswith(f"{n}: ")), None)
@@ -317,7 +315,7 @@ def _clip_end(line):
 def report_text(summary, verbosity=1):
     """The report of a finished run (RunSummary.report)."""
     lines = []
-    report = RunReport(lines.append, verbosity, outcomes=summary.outcomes)
+    report = RunReport(lines.append, verbosity, summary=summary)
     steps = {}
     for outcome in summary.outcomes:
         steps.setdefault(outcome.step, []).append(outcome)

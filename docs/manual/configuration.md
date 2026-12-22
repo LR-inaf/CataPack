@@ -62,6 +62,19 @@ job file; the command line wins, and the level never changes the results. For sc
 standard error. In Python, `print(summary)` shows the same report, and
 `summary.report(2)` another level.
 
+To see the report of a finished run again, give its results folder, or the job file that
+names it:
+
+```console
+catapack summary results
+catapack summary job.toml -v
+```
+
+The text is the same as during the run, at any level, whatever level the run had. It is
+that of the **last** run in the folder: after `--steps combine` it shows only the
+combination. A note warns if the results changed afterwards, for example because a later
+run was interrupted. In Python: `RunSummary.load("results")`.
+
 | Option | Meaning |
 |---|---|
 | `--steps align,match` | run only these steps, in this order; later steps use the results already in the folder |
