@@ -59,7 +59,9 @@ without providing an independent precision estimate.
 **Save pairs** stores JSON identities, original rows and relevant configuration.
 **Load** verifies the source catalogs and coordinate roles; it does not silently
 reinterpret controls in another system. Saving controls does not save a fitted
-model. **Remove/Clear** edits the control list; refit to calculate a revised model.
+model. **File → Save session** saves the pairs of every catalog too, in a CSV beside the
+session, and `catapack run` can align from them: see
+[Control pairs chosen by hand](configuration.md). **Remove/Clear** edits the control list; refit to calculate a revised model.
 
 **Export plot** saves PNG/PDF/SVG of the visible view, including drawing caps and
 inspection annotations. It is a figure, not a numerical catalog or pair export.

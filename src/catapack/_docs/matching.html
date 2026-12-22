@@ -403,7 +403,8 @@ invalid positions and candidate limits is documented in the <a class="reference 
 <h2>Every comparison at once<a class="headerlink" href="#every-comparison-at-once" title="Link to this heading">¶</a></h2>
 <p><strong>Match all</strong> matches each comparison to the reference with the selected frame,
 radius and policy. In <em>Auto</em> each catalog uses its own alignment when it has one,
-otherwise its original sky positions. A catalog that cannot be matched in the chosen
+otherwise its original sky positions. A catalog whose alignment failed is left out,
+in every frame. A catalog that cannot be matched in the chosen
 frame is reported and the others continue. Radii are remembered separately per
 distance unit, so a session mixing pixel and arcsecond frames uses each stored value.</p>
 <p><strong>Reset fields</strong> restores the default frame (Auto), radii (0.3 arcsec and 1 pixel),

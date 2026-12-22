@@ -47,7 +47,8 @@ suggested checks, reporting problems and testing the newest `main` between relea
 - Search original celestial positions or a common native/registered plane, with
   explicit units and unique/greedy/all ambiguity policies.
 - Work on one reference and many comparison catalogs in the GUI: align and match
-  them all to the reference in one step, copy column roles to compatible catalogs
+  them all to the reference in one step, save the session as a job file that
+  `catapack run` repeats and the GUI opens again, copy column roles to compatible catalogs
   and average magnitudes per declared band.
 - Inspect overlaid fields, linked pair highlights and residual diagnostics with
   direct mouse navigation, light/dark appearance, adjustable text size and

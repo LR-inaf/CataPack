@@ -2,8 +2,9 @@
 
 A configuration file is one text file (TOML) that describes a whole job: the
 catalogs, how to read them, their column roles, the settings of every step and
-where results go. The same file serves the command line, the Python API and,
-later, the GUI sessions, so a job can be repeated exactly or shared.
+where results go. The same file serves the command line, the Python API and the
+GUI, which opens it and saves its sessions as such a file, so a job can be repeated
+exactly or shared.
 
 ## Start from the default file
 
@@ -163,6 +164,63 @@ for outcome in summary.outcomes:
 "match.radius_arcsec": 0.1})` does the same with catalogs in memory; without
 `output=` it writes nothing, and the results are in `outcome.result`. `align_all()`,
 `match_all()`, `wcs_all()` and `combine()` run one step.
+
+## Jobs and the GUI
+
+```console
+catapack gui job.toml
+```
+
+opens a job file in the window; so does **File → Open session…** (Ctrl+Shift+O). The
+catalogs, their roles, the settings, the control pairs and the output columns are
+loaded. The **results are not**: the status bar says which buttons compute them
+(**Align all**, or **Auto-align all** for a job with `align.auto = true`, then **Match
+all**, then **Calculate all**). They use the same engine as `catapack run` and give the
+same numbers. The file is checked first; the session in the window is replaced only
+when every catalog has been read. The window keeps the catalogs in memory, and asks
+before opening a job that needs more than half of it.
+
+**File → Save session** (Ctrl+S) writes the session as a job file, which opens again in
+the window and runs with `catapack run`. It holds:
+
+- each catalog with its path, how it is read, its missing-value markers and its roles;
+- the values the results were made with, or those of the fields for what was not run
+  yet. A value that differs in one catalog is written in the block of that catalog.
+  After Auto-align it is `align.auto = true` with its starting tolerance;
+- the output columns, the object filter and the choices of the Combination page;
+- the control pairs chosen by hand, in `<session>.pairs.csv` beside it;
+- what the opened file had without a field in the window, such as `[wcs]`, `[output]`
+  or `align.max_trials`.
+
+A file that you wrote by hand is **never replaced**: the window proposes
+`<name>-session.toml`. A session saved by the window, recognised by its first line, is
+replaced without asking. Closing the window asks to save when something has changed.
+A catalog that was not read from a file must be exported first, and catalogs added only
+in Combination are not saved, with a note. `[view]` holds the page and the catalog
+shown; it does not change the results, and `catapack run` ignores it.
+
+**Values of one catalog.** When a profile or a `[[catalog]]` block gives a catalog its
+own `align.*` or `match.*` values, these win over the fields for that catalog, as in
+`catapack run`. The Alignment and Matching pages list them when it is selected; **Use
+the values above** drops them.
+
+### Control pairs chosen by hand
+
+Pairs confirmed in *Fields & pairs* can align a catalog in a job too:
+
+```toml
+[[catalog]]
+file = "data/field_07.csv"
+align.pairs = "work.pairs.csv"   # written by Save session
+align.degree = 1
+align.refine = true              # add the stars found within align.tolerance
+```
+
+The file is a table with the alias of the catalog, and the row, ID and position of the
+star in both catalogs. If a catalog has changed and a star is no longer the same, that
+alignment fails and the message names the row. Saving a session writes `align.pairs` for
+the catalogs that were aligned from their pairs; pairs that were only drawn are kept
+in the file and come back in the window. The catalogs must fit in memory.
 
 ## An example
 

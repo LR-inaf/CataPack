@@ -210,6 +210,10 @@ CataPack does not chain comparisons or merge them into a cumulative master list.
   Added catalogs receive the selected comparison's roles automatically when their
   columns allow it.
 
+**File → Save session** (Ctrl+S) keeps the catalogs, their roles, the settings and the
+control pairs in a job file that opens again with **File → Open session…** and runs with
+`catapack run`: see [Jobs and the GUI](configuration.md).
+
 ![Catalog roles with synthetic inputs in the dark theme](_static/gui-catalogs-dark.png)
 
 ## Duplicate detections

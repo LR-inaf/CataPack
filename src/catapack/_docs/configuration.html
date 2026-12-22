@@ -258,8 +258,9 @@
 <h1>Configuration files<a class="headerlink" href="#configuration-files" title="Link to this heading">¶</a></h1>
 <p>A configuration file is one text file (TOML) that describes a whole job: the
 catalogs, how to read them, their column roles, the settings of every step and
-where results go. The same file serves the command line, the Python API and,
-later, the GUI sessions, so a job can be repeated exactly or shared.</p>
+where results go. The same file serves the command line, the Python API and the
+GUI, which opens it and saves its sessions as such a file, so a job can be repeated
+exactly or shared.</p>
 <section id="start-from-the-default-file">
 <h2>Start from the default file<a class="headerlink" href="#start-from-the-default-file" title="Link to this heading">¶</a></h2>
 <div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">catapack -d job.toml</span>
@@ -383,7 +384,9 @@ run was interrupted. In Python: <code class="docutils literal notranslate"><span
 expressions and results that would be replaced are reported together, before
 anything is computed or written.</p>
 <p><strong>A catalog that fails does not stop the others.</strong> It is left out of the later
-steps, and the summary says why. Expressions such as <code class="docutils literal notranslate"><span class="pre">WAVE(&#64;F606W)</span></code> use the
+steps, and the summary says why. A catalog whose alignment failed is left out of every
+later step, also of a matching on the sky, a calibration or a combination by ID run
+afterwards, until it is aligned (or the results are written to another folder). Expressions such as <code class="docutils literal notranslate"><span class="pre">WAVE(&#64;F606W)</span></code> use the
 catalogs that remain; an expression that names a missing catalog makes <code class="docutils literal notranslate"><span class="pre">combine</span></code> fail.
 So does one that uses catalog numbers (<code class="docutils literal notranslate"><span class="pre">mag_2</span></code>, <code class="docutils literal notranslate"><span class="pre">mag_[1,3]</span></code>, <code class="docutils literal notranslate"><span class="pre">NS</span></code>), because the
 numbers would change.</p>
@@ -461,6 +464,58 @@ message of the catalog that fails gives the <code class="docutils literal notran
 <p><code class="docutils literal notranslate"><span class="pre">Project(reference,</span> <span class="pre">{&quot;acs&quot;:</span> <span class="pre">catalog},</span> <span class="pre">settings={&quot;align.tolerance&quot;:</span> <span class="pre">0.05,</span> <span class="pre">&quot;match.radius_arcsec&quot;:</span> <span class="pre">0.1})</span></code> does the same with catalogs in memory; without
 <code class="docutils literal notranslate"><span class="pre">output=</span></code> it writes nothing, and the results are in <code class="docutils literal notranslate"><span class="pre">outcome.result</span></code>. <code class="docutils literal notranslate"><span class="pre">align_all()</span></code>,
 <code class="docutils literal notranslate"><span class="pre">match_all()</span></code>, <code class="docutils literal notranslate"><span class="pre">wcs_all()</span></code> and <code class="docutils literal notranslate"><span class="pre">combine()</span></code> run one step.</p>
+</section>
+</section>
+<section id="jobs-and-the-gui">
+<h2>Jobs and the GUI<a class="headerlink" href="#jobs-and-the-gui" title="Link to this heading">¶</a></h2>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">catapack gui job.toml</span>
+</pre></div>
+</div>
+<p>opens a job file in the window; so does <strong>File → Open session…</strong> (Ctrl+Shift+O). The
+catalogs, their roles, the settings, the control pairs and the output columns are
+loaded. The <strong>results are not</strong>: the status bar says which buttons compute them
+(<strong>Align all</strong>, or <strong>Auto-align all</strong> for a job with <code class="docutils literal notranslate"><span class="pre">align.auto</span> <span class="pre">=</span> <span class="pre">true</span></code>, then <strong>Match
+all</strong>, then <strong>Calculate all</strong>). They use the same engine as <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code> and give the
+same numbers. The file is checked first; the session in the window is replaced only
+when every catalog has been read. The window keeps the catalogs in memory, and asks
+before opening a job that needs more than half of it.</p>
+<p><strong>File → Save session</strong> (Ctrl+S) writes the session as a job file, which opens again in
+the window and runs with <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code>. It holds:</p>
+<ul class="simple">
+<li><p>each catalog with its path, how it is read, its missing-value markers and its roles;</p></li>
+<li><p>the values the results were made with, or those of the fields for what was not run
+yet. A value that differs in one catalog is written in the block of that catalog.
+After Auto-align it is <code class="docutils literal notranslate"><span class="pre">align.auto</span> <span class="pre">=</span> <span class="pre">true</span></code> with its starting tolerance;</p></li>
+<li><p>the output columns, the object filter and the choices of the Combination page;</p></li>
+<li><p>the control pairs chosen by hand, in <code class="docutils literal notranslate"><span class="pre">&lt;session&gt;.pairs.csv</span></code> beside it;</p></li>
+<li><p>what the opened file had without a field in the window, such as <code class="docutils literal notranslate"><span class="pre">[wcs]</span></code>, <code class="docutils literal notranslate"><span class="pre">[output]</span></code>
+or <code class="docutils literal notranslate"><span class="pre">align.max_trials</span></code>.</p></li>
+</ul>
+<p>A file that you wrote by hand is <strong>never replaced</strong>: the window proposes
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;-session.toml</span></code>. A session saved by the window, recognised by its first line, is
+replaced without asking. Closing the window asks to save when something has changed.
+A catalog that was not read from a file must be exported first, and catalogs added only
+in Combination are not saved, with a note. <code class="docutils literal notranslate"><span class="pre">[view]</span></code> holds the page and the catalog
+shown; it does not change the results, and <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code> ignores it.</p>
+<p><strong>Values of one catalog.</strong> When a profile or a <code class="docutils literal notranslate"><span class="pre">[[catalog]]</span></code> block gives a catalog its
+own <code class="docutils literal notranslate"><span class="pre">align.*</span></code> or <code class="docutils literal notranslate"><span class="pre">match.*</span></code> values, these win over the fields for that catalog, as in
+<code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code>. The Alignment and Matching pages list them when it is selected; <strong>Use
+the values above</strong> drops them.</p>
+<section id="control-pairs-chosen-by-hand">
+<h3>Control pairs chosen by hand<a class="headerlink" href="#control-pairs-chosen-by-hand" title="Link to this heading">¶</a></h3>
+<p>Pairs confirmed in <em>Fields &amp; pairs</em> can align a catalog in a job too:</p>
+<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="k">[[catalog]]</span>
+<span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"data/field_07.csv"</span>
+<span class="n">align</span><span class="p">.</span><span class="n">pairs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"work.pairs.csv"</span><span class="w">   </span><span class="c1"># written by Save session</span>
+<span class="n">align</span><span class="p">.</span><span class="n">degree</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span>
+<span class="n">align</span><span class="p">.</span><span class="n">refine</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="w">              </span><span class="c1"># add the stars found within align.tolerance</span>
+</pre></div>
+</div>
+<p>The file is a table with the alias of the catalog, and the row, ID and position of the
+star in both catalogs. If a catalog has changed and a star is no longer the same, that
+alignment fails and the message names the row. Saving a session writes <code class="docutils literal notranslate"><span class="pre">align.pairs</span></code> for
+the catalogs that were aligned from their pairs; pairs that were only drawn are kept
+in the file and come back in the window. The catalogs must fit in memory.</p>
 </section>
 </section>
 <section id="an-example">
@@ -759,6 +814,10 @@ position.</p></li>
 <li><a class="reference internal" href="#automatic-alignment">Automatic alignment</a></li>
 <li><a class="reference internal" href="#catalogs-larger-than-the-memory">Catalogs larger than the memory</a></li>
 <li><a class="reference internal" href="#from-python">From Python</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#jobs-and-the-gui">Jobs and the GUI</a><ul>
+<li><a class="reference internal" href="#control-pairs-chosen-by-hand">Control pairs chosen by hand</a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#an-example">An example</a></li>

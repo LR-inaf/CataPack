@@ -327,7 +327,9 @@ without providing an independent precision estimate.</p>
 <p><strong>Save pairs</strong> stores JSON identities, original rows and relevant configuration.
 <strong>Load</strong> verifies the source catalogs and coordinate roles; it does not silently
 reinterpret controls in another system. Saving controls does not save a fitted
-model. <strong>Remove/Clear</strong> edits the control list; refit to calculate a revised model.</p>
+model. <strong>File → Save session</strong> saves the pairs of every catalog too, in a CSV beside the
+session, and <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code> can align from them: see
+<a class="reference internal" href="configuration.html"><span class="std std-doc">Control pairs chosen by hand</span></a>. <strong>Remove/Clear</strong> edits the control list; refit to calculate a revised model.</p>
 <p><strong>Export plot</strong> saves PNG/PDF/SVG of the visible view, including drawing caps and
 inspection annotations. It is a figure, not a numerical catalog or pair export.</p>
 </section>

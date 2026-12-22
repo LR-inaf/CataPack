@@ -347,7 +347,12 @@ affine-consensus assumption. Confirmed manual controls use their separate workfl
 <h2>Run and assess<a class="headerlink" href="#run-and-assess" title="Link to this heading">¶</a></h2>
 <p><strong>Align all</strong> applies the same settings to every comparison, each with its own column
 roles, and continues when one fails: failures are summarised in the status bar and
-marked in the sidebar. <strong>Reset fields</strong> restores the default tolerance, degree,
+marked in the sidebar. <strong>A catalog whose alignment failed is left out of the later steps</strong>
+(matching, WCS and combination, also by ID) until it is aligned; it is named each time.
+Under the results, the totals of all the catalogs are given as median (min; max), as in
+<code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code>. A catalog with its own values, from an opened
+<a class="reference internal" href="configuration.html"><span class="std std-doc">job file</span></a>, uses them instead of the fields: they are listed when it
+is selected. <strong>Reset fields</strong> restores the default tolerance, degree,
 sample, initialization and rejection without touching results. Run <strong>Align catalogs</strong>, then inspect the pair count, RMS, distribution across the
 field, residual vectors and correspondence identities. Converged means that the
 iterative assignment stabilized, not that the astrophysical interpretation is
@@ -416,7 +421,8 @@ into the fields, and the summary line reports the degree, tolerance, residual sc
 pair count and any warnings. Each comparison keeps its own chosen settings: selecting
 another catalog in the sidebar shows that catalog's settings. <strong>Auto-align all</strong> does
 the same for every comparison catalog. <strong>Align catalogs</strong> and <strong>Align all</strong> still use
-the fields exactly as written, so Auto-align results can be fine-tuned and re-run.</p>
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run;
+only in a job opened with <code class="docutils literal notranslate"><span class="pre">align.auto</span> <span class="pre">=</span> <span class="pre">true</span></code> does <strong>Align all</strong> also choose the settings.</p>
 <p>The same procedure is available from Python:
 <code class="docutils literal notranslate"><span class="pre">catapack.auto_align(moving_xy,</span> <span class="pre">reference_xy,</span> <span class="pre">tolerance=...,</span> <span class="pre">unit=...)</span></code> runs the
 two-pass Auto-align and returns the final <code class="docutils literal notranslate"><span class="pre">AlignmentResult</span></code> plus an
