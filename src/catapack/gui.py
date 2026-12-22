@@ -19,6 +19,7 @@ from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences,
 from .gui_table import Pager
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
 from . import gui_project
+from .gui_project import MATCH_RADII
 from .gui_plots import CatalogWorkspace, ResidualWorkspace
 from .gui_combination import CombinationWorkspace
 from .gui_layout import InspectorWorkspace
@@ -38,7 +39,6 @@ from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awa
 
 TITLE = f"CataPack {__version__} · Astronomical catalogs"
 MATCH_COORDINATES = {"Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
-MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
 CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")]
 
 
@@ -635,7 +635,7 @@ class CataPackApp:
                 self.status.set("Catalogs loaded. " + "; ".join(masked[:4]) + (" …" if len(masked) > 4 else "") + ".")
         self._start("Loading catalogs...", operation, accept)
 
-    def _accept_catalogs(self, catalogs, *, names=None, sources=None):
+    def _accept_catalogs(self, catalogs, *, names=None, sources=None, session=None):
         """Start a new session: catalogs[0] is the reference, the others comparisons."""
         if len(catalogs) < 2:
             raise ValueError("Load a reference and at least one comparison catalog.")
@@ -646,7 +646,7 @@ class CataPackApp:
         taken = set()
         def name_for(i):
             value = unique_name(names[i], taken); taken.add(value); return value
-        self.session = gui_project.Session()
+        self.session = session or gui_project.Session()
         self.update_title()
         self.reference_name, self.reference_source = name_for(0), sources[0]
         self.comparisons = [CatalogEntry(name_for(i), cat, sources[i]) for i, cat in enumerate(catalogs[1:], start=1)]
@@ -1407,6 +1407,7 @@ class CataPackApp:
         file.add_command(label="Add catalogs…", accelerator="Ctrl+O", command=self.open_import)
         file.add_command(label="Large catalogs / disk workflow…", command=self.open_large_catalogs)
         file.add_separator()
+        file.add_command(label="Open session…", accelerator="Ctrl+Shift+O", command=lambda: gui_project.open_session(self))
         file.add_command(label="Save session", accelerator="Ctrl+S", command=lambda: gui_project.save_session(self))
         file.add_command(label="Save session as…", command=lambda: gui_project.save_session(self, ask=True))
         file.add_separator()
@@ -1456,6 +1457,8 @@ class CataPackApp:
         bar.add_cascade(label="Help", menu=help_menu, underline=0)
         self.root.configure(menu=bar)
         self.root.bind("<Control-o>", lambda _: self.open_import())
+        for key in ("<Control-Shift-O>", "<Control-Shift-o>"):
+            self.root.bind(key, lambda _: gui_project.open_session(self))
         self.root.bind("<Control-s>", lambda _: gui_project.save_session(self))
         self.menu_bar = bar
         self.menus = {"file": file, "export": export, "view": view, "help": help_menu}
@@ -1872,7 +1875,8 @@ class CataPackApp:
                 table.pager.clear()
 
 
-def main(*, demo=False):
+def main(*, demo=False, session=None):
+    """Open the window; session is a job file to open in it."""
     # Must precede the first window so every monitor renders at its own DPI.
     enable_dpi_awareness()
     from .gui_assets import set_app_id
@@ -1883,6 +1887,8 @@ def main(*, demo=False):
         paths = (Path.cwd()/"47Tuc_200.csv", Path.cwd()/"hugs_cat.txt")
     app = CataPackApp(root, paths=paths, settings_path=Path.cwd()/".catapack-ui.json")
     install_error_reporting(root, app)
+    if session is not None:
+        gui_project.open_session(app, session)
     root.mainloop()
 
 

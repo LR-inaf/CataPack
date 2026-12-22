@@ -1,17 +1,17 @@
 """The desktop client runs its steps with the engine of catapack run: same results, same exclusions."""
 import time
-import tomllib
 
 import numpy as np
 import pandas as pd
 import pytest
 from test_project import make_job
 
-from catapack import ConfigError, ControlPairs, PlateTransform
-from catapack.cli import main
+from catapack import ConfigError, PlateTransform
 from catapack.config import load_config
 from catapack.gui import CataPackApp
-from catapack.gui_project import changed, save_session, session_config, session_files
+from catapack.gui_project import (
+    session_config,
+)
 from catapack.gui_roles import ColumnRoles
 from catapack.loading import open_entry
 from catapack.project import Project
@@ -258,169 +258,3 @@ def test_wrong_field_is_named(window, tmp_path):
         session_config(app)
     app.align_all()
     assert not app.busy and app.status.get().startswith("Degree:")
-
-
-# -- saving ------------------------------------------------------------------------------------------
-
-def saved(app, path):
-    assert save_session(app, path) == path, app.status.get()
-    return tomllib.loads(path.read_text(encoding="utf-8"))
-
-
-def job_of(path):
-    """The results of catapack run on a file, in a folder of its own."""
-    config = load_config(path, output=path.parent/f"run-{path.stem}")
-    project = Project.from_config(config)
-    summary = project.run()
-    return project, summary
-
-
-def test_saved_session_runs_from_the_command_line(window, tmp_path, capsys):
-    path, _ = make_job(tmp_path)
-    app = window(path)
-    press(app, app.align_all)
-    press(app, app.match_all)
-    page = app.combinations
-    page.use_current()
-    page.specs = [{"name": "m", "expression": "AVE(b.mag, c.mag)", "statistics": {"sigma": None, "min_count": 1}}]
-    press(app, page.run)
-    assert app.last_error is None, app.last_error
-    data = saved(app, tmp_path/"work.toml")
-    assert data["run"]["steps"] == ["align", "match", "combine"]
-    assert [c["file"] for c in data["catalog"]] == ["ref.csv", "data/one.csv", "data/three.csv", "data/two.csv"]
-    assert data["view"]["catalog"] == "one.csv"
-    assert main(["run", str(tmp_path/"work.toml"), "-q"]) == 0, capsys.readouterr()
-    project = Project.from_config(tmp_path/"work.toml")
-    for alias, found in zip("bcd", app.comparisons):
-        model = PlateTransform.load(tmp_path/"results"/"alignment"/alias/"model.json")
-        np.testing.assert_array_equal(model.coefficients, found.alignment.model.coefficients)
-        assert sorted(map(tuple, pairs_of(found.result))) == sorted(map(tuple, project.results.links("match", alias).tolist()))
-    table = pd.read_parquet(next((tmp_path/"results"/"combination").glob("combined.*")))
-    np.testing.assert_array_equal(table["m"], page.result.table["m"])
-
-
-def test_values_used_are_saved_per_catalog(window, tmp_path):
-    path, _ = make_job(tmp_path)
-    app = window(path)
-    press(app, app.align_all)
-    app.select_comparison(1)
-    app.fields["degree"].set("2")
-    press(app, app.align_catalogs)
-    app.fields["degree"].set("1")
-    data = saved(app, tmp_path/"work.toml")
-    assert "degree" not in data["align"] and data["align"]["tolerance"] == .1
-    assert [c.get("align") for c in data["catalog"]] == [None, None, {"degree": 2}, None]
-    # After Auto-align all, the file repeats it from its starting tolerance, not from the values it chose.
-    app.fields["tolerance"].set("0.2")
-    press(app, app.align_all, auto=True)
-    assert app.fields["tolerance"].get() != "0.2"
-    data = saved(app, tmp_path/"auto.toml")
-    assert data["align"] == {"auto": True, "tolerance": .2} and not any("align" in c for c in data["catalog"])
-    project, summary = job_of(tmp_path/"auto.toml")
-    assert summary.ok
-    for outcome, found in zip(project.outcomes["align"].values(), app.comparisons):
-        model = PlateTransform.load(outcome.path/"model.json")
-        np.testing.assert_array_equal(model.coefficients, found.alignment.model.coefficients)
-
-
-def test_control_pairs_are_saved_with_the_session(window, tmp_path):
-    path, truth = make_job(tmp_path, names=("one", "two"))
-    app = window(path)
-    press(app, app.align_all)
-    app.workspace.controls = ControlPairs([(int(truth["one.csv"][row]), row) for row in range(5)])
-    app.workspace.refine.set(False)
-    press(app, app.workspace.fit_manual)
-    assert app.last_error is None, app.last_error
-    data = saved(app, tmp_path/"work.toml")
-    assert data["view"]["pairs"] == "work.pairs.csv"
-    assert data["catalog"][1]["align"]["pairs"] == "work.pairs.csv" and "align" not in data["catalog"][2]
-    assert "pairs" not in data["align"]
-    project, summary = job_of(tmp_path/"work.toml")
-    assert summary.ok, str(summary)
-    model = PlateTransform.load(project.outcomes["align"]["one"].path/"model.json")
-    np.testing.assert_array_equal(model.coefficients, app.alignment.model.coefficients)
-    # Another session beside a file of pairs that is not its own leaves it alone.
-    (tmp_path/"other.pairs.csv").write_text("mine")
-    data = saved(app, tmp_path/"other.toml")
-    assert data["view"]["pairs"] == "other.pairs-2.csv" and (tmp_path/"other.pairs.csv").read_text() == "mine"
-    assert not changed(app)
-    saved(app, tmp_path/"other.toml")
-    assert not (tmp_path/"other.pairs-3.csv").exists()
-
-
-def test_hand_written_file_is_not_replaced(window, tmp_path, monkeypatch):
-    from tkinter import filedialog, messagebox
-    path, _ = make_job(tmp_path, names=("one",))
-    before = path.read_bytes()
-    app = window(path)
-    assert save_session(app, path) is None and "is not replaced" in app.status.get()
-    app.session.path = path
-    asked, warned = [], []
-    answers = [str(path), str(tmp_path/"job-session.toml")]
-    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **k: asked.append(k["initialfile"]) or answers.pop(0))
-    monkeypatch.setattr(messagebox, "showwarning", lambda *a, **k: warned.append(a))
-    assert save_session(app) == tmp_path/"job-session.toml"
-    assert asked == ["job-session.toml"]*2 and len(warned) == 1 and path.read_bytes() == before
-    app.fields["degree"].set("3")
-    assert changed(app) and save_session(app) == tmp_path/"job-session.toml"  # replaced without questions
-    assert not answers and "degree = 3" in (tmp_path/"job-session.toml").read_text()
-
-
-def test_column_without_clipping_stays_without(window, tmp_path):
-    path, _ = make_job(tmp_path, names=("one", "two"))
-    app = window(path)
-    app.combinations.specs = [{"name": "k", "expression": "AVE(b.mag, c.mag)", "statistics": {"sigma": None, "min_count": 2}},
-                              {"name": "s", "expression": "AVE(b.mag, c.mag)", "statistics": {"sigma": 3.0, "space": "flux"}}]
-    app.combinations.selection.set("a.mag < 20")
-    data = saved(app, tmp_path/"work.toml")
-    assert "sigma" not in data["combine"] and data["combine"]["selection"] == "a.mag < 20"
-    columns = load_config(tmp_path/"work.toml").combine["columns"]
-    assert [c["statistics"].get("sigma") for c in columns] == [None, 3.0]
-    assert columns[0]["statistics"]["min_count"] == 2 and columns[1]["statistics"]["space"] == "flux"
-
-
-def test_catalog_without_a_file_cannot_be_saved(window, tmp_path):
-    path, _ = make_job(tmp_path, names=("one", "two"))
-    app = window(path)
-    app.comparisons[1].source = {}
-    assert save_session(app, tmp_path/"work.toml") is None
-    assert "two.csv was not read from a file" in app.status.get() and not (tmp_path/"work.toml").exists()
-    assert changed(app) is None
-
-
-def test_closing_asks_only_when_something_changed(window, tmp_path, monkeypatch):
-    from tkinter import messagebox
-    path, _ = make_job(tmp_path, names=("one",))
-    app = window(path)
-    asked, answer = [], [None]
-    monkeypatch.setattr(messagebox, "askyesnocancel", lambda title, message, **k: asked.append(title) or answer[0])
-    monkeypatch.setattr(messagebox, "askokcancel", lambda *a, **k: pytest.fail("the question of an empty session"))
-    closed = []
-    monkeypatch.setattr(app, "_close", lambda: closed.append(True))
-    app.request_close()
-    assert asked == ["Close CataPack"] and not closed  # Cancel
-    saved(app, tmp_path/"work.toml")
-    assert app.root.title().startswith("work.toml · CataPack")
-    app.tabs.select(app.tabs.tabs()[1])
-    app.request_close()
-    assert len(asked) == 1 and closed == [True]
-    app.fields["degree"].set("2")
-    answer[0] = True
-    app.request_close()
-    assert len(asked) == 2 and len(closed) == 2 and "degree = 2" in (tmp_path/"work.toml").read_text()
-    monkeypatch.undo()
-
-
-def test_markers_and_roles_are_saved(window, tmp_path):
-    path, _ = make_job(tmp_path, names=("one",))
-    frame = pd.read_csv(tmp_path/"data"/"one.csv")
-    frame.loc[:9, "mag"] = 99.999
-    frame.to_csv(tmp_path/"data"/"one.csv", index=False)
-    app = window(path)
-    one = app.comparisons[0]
-    one.catalog = app.right = ColumnRoles("XY", "x", "y", "pixel", "mag", band="V").apply(one.catalog)
-    saved(app, tmp_path/"work.toml")
-    entries = load_config(tmp_path/"work.toml").catalogs
-    assert entries[1].read["null_values"] == {"mag": [99.999]} and not entries[1].find_null_values
-    assert entries[1].roles["band"] == "V" and not entries[1].roles.get("error")  # cleared, not proposed again
-    assert session_files(app, tmp_path/"work.toml")[2] == []

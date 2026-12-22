@@ -14,23 +14,28 @@ from tkinter import filedialog, messagebox, ttk
 
 from astropy import units as u
 
+from .alignment import AlignmentError
+from .combination import CombinationRecipe
 from .config import CatalogEntry as JobCatalog
-from .config import Config, _alias, _output
+from .config import Config, _alias, _output, _read_toml, load_config
 from .config_schema import ConfigError
 from .config_text import SESSION_START, format_session
-from .errors import CancelledError
+from .errors import CancelledError, CatalogError
 from .gui_log import log
 from .gui_roles import ColumnRoles
+from .loading import expected_mb, open_entry
 from .manual import ControlPairs
-from .pairing import PairAlignment, plane_unit, spatial_columns, write_pairs
-from .parameters import default, parameter, section
+from .pairing import PairAlignment, plane_unit, read_pairs, spatial_columns, write_pairs
+from .parameters import default, field_text, parameter, section
 from .project import Outcome, Project, _replace_text, catalog_roles
 from .report import position_notes, totals
+from .resources import available_memory_mb
 
 #: Parameters of the fields of the Alignment and Matching pages (the two radii are read by match_values).
 FIELDS = {"align.tolerance": "tolerance", "align.initial_tolerance": "initial_tolerance", "align.degree": "degree",
           "align.max_stars": "sample", "align.strategy": "strategy", "align.rejection": "rejection",
           "align.max_degree": "auto_max_degree", "match.policy": "policy", "match.false_matches": "false_rate"}
+MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
 LINKS = {"Matching": "matching", "Alignment": "alignment", "Explicit IDs": "ids"}
 COORDINATES = {"Auto": "auto", "Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
 _CAPTIONS = {"align.pairs": "control pairs", "align.tolerance": "fit tolerance", "align.max_stars": "sample stars",
@@ -73,8 +78,9 @@ def plane_radius(app, unit):
 
 def field_values(app):
     """The values of the fields, as parameters of a job; ConfigError names the field that is wrong."""
+    policies = {app.fields["policy"].get(), *(e.source.get("settings", {}).get("match.policy") for e in app.comparisons)}
     values = {key: _checked(key, app.fields[field].get()) for key, field in FIELDS.items()
-              if key != "match.false_matches" or app.fields["policy"].get() == "probabilistic"}
+              if key != "match.false_matches" or "probabilistic" in policies}
     values["match.coordinates"] = COORDINATES[app.match_mode.get()]
     values["match.radius_arcsec"] = _checked("match.radius_arcsec", app.angular_match_radius())
     reference = ColumnRoles.from_catalog(app.left)
@@ -403,6 +409,11 @@ def _combination(app):
         else:
             column["statistics"] = plain({**recipe.statistics, **column.get("statistics", {})})
         columns.append(column)
+    general = plain({k: v for k, v in recipe.statistics.items() if v != default(f"combine.{k}")})
+    if general and recipe.selection:  # they also apply to the averages in the filter of the objects
+        if "sigma" in general and any("sigma" not in c.get("statistics", {"sigma": 0}) for c in columns):
+            notes.append(f"the clipping at {general.pop('sigma'):g} sigma of the averages in the object filter is not saved")
+        settings.update({f"combine.{k}": v for k, v in general.items()})
     table = {"columns": columns, "selection": recipe.selection, "uncertainties": recipe.uncertainties,
              "detail_columns": recipe.detail_columns}
     return {k: v for k, v in table.items() if v}, settings, notes
@@ -479,7 +490,7 @@ def pairs_file(app, path):
     if app.session.pairs is not None and app.session.path == path:
         return app.session.pairs
     number, file = 2, path.with_name(f"{path.stem}.pairs.csv")
-    while file.exists() and not written_here(path):
+    while file.exists():
         file, number = path.with_name(f"{path.stem}.pairs-{number}.csv"), number+1
     return file
 
@@ -545,6 +556,163 @@ def _ask_name(app, known):
             return path
         messagebox.showwarning("Save session", f"{Path(path).name} was not saved by this window, so it is not replaced.\n\n"
                                "Choose another name.", parent=app.root)
+
+
+# -- opening -----------------------------------------------------------------------------------------
+
+def _text(value):
+    return "" if value is None else f"{value:g}" if isinstance(value, float) and float(f"{value:g}") == value else str(value)
+
+
+def _fill_fields(app, config):
+    """The general values of a job in the fields; a required value that it does not give is the starting one."""
+    for key, name in FIELDS.items():
+        value = config.value(key)
+        app.fields[name].set(field_text(key) if value is None and parameter(key).required else _text(value))
+    app.match_mode.set(next(label for label, value in COORDINATES.items() if value == config.value("match.coordinates")))
+    app.match_radii = dict(MATCH_RADII)
+    if (radius := config.value("match.radius_arcsec")) is not None:
+        app.match_radii["arcsec"] = _text(radius)
+    if (radius := config.value("match.radius")) is not None and config.value("match.unit") != "arcsec":
+        app.match_radii[config.value("match.unit")] = _text(radius)
+    unit = app.matching_frame()[1]
+    app.match_unit.set(unit)
+    app.fields["radius"].set(app.match_radii[unit] if unit in app.match_radii else _text(plane_radius(app, unit)))
+    app.refresh_match_frame()
+
+
+def _fill_combination(app, config):
+    """The [combine] section of a job in the Combination page."""
+    page, extra = app.combinations, config.combine
+    page.join.set(config.value("combine.join"))
+    page.link_mode.set(next(label for label, value in LINKS.items() if value == config.value("combine.link")))
+    if "recipe" in extra:
+        recipe = CombinationRecipe.load(extra["recipe"])[0]
+    else:
+        columns = [{"name": name, "expression": text} for name, text in extra.get("outputs", {}).items()]
+        columns += extra.get("columns", [])
+        recipe = CombinationRecipe(columns, extra.get("selection"), uncertainties=extra.get("uncertainties"),
+                                   detail_columns=extra.get("detail_columns", False), statistics={
+                                       k: config.value(f"combine.{k}") for k in ("space", "sigma", "min_count")}
+                                   ) if columns else None
+    page.loaded_recipe = recipe
+    page.specs = recipe.columns if recipe else []
+    page.selection.set(recipe.selection or "" if recipe else extra.get("selection", ""))
+    uncertainties = recipe.uncertainties if recipe else extra.get("uncertainties")
+    page.uncertainties.set(", ".join(f"{k}={v}" for k, v in (uncertainties or {}).items()))
+    page.detail_columns.set(recipe.detail_columns if recipe else extra.get("detail_columns", False))
+    page.refresh_columns()
+    if "recipe" in extra:
+        app.session.recipe = extra["recipe"], page.recipe().to_dict()
+
+
+def _read_job(config, view, cancelled):
+    """(catalogs, {name: control pairs}, notes) of a job, the reference first; ConfigError names every file that fails."""
+    entries, catalogs, failed, notes = [config.reference, *config.comparisons], [], [], list(config.notes)
+    for entry in entries:
+        if cancelled():
+            raise CancelledError("Opening cancelled.")
+        try:
+            opened = open_entry(entry)
+            catalogs.append(opened.read())
+        except (CatalogError, OSError, ValueError) as exc:
+            failed.append(str(exc) if entry.name in str(exc) else f"{entry.name}: {exc}")
+        else:
+            notes += [f"{entry.name}: {note}" for note in (*entry.notes, *opened.notes)]
+    if failed:
+        raise ConfigError(f"{config.path.name} was not opened. " + "; ".join(failed))
+    drawn, controls = view.get("pairs"), {}
+    drawn = config.path.parent/drawn if isinstance(drawn, str) and drawn else None
+    for entry, catalog in zip(entries[1:], catalogs[1:]):
+        used = config.value("align.pairs", entry)
+        if used is None and drawn is None:
+            continue
+        try:
+            controls[entry.name] = read_pairs(used or drawn, entry.alias, catalogs[0], catalog)
+        except (AlignmentError, OSError, ValueError) as exc:
+            if used is not None or "has no control pairs of" not in str(exc):
+                notes.append(f"control pairs of {entry.name} not restored: {exc}")
+    return catalogs, controls, notes
+
+
+def _what_to_press(config):
+    buttons = {"align": "Auto-align all" if config.value("align.auto") else "Align all", "match": "Match all",
+               "combine": "Calculate all in Combination"}
+    steps = [buttons[step] for step in config.steps if step in buttons and (step != "combine" or config.combine)]
+    text = f"To compute the results press {', then '.join(steps)}." if steps else ""
+    if "align" in config.steps and config.value("align.auto"):
+        text = f"This job uses Auto-align. {text}"
+    if "wcs" in config.steps:
+        text += " Its wcs step runs with catapack run; here, Solve / export WCS calibrates one catalog at a time."
+    return text.strip()
+
+
+def open_session(app, path=None):
+    """Open a job file, saved here or written by hand: catalogs, roles, settings, pairs and output columns, not the results.
+
+    The session in the window is replaced only once every catalog has been read.
+    """
+    if app.busy:
+        app.status.set("Wait for the running step, or cancel it, before opening a session.")
+        return
+    if path is None:
+        path = filedialog.askopenfilename(parent=app.root, title="Open session", filetypes=[
+            ("CataPack job", "*.toml"), ("All files", "*.*")])
+        if not path:
+            return
+    try:
+        config = load_config(path)
+        view = _read_toml(config.path).get("view", {})
+    except (ValueError, OSError) as exc:
+        app.last_error = str(exc)
+        app.status.set(f"{Path(path).name} was not opened: {exc}")
+        messagebox.showerror("Open session", f"{Path(path).name} was not opened.\n\n{exc}", parent=app.root)
+        return
+    view = view if isinstance(view, dict) else {}
+    if app.left is not None and not may_leave(app, "Open session"):
+        return
+    size, available = expected_mb(config.catalogs), available_memory_mb()
+    if available is not None and size > available/2 and not messagebox.askokcancel(
+            "Open session", f"The catalogs of {config.path.name} need about {size/1024:.1f} GiB, and this computer has "
+            f"{available/1024:.1f} GiB. The window keeps them all in memory; catapack run reads them in blocks when they "
+            "do not fit.\n\nOpen them anyway?", icon="warning", parent=app.root):
+        app.status.set(f"{config.path.name} was not opened.")
+        return
+
+    def accept(value):
+        catalogs, controls, notes = value
+        entries = [config.reference, *config.comparisons]
+        given = {k: v for k, v in config.settings.items() if k != "align.pairs"}
+        shared = {k: v for k, v in config.settings.items() if k == "align.pairs"}  # shown where it applies
+        sources = [{"path": str(e.path), "options": dict(e.read), "alias": e.alias,
+                    "settings": {} if e.reference else {**shared, **e.settings}} for e in entries]
+        pairs = view.get("pairs")
+        own_pairs = (isinstance(pairs, str) and written_here(config.path) and Path(pairs).name == pairs
+                     and pairs.startswith(f"{config.path.stem}.pairs"))
+        app._accept_catalogs(catalogs, names=[e.name for e in entries], sources=sources, session=Session(
+            config.path, config.path.parent/pairs if own_pairs else None, settings=given, steps=config.steps,
+            output=config.output, verbosity=config.verbosity))
+        app.tan.set(ColumnRoles.from_catalog(app.left).spatial == "Sky" and config.value("align.tangent_plane"))
+        _fill_fields(app, config)
+        _fill_combination(app, config)
+        for entry in app.comparisons:
+            entry.controls = controls.get(entry.name)
+        app.workspace.reset_catalogs(controls=app.comparisons[0].controls)
+        names = [entry.name for entry in app.comparisons]
+        if view.get("catalog") in names:
+            app.select_comparison(names.index(view["catalog"]))
+        for tab in app.tabs.tabs():
+            if app.tabs.tab(tab, "text").strip() == view.get("page"):
+                app.tabs.select(tab)
+        app.catalog_list.refresh()
+        try:
+            app.session.state = saved_state(app)
+        except (ValueError, KeyError) as exc:
+            log.info("The session of %s cannot be compared: %s", config.path, exc)
+        count = len(app.comparisons)
+        app.status.set(f"{count} comparison{'s' if count != 1 else ''} opened from {config.path.name}. {_what_to_press(config)}"
+                       + (f" Notes: {'; '.join(notes[:4])}{' …' if len(notes) > 4 else ''}." if notes else ""))
+    app._start("Opening the session…", lambda: _read_job(config, view, app.cancel_event.is_set), accept)
 
 
 def may_leave(app, title):

@@ -133,6 +133,17 @@ def estimated_mb(opened, columns=None):
     return size*share/2**20
 
 
+def expected_mb(entries):
+    """Approximate memory (MiB) of these configured catalogs, before reading them; those that cannot be opened count 0."""
+    total = 0.
+    for entry in entries:
+        try:
+            total += estimated_mb(Opened(entry, _source(entry, entry.read, column_roles(entry), sky_columns(entry)), {}, []))
+        except (CatalogError, OSError, ValueError):
+            continue  # reading it says what is wrong
+    return total
+
+
 def use_disk(*opened, working_memory_mb):
     """True when these catalogs together do not fit the working memory: keep their data on disk, in blocks."""
     return sum(estimated_mb(o) for o in opened) > working_memory_mb
