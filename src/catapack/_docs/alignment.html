@@ -289,6 +289,10 @@ Matching afterward searches again using a user-chosen radius and assignment poli
 both Sky roles use unique spherical seeds from the Matching radius; triangle
 initialization is used for native inputs. Poor overlap, different passbands or
 different depth can make initialization difficult even when most stars are valid.</p>
+<p>A comparison aligned from its RA/Dec is projected on the tangent plane of the
+reference before the fit, so that degree 1 is enough at any declination and across
+RA 0. Rows without a position are left out of the fit and keep their place in the
+results.</p>
 </section>
 <section id="choose-settings-deliberately">
 <h2>Choose settings deliberately<a class="headerlink" href="#choose-settings-deliberately" title="Link to this heading">¶</a></h2>

@@ -32,6 +32,7 @@ from .config_schema import (
     ROLE_KEYS,
     RUN_KEYS,
     SPATIAL,
+    STEP_FOLDERS,
     STEPS,
     TOP_KEYS,
     ConfigError,
@@ -44,7 +45,9 @@ from .config_schema import (
 from .parameters import ParameterError, default, parameter, section
 
 DEFAULT_STEPS = ("align", "match", "combine")
-_ALIAS = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+_ALIAS = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
+#: Aliases name the result folders: these are not folder names on Windows.
+_RESERVED = re.compile(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])\Z", re.IGNORECASE)
 _WINDOWS_HINT = (" Backslashes inside double quotes are escapes: write Windows paths in single quotes "
                  "('C:\\data\\a.txt') or with forward slashes.")
 
@@ -67,6 +70,8 @@ class CatalogEntry:
     #: Where each value came from: "defaults", "profile acs", "catalog #2" or "proposed".
     origins: dict
     notes: tuple = ()
+    #: Look for missing-value markers (99.999 ...) in the photometric columns when the catalog is read.
+    find_null_values: bool = True
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,8 @@ class Config:
     combine: dict
     catalogs: tuple
     notes: tuple = field(default=())
+    #: False when the steps are the default ones, not written in the file.
+    steps_given: bool = True
 
     def value(self, key, catalog=None):
         """Effective value: command line, then the catalog's own layers, then the file, then the default."""
@@ -122,17 +129,46 @@ def parse_overrides(items):
     return found
 
 
-def load_config(path, *, overrides=None, inspect=True):
+def load_config(path, *, overrides=None, inspect=True, reference=None, output=None):
     """Read and check a configuration file.
 
     overrides are command-line values ({"align.degree": 3}) that win over the
-    file. With inspect=True the column names of every catalog are read (only
+    file. reference (the name, alias or path of a catalog of the file) replaces
+    its reference = true, and output (relative to the current folder) replaces
+    the results folder. With inspect=True the column names of every catalog are read (only
     the header): roles that name missing columns are dropped (inherited) or
     refused (written for that catalog), and roles left unset are proposed from
     the column names. Raises ConfigError naming the file and the place.
     """
     path = Path(path).resolve()
-    raw = _read_toml(path)
+    return _build(_read_toml(path), path, overrides, inspect, reference, output)
+
+
+def config_from_options(reference, comparisons, *, overrides=None, inspect=True, output=None):
+    """The configuration of a job given without a file: one reference and its comparisons.
+
+    comparisons are paths or wildcard patterns; every path is relative to the
+    current folder. Other values are the defaults, changed by overrides.
+    """
+    base = Path.cwd()
+    if not (base/reference).is_file():
+        raise ConfigError(f"Reference catalog not found: {reference} (in {base}).")
+    blocks = [{"file": str(reference), "reference": True}]
+    for text in map(str, comparisons):
+        if (base/text).is_file():
+            blocks.append({"file": text})
+        elif not glob.has_magic(text):
+            raise ConfigError(f"Comparison catalog not found: {text} (in {base}).")
+        elif not _expand([text], base, "comparisons"):
+            raise ConfigError(f"Comparison catalogs: {text!r} found no file in {base}.")
+        else:
+            blocks.append({"files": text})
+    if len(blocks) == 1:
+        raise ConfigError("Give at least one comparison catalog.")
+    return _build({"catalog": blocks}, base/"command line", overrides, inspect, None, output)
+
+
+def _build(raw, path, overrides, inspect, reference, output_directory):
     where = path.name
     check_keys(raw, TOP_KEYS, where)
     _check_format(raw, where)
@@ -146,6 +182,8 @@ def load_config(path, *, overrides=None, inspect=True):
     profiles = _profiles(raw, path)
     steps = _steps(raw.get("run", {}))
     output = _output(raw.get("output", {}), base)
+    if output_directory is not None:
+        output["directory"] = _path(Path.cwd(), str(output_directory), "output folder")
     settings = {}
     for name in ("align", "match", "wcs", "performance"):
         if name in raw:
@@ -153,10 +191,11 @@ def load_config(path, *, overrides=None, inspect=True):
     settings = _resolve_initial(settings, base)
     combine, combine_settings = _combine(raw.get("combine", {}), base)
     settings.update(combine_settings)
-    catalogs = _catalogs(raw, profiles, path, inspect, notes)
+    catalogs = _catalogs(raw, profiles, path, inspect, notes, reference, output["directory"])
     checked = {key: checked_value(key, value, "command line") for key, value in (overrides or {}).items()}
     checked = _resolve_initial(checked, Path.cwd())
-    return Config(path, steps, output, settings, checked, combine, catalogs, tuple(notes))
+    return Config(path, steps, output, settings, checked, combine, catalogs, tuple(notes),
+                  steps_given="steps" in raw.get("run", {}))
 
 
 # -- file, format and includes ----------------------------------------------------------------
@@ -234,8 +273,10 @@ def _steps(table):
     steps = table["steps"]
     if (not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s in STEPS for s in steps)
             or len(set(steps)) != len(steps)):
+        unknown = next((s for s in steps if isinstance(s, str) and s not in STEPS), None) if isinstance(steps, list) else None
         raise ConfigError(f"[run] steps must list each of {', '.join(STEPS)} at most once, e.g. "
-                          "['align', 'match', 'combine'].")
+                          "['align', 'match', 'combine']"
+                          + ("." if unknown is None else f"; {unknown!r} is not a step"+suggestion(unknown, STEPS)))
     return tuple(steps)
 
 
@@ -355,6 +396,7 @@ def _read_options(table, where):
             "names": isinstance(value, list) and bool(value) and all(isinstance(v, str) and v for v in value),
             "preserve_text": isinstance(value, bool),
             "null_values": isinstance(value, dict),
+            "find_null_values": isinstance(value, bool),
         }[key]
         if not ok:
             raise ConfigError(f"{where}: {key} = {value!r} is not valid ({_READ_EXPECTED[key]}).")
@@ -371,7 +413,7 @@ _READ_EXPECTED = {"format": "one of " + ", ".join(READ_FORMATS), "hdu": "a table
                   "header_line": "a line number ≥ 1", "skip_lines": "a count ≥ 0", "skip_footer": "a count ≥ 0",
                   "delimiter": "one character", "comment": "one character, or ''",
                   "names": "a list of column names", "preserve_text": "true or false",
-                  "null_values": "a table such as { mag = [99.999] }"}
+                  "null_values": "a table such as { mag = [99.999] }", "find_null_values": "true or false"}
 
 
 def _count(value, minimum):
@@ -441,24 +483,19 @@ _TEXT_FORMATS = ("csv", "tsv", "whitespace")
 _KINDS = {"fits": "FITS", "parquet": "Parquet", "hdf5": "HDF5"}
 
 
-def _catalogs(raw, profiles, path, inspect, config_notes):
+def _catalogs(raw, profiles, path, inspect, config_notes, reference, output):
     base = path.parent
     defaults = _layer(raw.get("defaults", {}), DEFAULTS_KEYS, "[defaults]", base)
     blocks = raw.get("catalog", [])
     if not isinstance(blocks, list) or not blocks:
         raise ConfigError(f"{path.name}: no [[catalog]] blocks; list at least the reference catalog.")
-    parsed = [_block(block, i, profiles, base) for i, block in enumerate(blocks, 1)]
+    parsed = [_block(block, i, profiles, base, output) for i, block in enumerate(blocks, 1)]
     config_notes += [note for block in parsed for note in block["notes"]]
     order = {}
     for block in parsed:
         for file in block["files"]:
             order.setdefault(os.path.normcase(str(file)), file)
-    references = [b for b in parsed if b["reference"]]
-    if len(references) != 1:
-        named = ", ".join(b["files"][0].name for b in references)
-        raise ConfigError(f"{path.name}: mark exactly one catalog with reference = true"
-                          + (f" (found {len(references)}: {named})." if references else " (none found)."))
-    reference_key = os.path.normcase(str(references[0]["files"][0]))
+    reference_key = _reference_key(reference, parsed, order, path)
     entries = []
     for key, file in order.items():
         is_reference = key == reference_key
@@ -467,10 +504,11 @@ def _catalogs(raw, profiles, path, inspect, config_notes):
         _merge(merged, defaults, "defaults", origins)
         name = alias = None
         naming = []
+        by_name = any(key in block["keys"] and not block["pattern"] for block in parsed)
         for block in parsed:
             if key not in block["keys"]:
                 continue
-            if block["pattern"] and is_reference:
+            if block["pattern"] and is_reference and by_name:
                 notes.append(f"{block['where']} (files = ...) does not apply to the reference catalog.")
                 continue
             naming.append(block)
@@ -497,6 +535,30 @@ def _catalogs(raw, profiles, path, inspect, config_notes):
     return tuple(entries)
 
 
+def _reference_key(reference, parsed, order, path):
+    """Key (in order) of the reference: the catalog named by the caller, else the one marked in the file."""
+    if reference is None:
+        marked = [b for b in parsed if b["reference"]]
+        if len(marked) != 1:
+            named = ", ".join(b["files"][0].name for b in marked)
+            raise ConfigError(f"{path.name}: mark exactly one catalog with reference = true"
+                              + (f" (found {len(marked)}: {named})." if marked else " (none found)."))
+        return os.path.normcase(str(marked[0]["files"][0]))
+    labels = {}
+    for key, file in order.items():
+        given = [b for b in parsed if key in b["keys"]]
+        name = next((b["name"] for b in reversed(given) if b["name"]), file.name)
+        alias = next((b["alias"] for b in reversed(given) if b["alias"]), None) or _alias(file.stem)
+        labels.setdefault(name, key)
+        labels.setdefault(alias, key)
+    paths = [os.path.normcase(str((folder/str(reference)).resolve())) for folder in (Path.cwd(), path.parent)]
+    found = labels.get(str(reference)) or next((p for p in paths if p in order), None)
+    if found is None:
+        raise ConfigError(f"{path.name}: the reference {str(reference)!r} is not the name, alias or path of a "
+                          "catalog of this file" + suggestion(reference, labels))
+    return found
+
+
 def _file_type_options(entry, written):
     """Inherited read options for the other kind of file (text or FITS/Parquet/HDF5) are skipped with a note."""
     from .binary_io import binary_format
@@ -521,7 +583,7 @@ def _file_type_options(entry, written):
         read.pop(key)
 
 
-def _block(block, index, profiles, base):
+def _block(block, index, profiles, base, output):
     where = f"[[catalog]] #{index}"
     check_keys(block, CATALOG_KEYS, where)
     if ("file" in block) == ("files" in block):
@@ -535,7 +597,11 @@ def _block(block, index, profiles, base):
     notes = []
     if pattern:
         found = _expand(_strings(block["files"], f"{where} files"), base, where)
-        files = found
+        files = [p for p in found if not _is_result(p, base, output)]
+        if len(files) < len(found):
+            skipped = len(found)-len(files)
+            notes.append(f"{where}: {skipped} file{'s' if skipped > 1 else ''} in the output folder {output} not used "
+                         "as input.")
         for rule in [] if "exclude" not in block else _strings(block["exclude"], f"{where} exclude"):
             kept = [p for p in files if not _excluded(p, rule, base, where)]
             if len(kept) == len(files):
@@ -543,7 +609,7 @@ def _block(block, index, profiles, base):
             files = kept
         if not files:
             raise ConfigError(f"{where}: files = {block['files']!r} found no file"
-                              + (" after exclude." if found else f" in {base}."))
+                              + (" outside the output folder and exclude." if found else f" in {base}."))
     else:
         if not isinstance(block["file"], str) or not block["file"]:
             raise ConfigError(f"{where}: file must be a path.")
@@ -560,8 +626,10 @@ def _block(block, index, profiles, base):
         if key in block and (not isinstance(block[key], str) or not block[key]):
             raise ConfigError(f"{where}: {key} must be a non-empty text.")
     if "alias" in block and not _ALIAS.match(block["alias"]):
-        raise ConfigError(f"{where}: alias {block['alias']!r} must start with a letter or _ and contain only "
+        raise ConfigError(f"{where}: alias {block['alias']!r} must start with a letter and contain only "
                           "letters, digits and _.")
+    if "alias" in block and _RESERVED.match(block["alias"]):
+        raise ConfigError(f"{where}: alias {block['alias']!r} is not a folder name on Windows; choose another one.")
     if not isinstance(block.get("reference", False), bool):
         raise ConfigError(f"{where}: reference must be true or false.")
     layer = _layer({k: v for k, v in block.items() if k in PROFILE_KEYS}, PROFILE_KEYS, where, base)
@@ -569,6 +637,13 @@ def _block(block, index, profiles, base):
             "keys": {os.path.normcase(str(p)) for p in files}, "pattern": pattern, "profiles": names,
             "layer": layer, "reference": block.get("reference", False), "name": block.get("name"),
             "alias": block.get("alias"), "notes": notes}
+
+
+def _is_result(file, base, output):
+    """True for files of the output folder, or only of its step folders when it also holds the job file."""
+    if output == base or output in base.parents:
+        return any((output/name) in file.parents for name in STEP_FOLDERS.values())
+    return output in file.parents
 
 
 def _excluded(file, rule, base, where):
@@ -596,16 +671,18 @@ def _expand(patterns, base, where):
 
 def _alias(stem):
     alias = re.sub(r"[^A-Za-z0-9_]", "_", stem)
-    return alias if re.match(r"[A-Za-z_]", alias) else "c" + alias
+    return alias if re.match(r"[A-Za-z]", alias) and not _RESERVED.match(alias) else "c" + alias
 
 
 def _check_unique(entries, key):
+    """Aliases also name folders: they must differ by more than upper and lower case."""
     seen = {}
     for entry in entries:
         value = getattr(entry, key)
-        other = seen.setdefault(value, entry)
+        other = seen.setdefault(value.lower() if key == "alias" else value, entry)
         if other is not entry:
-            raise ConfigError(f"Two catalogs have the {key} {value!r}: {other.path} and {entry.path}; "
+            case = "" if getattr(other, key) == value else " (upper and lower case count as the same)"
+            raise ConfigError(f"Two catalogs have the {key} {value!r}{case}: {other.path} and {entry.path}; "
                               f"set {key} = ... in a file = ... block.")
 
 
@@ -618,9 +695,8 @@ def _role(roles, name):
 def _inspect(entry, written):
     """Check the roles against the file's columns and propose the missing ones (decision 2 of the design)."""
     from .errors import CatalogError
-    from .gui_roles import suggest_roles
     from .io import open_catalog
-    options = {k: v for k, v in entry["read"].items()}
+    options = {k: v for k, v in entry["read"].items() if k != "find_null_values"}
     try:
         columns = [c for c in open_catalog(entry["path"], **options).inspect()["columns"]
                    if not str(c).startswith("_catapack")]
@@ -655,25 +731,41 @@ def _inspect(entry, written):
                     lambda column=column: entry["read"]["null_values"].pop(column))
     if entry.get("id") and entry["id"] not in columns:
         missing("id", entry["id"], "id", lambda: entry.pop("id"))
+    for name, column in proposed_roles(columns, roles).items():
+        roles[name] = column
+        origins[f"roles.{name}"] = "proposed"
+
+
+def proposed_roles(columns, roles):
+    """{role: column} proposed from the column names for the roles that are not set ('' counts as set)."""
+    from .gui_roles import suggest_roles
     proposed = suggest_roles(columns)
-    for name in PROPOSED_ROLES:
-        if name not in roles and proposed.get(name):
-            roles[name] = proposed[name]
-            origins[f"roles.{name}"] = "proposed"
+    # Roles that go in pairs: no partner for a role cleared with '', no error of another magnitude.
+    for first, second in (("x", "y"), ("ra", "dec")):
+        if "" in (roles.get(first), roles.get(second)):
+            proposed[first] = proposed[second] = ""
+    if roles.get("magnitude", proposed["magnitude"]) != proposed["magnitude"]:
+        proposed["error"] = ""
+    return {name: proposed[name] for name in PROPOSED_ROLES if name not in roles and proposed.get(name)}
+
+
+def default_spatial(roles):
+    """Positions used for alignment when roles.spatial is not set."""
+    return ("sky" if roles.get("ra") and roles.get("dec") else "xy" if roles.get("x") and roles.get("y") else "none")
 
 
 def _finish(entry):
     roles = entry["roles"]
     if "spatial" not in roles:
-        roles["spatial"] = ("sky" if roles.get("ra") and roles.get("dec") else
-                            "xy" if roles.get("x") and roles.get("y") else "none")
+        roles["spatial"] = default_spatial(roles)
         entry["origins"]["roles.spatial"] = "proposed"
     roles = {k: v for k, v in roles.items() if v != {}}
     read = dict(entry["read"])
+    find_null_values = read.pop("find_null_values", True)
     if read.get("null_values") == {}:
         read.pop("null_values")
     id_column = entry.get("id") or None
     if id_column:
         read["id_column"] = id_column
     return CatalogEntry(entry["name"], entry["alias"], entry["path"], entry["reference"], id_column, read, roles,
-                        dict(entry["settings"]), dict(entry["origins"]), tuple(entry["notes"]))
+                        dict(entry["settings"]), dict(entry["origins"]), tuple(entry["notes"]), find_null_values)

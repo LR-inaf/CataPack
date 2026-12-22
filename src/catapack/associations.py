@@ -23,11 +23,14 @@ class AssociationSet:
     indices are positions in the supplied Catalogs, not astronomical IDs.
     Outer joins keep unmatched secondary rows as separate objects, even when
     they might be related to another secondary catalog. No graph merging.
+    columns, for catalogs read only in part, lists every column of each source in its
+    order: expressions depend on it (C4, the uncertainty right after a measurement).
     """
     catalogs: dict[str, Catalog]
     indices: pd.DataFrame
     reference: str
     join: str = "reference"
+    columns: dict | None = None
 
     def __post_init__(self):
         self.catalogs = dict(self.catalogs)

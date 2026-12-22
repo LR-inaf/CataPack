@@ -4,13 +4,13 @@ Generated from the same parser as `catapack --help`. Use `python -m catapack` if
 
 ```text
 usage: catapack [-h] [-d [FILE]]
-                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
+                {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,docs}
                 ...
 
 CataPack: sky or common-plane catalog matching (no epoch propagation)
 
 positional arguments:
-  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,docs}
+  {match,gui,run-recipe,convert,combine,align,solve-wcs,config,run,docs}
     match               Associate explicitly declared ICRS coordinates
     gui                 Open the CataPack desktop interface
     run-recipe          Run a saved, source-bound combination recipe
@@ -22,6 +22,8 @@ positional arguments:
     solve-wcs           Calibrate pixel positions against a supplied ICRS
                         catalog
     config              Check a configuration file (catapack -d writes one)
+    run                 Run a job on many catalogs: align, match, wcs and
+                        combine
     docs                Open the versioned offline manual
 
 options:
@@ -388,6 +390,49 @@ positional arguments:
 
 options:
   -h, --help  show this help message and exit
+```
+
+## run
+
+```text
+usage: catapack run [-h] [--steps STEP[,STEP...]] [--set SECTION.NAME=VALUE]
+                    [--reference REFERENCE] [--comparisons PATH [PATH ...]]
+                    [--output OUTPUT] [--overwrite] [--working-memory-mb X]
+                    [--rows-per-block N]
+                    [file]
+
+Run the job of a configuration file (catapack -d writes one), or one given by
+--reference and --comparisons. Exit code: 0 all catalogs completed, 1 some
+failed, 2 nothing was run.
+
+positional arguments:
+  file                  Job file (TOML)
+
+options:
+  -h, --help            show this help message and exit
+  --steps STEP[,STEP...]
+                        Steps to run, in order: align, match, wcs, combine.
+                        Later steps use the results in the folder
+  --set SECTION.NAME=VALUE
+                        Change a parameter for this run, e.g. align.degree=3
+                        (repeatable)
+  --reference REFERENCE
+                        Reference catalog: a file, or a catalog of the job
+                        file
+  --comparisons PATH [PATH ...]
+                        Comparison catalogs, without a job file; wildcards are
+                        allowed
+  --output OUTPUT       Results folder (default: that of the job file, or
+                        results)
+  --overwrite           Replace the results of the steps already run
+  --working-memory-mb X
+                        Working memory for blocks, buffers and caches; empty
+                        for automatic: one eighth of the RAM (or of the job's
+                        memory limit on a shared server), at least 256 MiB
+                        [MiB]
+  --rows-per-block N, --batch-size N
+                        Rows processed per block; empty to derive it from the
+                        working memory
 ```
 
 ## docs

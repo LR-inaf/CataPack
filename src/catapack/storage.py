@@ -1,4 +1,5 @@
 """Selected-row access and combination for catalogs kept as Parquet blocks."""
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 import json
@@ -101,6 +102,8 @@ class DiskAssociations:
     """N-catalog, one-to-one links with reference/common/outer objects on disk."""
     def __init__(self, directory, catalogs):
         self.directory, self.catalogs = Path(directory), dict(catalogs)
+        #: Every column of each source, for stores that hold only some (see AssociationSet).
+        self.columns = None
         self.manifest = json.loads((self.directory/"associations.json").read_text(encoding="utf-8"))
         if list(self.catalogs) != self.manifest["aliases"]:
             raise CombinationError("Association aliases do not match the saved catalogs.")
@@ -180,7 +183,7 @@ class DiskAssociations:
         if batch_size is not None and (isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1):
             raise CombinationError("batch_size must be positive.")
         fetch = rows_per_block(MATCH_BYTES_PER_ROW, working_memory_mb=working_memory_mb, rows=batch_size)
-        with sqlite3.connect(self.directory/"links.sqlite") as db:
+        with closing(sqlite3.connect(self.directory/"links.sqlite")) as db:  # an open file cannot be moved on Windows
             cursor = db.execute("SELECT * FROM objects ORDER BY rowid")
             start = 0
             while rows := cursor.fetchmany(fetch):
@@ -191,7 +194,7 @@ class DiskAssociations:
                     positions = np.unique(indices[indices[:,col] >= 0,col])
                     cats[alias] = store.get_rows(positions)
                     local[alias] = np.where(indices[:,col] >= 0, np.searchsorted(positions, indices[:,col]), -1)
-                associations = AssociationSet(cats,pd.DataFrame(local),self.reference,self.join)
+                associations = AssociationSet(cats,pd.DataFrame(local),self.reference,self.join,self.columns)
                 for block in recipe.iter_batches(associations,batch_size=batch_size,working_memory_mb=working_memory_mb,cancel=cancel):
                     table=block.table.copy()
                     table[block.id_column]=pd.array(block.source_rows+start,dtype="string")

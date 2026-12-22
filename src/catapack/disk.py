@@ -151,6 +151,8 @@ class DiskMatchResult:
             batch_size = rows_per_block(MATCH_BYTES_PER_ROW)
         if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
             raise MatchError("batch_size must be a positive integer.")
+        reason = {"unique": "ambiguous", "nearest": "not used by the fit"}.get(self.summary()["config"]["policy"],
+                                                                              "assignment_conflict")
         db = sqlite3.connect(self.directory/"results.sqlite")
         try:
             if kind.startswith("unmatched"):
@@ -162,7 +164,7 @@ class DiskMatchResult:
                     LEFT JOIN {short}_counts c ON c.pos=t.pos
                     WHERE NOT EXISTS(SELECT 1 FROM candidates p WHERE p.{short}=t.pos AND p.accepted=1)
                     ORDER BY t.pos'''
-                params = ("ambiguous" if self.summary()["config"]["policy"] == "unique" else "assignment_conflict",)
+                params = (reason,)
             else:
                 query = '''SELECT p.l AS left_index,p.r AS right_index,a.source_row AS left_row,b.source_row AS right_row,
                     a.id AS left_id,b.id AS right_id,p.sep AS separation_arcsec,lc.n AS left_candidate_count,
@@ -172,7 +174,7 @@ class DiskMatchResult:
                     JOIN l_counts lc ON lc.pos=p.l JOIN r_counts rc ON rc.pos=p.r'''
                 if kind == "matches": query += " WHERE p.accepted=1"
                 query += " ORDER BY p.sep,p.lr,p.rr"
-                params = ("ambiguous" if self.summary()["config"]["policy"] == "unique" else "assignment_conflict",)
+                params = (reason,)
             for frame in pd.read_sql_query(query, db, params=params, chunksize=batch_size):
                 if self.summary()["config"].get("plane_tolerance") is not None:
                     frame=frame.rename(columns={"separation_arcsec":"distance"})
@@ -202,13 +204,15 @@ class DiskMatchResult:
 @threadpool_limits.wrap(limits=1, user_api="blas")
 def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", invalid="error",
                        batch_size=None, working_memory_mb=None, max_candidates=100_000_000,
-                       workers=1, progress=None, cancel=None, _planar=None, _plane_unit=None):
+                       workers=1, progress=None, cancel=None, _planar=None, _plane_unit=None, _nearest=False):
     """Exact counterpart of crossmatch for Catalog or CatalogSource inputs.
 
     The budget controls explicit numeric buffers/SQLite cache, not OS page cache
     or a caller's already resident Catalog. Temporary data lives beside output.
     ``working_memory_mb`` defaults to catapack.set_working_memory or the automatic
     value (at least 16 MiB); ``batch_size`` rows per block, when given, take precedence.
+    ``_nearest`` (registration only) accepts the nearest right star of each left star,
+    one to one, as alignment.align does.
     """
     if _planar is not None:
         rad = float(radius)
@@ -311,7 +315,11 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
             db.execute(f"CREATE UNIQUE INDEX {short}_count_idx ON {short}_counts(pos)")
             db.execute(f"CREATE INDEX {short}_candidate_idx ON candidates({short},accepted)")
         db.execute("CREATE INDEX pair_order ON candidates(sep,lr,rr)")
-        if policy == "all": db.execute("UPDATE candidates SET accepted=1")
+        if _nearest:
+            # SQLite: with a single MIN(), the other columns come from the row that holds the minimum.
+            db.execute("""UPDATE candidates SET accepted=1 WHERE rowid IN (SELECT c FROM (SELECT c,r,MIN(sep) FROM
+                (SELECT rowid AS c,l,r,MIN(sep) AS sep FROM candidates GROUP BY l) GROUP BY r))""")
+        elif policy == "all": db.execute("UPDATE candidates SET accepted=1")
         elif policy == "unique":
             db.execute("UPDATE candidates SET accepted=1 WHERE l IN (SELECT pos FROM l_counts WHERE n=1) AND r IN (SELECT pos FROM r_counts WHERE n=1)")
         else:
@@ -339,12 +347,13 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
         if records is not None: records._mmap.close(); records = None
         if left_records is not None: left_records._mmap.close(); left_records = None
         for file in stage.glob("*.bin"): file.unlink()
-        manifest = {"schema_version": 1, "timings": timings, "left_rows": ln, "right_rows": rn, "candidate_pairs": total,
+        manifest = {"schema_version": 1, "timings": timings, "left_rows": ln, "right_rows": rn,
+                    "left_without_position": ln-valid_l, "right_without_position": rn-valid_r, "candidate_pairs": total,
                     "accepted_pairs": accepted, "spatial_partitions": len(leaves),
                     "left_source": left.source_id, "right_source": right.source_id,
                     "left_identity": left_identity,"right_identity": right_identity,
                     "left_sky": asdict(left.sky) if left.sky else None, "right_sky": asdict(right.sky) if right.sky else None,
-                    "config": {"policy": policy, "invalid": invalid, "radius_arcsec": radius.to_value(u.arcsec) if not _planar else None,
+                    "config": {"policy": "nearest" if _nearest else policy, "invalid": invalid, "radius_arcsec": radius.to_value(u.arcsec) if not _planar else None,
                                "plane_tolerance": rad if _planar else None,
                                "distance_unit": (_plane_unit or next((item[1].unit for item in _planar if item[1] is not None),"pixel")) if _planar else "arcsec",
                                "left_columns":list(_planar[0][0]) if _planar else None,

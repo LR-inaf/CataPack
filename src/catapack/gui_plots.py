@@ -939,7 +939,7 @@ class ResidualWorkspace:
         if result.moving_xy is None:
             raise AlignmentError("This alignment does not carry its comparison positions; run it again.")
         mi, ri = result.pairs.moving_index.to_numpy(), result.pairs.reference_index.to_numpy()
-        moving, reference = result.moving_xy[mi], self.app.alignment_reference_xy[ri]
+        moving, reference = result.model.fitted_input(result.moving_xy)[mi], self.app.alignment_reference_xy[ri]
         good = np.isfinite(moving).all(axis=1) & np.isfinite(reference).all(axis=1)
         return moving[good], reference[good], result.model.unit
 

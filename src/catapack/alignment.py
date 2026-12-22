@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from astropy import units as u
 from scipy.spatial import ConvexHull, Delaunay, QhullError, cKDTree
 from threadpoolctl import threadpool_limits
 
@@ -33,6 +34,15 @@ def _points(points):
     xy = np.asarray(points, dtype=float)
     if xy.ndim != 2 or xy.shape[1] != 2 or not np.isfinite(xy).all():
         raise AlignmentError("Coordinates must be a finite N-by-2 array in a declared common plane.")
+    return xy
+
+
+def _shaped(points):
+    """An N-by-2 float array; rows with a missing or infinite value become NaN."""
+    xy = np.array(points, dtype=float)
+    if xy.ndim != 2 or xy.shape[1] != 2:
+        raise AlignmentError("Points must be an N-by-2 array.")
+    xy[~np.isfinite(xy).all(axis=1)] = np.nan
     return xy
 
 
@@ -86,6 +96,10 @@ class PlateTransform:
     continuous at the boundary and grow only linearly far from it. Without a
     recorded affine fit the whole polynomial continues along its tangent.
     ``"polynomial"`` evaluates the polynomial everywhere.
+
+    With a ``moving_plane`` the input is RA/Dec (in ``moving_units``), projected on that
+    TAN plane before the polynomial: a polynomial of the angles themselves cannot
+    follow the convergence of the meridians, nor cross RA 0.
     """
     degree: int
     center: np.ndarray
@@ -95,26 +109,41 @@ class PlateTransform:
     reference_plane: TangentPlane | None = None
     domain: dict | None = None
     extrapolation: str = "linear"
+    moving_plane: TangentPlane | None = None
+    moving_units: tuple = ("deg", "deg")
+
+    def fitted_input(self, points):
+        """Moving positions in the plane of the polynomial; NaN for missing ones, or beyond the horizon of moving_plane."""
+        xy = _shaped(points)
+        if self.moving_plane is None:
+            return xy
+        degrees = [(xy[:, i]*u.Unit(unit)).to_value(u.deg) for i, unit in enumerate(self.moving_units)]
+        return self.moving_plane.project_visible(*degrees)
 
     def _polynomial(self, xy):
         return _design((xy-self.center)/self.scale, self.degree) @ self.coefficients
 
     def jacobian(self, points):
-        """N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(input l)."""
-        xy = _points(points)
+        """N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(fitted_input l)."""
+        return self._jacobian(self.fitted_input(points))
+
+    def _jacobian(self, xy):
         dx, dy = _design_gradient((xy-self.center)/self.scale, self.degree)
         return np.stack([dx @ self.coefficients/self.scale[0], dy @ self.coefficients/self.scale[1]], axis=2)
 
     def apply(self, points):
-        """Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array.
+        """Map N-by-2 moving coordinates into reference-plane units; missing positions give NaN.
 
         Positions outside the valid domain follow the linear continuation described
         in the class documentation (degree > 1 with a recorded domain only).
         """
-        xy = _points(points)
+        return self.apply_fitted(self.fitted_input(points))
+
+    def apply_fitted(self, xy):
+        """apply() for positions already in the plane of the polynomial (see fitted_input)."""
         result = self._polynomial(xy)
         if self.degree > 1 and self.domain is not None and self.extrapolation == "linear":
-            outside = self.outside_domain(xy)
+            outside = self._outside(xy)
             if outside.any():
                 far = xy[outside]
                 hull = self.domain.get("hull")
@@ -134,10 +163,10 @@ class PlateTransform:
                     reach = max(x1-x0, y1-y0)/(2*self.degree)
                     distance = np.linalg.norm(step, axis=1)
                     taper = np.minimum(1., reach/np.maximum(distance, np.finfo(float).tiny))
-                    bend = np.einsum("nkl,nl->nk", self.jacobian(anchor)-slope, step*taper[:, None])
+                    bend = np.einsum("nkl,nl->nk", self._jacobian(anchor)-slope, step*taper[:, None])
                     result[outside] = line(far)+self._polynomial(anchor)-line(anchor)+bend
                 else:
-                    result[outside] = self._polynomial(anchor)+np.einsum("nkl,nl->nk", self.jacobian(anchor), step)
+                    result[outside] = self._polynomial(anchor)+np.einsum("nkl,nl->nk", self._jacobian(anchor), step)
         return result
 
     def apply_sky(self, points):
@@ -154,9 +183,9 @@ class PlateTransform:
         there: outside it, and increasingly with degree, predictions are
         extrapolations. Models without a recorded domain flag nothing.
         """
-        xy = np.asarray(points, float)
-        if xy.ndim != 2 or xy.shape[1] != 2:
-            raise AlignmentError("Points must be an N-by-2 array.")
+        return self._outside(self.fitted_input(points))
+
+    def _outside(self, xy):
         outside = np.zeros(len(xy), dtype=bool)
         finite = np.isfinite(xy).all(axis=1)
         if self.domain is None or not finite.any():
@@ -177,12 +206,16 @@ class PlateTransform:
         """Serialize normalization, total-degree basis, coefficients, units, optional TAN center and valid domain.
 
         The schema stays version 1: older readers ignore ``valid_domain`` and reject
-        only degrees above their own limit, with an explicit error.
+        only degrees above their own limit, with an explicit error. Models with a
+        ``moving_plane`` are version 2, which older readers refuse.
         """
-        data = {"schema_version": 1, "degree": self.degree, "center": self.center.tolist(),
+        data = {"schema_version": 1 if self.moving_plane is None else 2, "degree": self.degree, "center": self.center.tolist(),
                 "scale": self.scale.tolist(), "coefficients": self.coefficients.tolist(), "unit": self.unit,
                 "reference_plane": {"ra_deg": self.reference_plane.ra_deg, "dec_deg": self.reference_plane.dec_deg} if self.reference_plane else None,
                 "basis": "total-degree monomials: 1,x,y,x^2,xy,y^2,..."}
+        if self.moving_plane is not None:
+            data["moving_plane"] = {"ra_deg": self.moving_plane.ra_deg, "dec_deg": self.moving_plane.dec_deg,
+                                    "units": list(self.moving_units)}
         if self.domain is not None:
             data["valid_domain"] = {"bounds": [float(v) for v in self.domain["bounds"]],
                                     "hull": [[float(x), float(y)] for x, y in self.domain["hull"]] if self.domain.get("hull") else None}
@@ -201,7 +234,7 @@ class PlateTransform:
     def load(cls, path):
         """Read and validate model JSON, returning PlateTransform; malformed arrays/schema raise AlignmentError."""
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        if raw.get("schema_version") != 1:
+        if raw.get("schema_version") not in (1, 2) or (raw["schema_version"] == 2) != bool(raw.get("moving_plane")):
             raise AlignmentError("Unsupported transform schema version.")
         degree = raw["degree"]
         if isinstance(degree, bool) or not isinstance(degree, int) or not 1 <= degree <= MAX_DEGREE:
@@ -224,6 +257,9 @@ class PlateTransform:
                     np.array(raw["coefficients"], float), raw["unit"],
                     TangentPlane(**raw["reference_plane"]) if raw.get("reference_plane") else None, domain,
                     extrapolation)
+        if raw.get("moving_plane"):
+            plane = raw["moving_plane"]
+            model.moving_plane, model.moving_units = TangentPlane(plane["ra_deg"], plane["dec_deg"]), tuple(plane["units"])
         if (model.center.shape != (2,) or model.scale.shape != (2,) or
             model.coefficients.shape != (len(_powers(degree)), 2) or
             not np.isfinite(np.r_[model.center, model.scale, model.coefficients.ravel()]).all() or
@@ -260,6 +296,15 @@ def domain_of(points):
     except (QhullError, ValueError):
         hull = None
     return {"bounds": bounds, "hull": hull}
+
+
+#: Residual spreads below this fraction of the tolerance are rounding errors, not noise to clip.
+ROUNDING_FRACTION = 1e-6
+
+
+def clip_limit(median, mad, extent, sigma=3.0, clip_floor=0.):
+    """Largest residual kept by the robust clipping, in memory and in blocks (extent: largest |reference| value)."""
+    return median + sigma*max(mad, 64*np.finfo(float).eps*max(1., extent), float(clip_floor))
 
 
 def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True,
@@ -311,8 +356,7 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
             break
         median = np.median(distance[mask])
         mad = 1.4826*np.median(np.abs(distance[mask]-median))
-        floor = max(64*np.finfo(float).eps*max(1., np.max(np.abs(reference))), float(clip_floor))
-        new = mask & (distance <= median + sigma*max(mad, floor))
+        new = mask & (distance <= clip_limit(median, mad, np.max(np.abs(reference)), sigma, clip_floor))
         if np.array_equal(new, mask):
             break
         if new.sum() < nterms:
@@ -472,7 +516,8 @@ def align(moving, reference, *, tolerance, degree=DEFAULTS["align.degree"], max_
     ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
     during refinement; keep it wider than tolerance for distorted (degree > 1)
     fields, whose true pairs deviate from any affine model.
-    clip_floor is passed to fit_transform (lower bound of the clipping spread).
+    clip_floor is passed to fit_transform (lower bound of the clipping spread);
+    it is never less than a millionth of the tolerance.
     """
     moving, reference = _points(moving), _points(reference)
     initial_tolerance = tolerance if initial_tolerance is None else initial_tolerance
@@ -488,6 +533,7 @@ def align(moving, reference, *, tolerance, degree=DEFAULTS["align.degree"], max_
         max_trials < 1 or not 3 <= min_matches <= max_stars or max_iter < 1 or
         not np.isfinite(descriptor_tolerance) or descriptor_tolerance <= 0):
         raise AlignmentError("Invalid tolerance, sample/trial limits or minimum matches.")
+    clip_floor = max(clip_floor, ROUNDING_FRACTION*tolerance)
     if min(len(moving), len(reference)) < min_matches:
         raise AlignmentError("Insufficient input points for the requested minimum matches.")
     def checkpoint():
@@ -629,8 +675,8 @@ def transform(catalog: Catalog, model: PlateTransform, *, columns=("x", "y"),
               output_columns=("x_aligned", "y_aligned")):
     """Return a new catalog with two model-transformed planar coordinate columns.
 
-    Original columns, source rows and declared sky roles are retained. Input
-    coordinates must be finite; output names must be distinct and absent.
+    Original columns, source rows and declared sky roles are retained. Rows without
+    a position get missing values; output names must be distinct and absent.
     This function does not generate RA/Dec: use register_catalogs for catalog-level
     celestial output, or model.apply_sky for an attached TAN plane.
     """
@@ -639,7 +685,7 @@ def transform(catalog: Catalog, model: PlateTransform, *, columns=("x", "y"),
     if set(output_columns) & set(catalog.table.columns):
         raise AlignmentError("Output columns already exist; choose new names.")
     frame = catalog.table.copy()
-    result = model.apply(frame[list(columns)].to_numpy(float))
+    result = model.apply(frame[list(columns)].to_numpy(float, na_value=np.nan))
     frame[output_columns[0]], frame[output_columns[1]] = result[:, 0], result[:, 1]
     metadata = {**catalog.metadata, "plate_transform": model.to_dict()}
     metadata["units"] = {**metadata.get("units", {}), output_columns[0]: model.unit, output_columns[1]: model.unit}
@@ -651,8 +697,8 @@ class TangentPlane:
     """Gnomonic plane centered on ICRS degrees, with XY measured in arcseconds.
 
     ``project`` accepts celestial degree arrays in the visible hemisphere;
-    ``unproject`` accepts finite N-by-2 plane coordinates and returns RA/Dec
-    degrees. The RA origin is normalized modulo 360.
+    ``unproject`` accepts N-by-2 plane coordinates and returns RA/Dec degrees
+    (missing values stay missing). The RA origin is normalized modulo 360.
     """
     ra_deg: float
     dec_deg: float
@@ -676,15 +722,36 @@ class TangentPlane:
         y = (np.cos(d0)*np.sin(dec)-np.sin(d0)*np.cos(dec)*np.cos(dr))/denominator
         return np.column_stack([x, y])*(180/np.pi)*3600
 
+    def project_visible(self, ra_deg, dec_deg):
+        """project(), with NaN for missing positions and for those beyond the visible hemisphere."""
+        ra, dec = np.asarray(ra_deg, float), np.asarray(dec_deg, float)
+        valid = np.isfinite(ra) & np.isfinite(dec) & (np.abs(dec) <= 90)
+        r, d, r0, d0 = map(np.deg2rad, (ra[valid], dec[valid], self.ra_deg, self.dec_deg))
+        valid[valid] = np.sin(d0)*np.sin(d)+np.cos(d0)*np.cos(d)*np.cos(r-r0) > 1e-6
+        xy = np.full((len(ra), 2), np.nan)
+        xy[valid] = self.project(ra[valid], dec[valid])
+        return xy
+
     def unproject(self, points):
-        """Invert finite N-by-2 TAN arcsecond coordinates to RA/Dec degrees, normalizing RA into [0,360)."""
-        xy = _points(points)/3600*np.pi/180
+        """Invert N-by-2 TAN arcsecond coordinates to RA/Dec degrees, normalizing RA into [0,360)."""
+        xy = _shaped(points)/3600*np.pi/180
         x, y = xy.T
         r0, d0 = np.deg2rad([self.ra_deg, self.dec_deg])
         denom = np.cos(d0)-y*np.sin(d0)
         ra = r0+np.arctan2(x, denom)
         dec = np.arctan2(np.sin(d0)+y*np.cos(d0), np.hypot(denom, x))
         return np.column_stack([np.rad2deg(ra) % 360, np.rad2deg(dec)])
+
+
+def reference_plane(catalog):
+    """project_sky for a catalog in which some positions are missing: (xy with NaN there, TangentPlane)."""
+    ra, dec = catalog.coordinates_deg()
+    valid = np.isfinite(ra) & np.isfinite(dec)
+    if not valid.any():
+        raise AlignmentError("No row of the reference has a sky position.")
+    xy = np.full((len(ra), 2), np.nan)
+    xy[valid], plane = project_sky(catalog if valid.all() else catalog.take(np.flatnonzero(valid)))
+    return xy, plane
 
 
 def project_sky(catalog, *, center=None):

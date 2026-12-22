@@ -216,11 +216,13 @@ class CombinationRecipe:
         the automatic value). Both bound numeric evaluation buffers, not total process memory."""
         plans, selection = self._compile(associations)
         refs = set()
+        numbers = selection is not None and selection.uses_numbers
         width = 1
         for plan in plans:
             children = [plan] if isinstance(plan, ExpressionPlan) else plan[0]+plan[1]
             for child in children:
                 refs.update(child.references)
+                numbers |= child.uses_numbers
                 width += len(child.references)+1
         if selection:
             refs.update(selection.references)
@@ -239,7 +241,7 @@ class CombinationRecipe:
             batch_size = int(working_memory_mb*1024**2)//per_row
             if batch_size < 1:
                 raise CombinationError("Working memory target is too small for even one object.")
-        return {"objects": len(associations), "catalogs": list(associations.catalogs), "join": associations.join,
+        return {"objects": len(associations), "uses_catalog_numbers": numbers, "catalogs": list(associations.catalogs), "join": associations.join,
                 "required_columns": {a: sorted(c for alias, c in refs if alias == a) for a in associations.catalogs},
                 "batch_size": batch_size, "working_memory_mb": working_memory_mb,
                 "estimated_numeric_workspace_bytes": per_row*min(batch_size, len(associations)),

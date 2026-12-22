@@ -256,7 +256,8 @@ class AlignmentAdvice:
 
 def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=None, reference_priority=None,
                max_degree=DEFAULT_MAX_DEGREE, min_pairs_per_term=10, min_matches=6, random_state=0,
-               workers=1, cancel=None, extent=None, initial_pairs=None, reference_rounding=None):
+               workers=1, cancel=None, extent=None, initial_pairs=None, reference_rounding=None,
+               moving_rounding=None):
     """Two-pass alignment with data-driven settings; returns (AlignmentResult, AlignmentAdvice).
 
     tolerance is the initial search radius in reference-plane units (generous is
@@ -265,8 +266,8 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
     the triangle ladder in pass 1; the chance test still applies.
     Coordinates stored on a coarse grid (e.g. float32 RA, 54 mas near 180°) make
     residuals jump by whole grid steps: the rounding scale of both catalogs in the
-    reference plane (moving grid carried through the model; reference_rounding as
-    covariance xx, yy, xy if the reference was projected, else detected) bounds the
+    reference plane (moving grid carried through the model; reference_rounding and
+    moving_rounding as covariances xx, yy, xy if they were projected, else detected) bounds the
     residual scale and the clipping spread from below, so such pairs are kept.
     """
     moving, reference = _points(moving), _points(reference)
@@ -313,8 +314,9 @@ def auto_align(moving, reference, *, tolerance, unit="pixel", moving_priority=No
     from .probabilistic import coordinate_step, rounding_covariance
     rounding = (np.asarray(reference_rounding, float) if reference_rounding is not None else
                 rounding_covariance(coordinate_step(reference[:, 0]), coordinate_step(reference[:, 1])))
-    rounding = rounding+rounding_covariance(coordinate_step(moving[:, 0]), coordinate_step(moving[:, 1]),
-                                            first.model.apply, moving)
+    rounding = rounding+(np.asarray(moving_rounding, float) if moving_rounding is not None else
+                         rounding_covariance(coordinate_step(moving[:, 0]), coordinate_step(moving[:, 1]),
+                                             first.model.apply, moving))
     grid = np.sqrt(np.maximum(rounding[:2], 0.))  # per-axis rounding scale in the reference plane
     floor = float(np.hypot(*grid))
     if floor > 0:

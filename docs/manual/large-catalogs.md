@@ -51,7 +51,9 @@ for pairs in result.iter_batches():
 
 For common-plane data use `crossmatch_planar_to_disk`; inputs must already share
 the declared plane. For registration from file sources use `register_sources` and
-inspect its `iter_pairs()` / `iter_transformed()` output. Disk initialization uses
+inspect its `iter_pairs()` / `iter_transformed()` output. It follows the rules of the
+alignment in memory (nearest one-to-one pairs, 3-sigma clipping), so the result is the
+same. Disk initialization uses
 bounded samples; a small overlap can be missed by a poor sample, so consider
 meaningful priority columns or a supplied initial model. Function signatures in
 the API specify which settings apply to each disk entry point.

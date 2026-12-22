@@ -300,6 +300,51 @@ by the exported WCS in <code class="docutils literal notranslate"><span class="p
 positions lie outside the calibration hull and have no certified accuracy there.
 Original columns and row identities remain available.</p>
 </section>
+<section id="refining-an-existing-wcs">
+<h2>Refining an existing WCS<a class="headerlink" href="#refining-an-existing-wcs" title="Link to this heading">¶</a></h2>
+<p>In a job (<code class="docutils literal notranslate"><span class="pre">steps</span> <span class="pre">=</span> <span class="pre">[&quot;wcs&quot;,</span> <span class="pre">&quot;match&quot;]</span></code>, see <a class="reference internal" href="configuration.html"><span class="std std-doc">Configuration files</span></a>) the
+<code class="docutils literal notranslate"><span class="pre">wcs</span></code> step also works on catalogs that already have a WCS: the header of the FITS catalog
+(SExtractor's <code class="docutils literal notranslate"><span class="pre">LDAC_IMHEAD</span></code> table included), their RA/Dec columns, or a FITS file named
+by <code class="docutils literal notranslate"><span class="pre">wcs.initial</span></code>. Stars are paired one to one within <code class="docutils literal notranslate"><span class="pre">wcs.refine_radius_arcsec</span></code> of
+their starting positions, a new WCS is fitted to the pixels, and an F test asks whether
+the starting one needs a correction, given the scatter of the residuals:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><code class="docutils literal notranslate"><span class="pre">status</span></code></p></th>
+<th class="head"><p>Meaning</p></th>
+<th class="head"><p>Positions used</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">consistent</span></code></p></td>
+<td><p>the correction is not significant (probability of chance 1% or more)</p></td>
+<td><p>the starting ones</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">refined</span></code></p></td>
+<td><p>the correction is significant and lowers the residuals</p></td>
+<td><p>the new WCS</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kept</span></code></p></td>
+<td><p>a correction is needed, but the new WCS fits worse; often a distorted field without <code class="docutils literal notranslate"><span class="pre">wcs.sip_degree</span></code></p></td>
+<td><p>the starting ones</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">solved</span></code></p></td>
+<td><p>there was no starting WCS (or <code class="docutils literal notranslate"><span class="pre">wcs.mode</span> <span class="pre">=</span> <span class="pre">&quot;solve&quot;</span></code>)</p></td>
+<td><p>the new WCS</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The step fails when the separations of the pairs are spread over the whole search
+circle, as for unrelated stars: the starting WCS is then wrong by more than
+<code class="docutils literal notranslate"><span class="pre">wcs.refine_radius_arcsec</span></code>, or the radius reaches the neighbouring stars.</p>
+<p><code class="docutils literal notranslate"><span class="pre">step.json</span></code> and <code class="docutils literal notranslate"><span class="pre">summary.json</span></code> report the probability (<code class="docutils literal notranslate"><span class="pre">p_value</span></code>), the mean correction at
+the stars (<code class="docutils literal notranslate"><span class="pre">shift_arcsec</span></code>), the uncertainty of the fitted WCS there (<code class="docutils literal notranslate"><span class="pre">uncertainty_arcsec</span></code>, per
+axis) and the RMS before and after, on stars left out of the fit. <code class="docutils literal notranslate"><span class="pre">calibrated.*</span></code> holds
+the positions used; <code class="docutils literal notranslate"><span class="pre">wcs.fits</span></code> is always the newly fitted WCS. The Python function is
+<code class="docutils literal notranslate"><span class="pre">catapack.astrometry.refine_wcs</span></code>.</p>
+</section>
 <section id="python-and-output-files">
 <h2>Python and output files<a class="headerlink" href="#python-and-output-files" title="Link to this heading">¶</a></h2>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">catapack</span><span class="w"> </span><span class="kn">import</span> <span class="n">solve_wcs</span><span class="p">,</span> <span class="n">write_catalog</span><span class="p">,</span> <span class="n">AstrometricSolution</span>
@@ -380,6 +425,7 @@ network access; this manual's calibration instructions do not.</p>
 <li><a class="reference internal" href="#">Calibrating a WCS</a><ul>
 <li><a class="reference internal" href="#prerequisites-and-gui-procedure">Prerequisites and GUI procedure</a></li>
 <li><a class="reference internal" href="#validation-and-limitations">Validation and limitations</a></li>
+<li><a class="reference internal" href="#refining-an-existing-wcs">Refining an existing WCS</a></li>
 <li><a class="reference internal" href="#python-and-output-files">Python and output files</a></li>
 </ul>
 </li>

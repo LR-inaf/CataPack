@@ -258,11 +258,231 @@
 <h1>Python API reference<a class="headerlink" href="#python-api-reference" title="Link to this heading">¶</a></h1>
 <p>The signatures below come from the installed source. See the tutorials for complete workflows.</p>
 <p>Inputs retain their original rows; arrays and tables returned in memory still require RAM. Cancellation callbacks return True to request a stop. Output paths normally must not exist.</p>
+<section id="project">
+<h2>Project<a class="headerlink" href="#project" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.Project">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Project</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">comparisons</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">roles</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project" title="Link to this definition">¶</a></dt>
+<dd><p>One reference catalog and its comparisons, processed together.</p>
+<p>comparisons is {name: Catalog}. settings are parameters such as
+{&quot;align.tolerance&quot;: 0.05, &quot;match.radius_arcsec&quot;: 0.3}; roles are
+{name: {role: value}} with the role names of configuration files (the
+reference is named &quot;reference&quot;); roles not given come from the catalog, or are
+proposed from its column names. combine holds the keys of [combine]. output is
+a folder, or {&quot;directory&quot;, &quot;format&quot;, &quot;overwrite&quot;}; without it nothing is
+written and results are in Outcome.result.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.from_config">
+<em class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.from_config" title="Link to this definition">¶</a></dt>
+<dd><p>A project from a configuration file (path) or a loaded Config; the options are those of load_config.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.Project.catalogs">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">catalogs</span></span><a class="headerlink" href="#catapack.Project.catalogs" title="Link to this definition">¶</a></dt>
+<dd><p>Every catalog (config.CatalogEntry), the reference included.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.load">
+<span class="sig-name descname"><span class="pre">load</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.load" title="Link to this definition">¶</a></dt>
+<dd><p>Read every catalog once: {name: {&quot;rows&quot;: count, &quot;notes&quot;: missing-value markers found}}.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.planned_steps">
+<span class="sig-name descname"><span class="pre">planned_steps</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.planned_steps" title="Link to this definition">¶</a></dt>
+<dd><p>(steps, notes) of a whole job: combine is left out when it is only a default and has nothing to do.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.check">
+<span class="sig-name descname"><span class="pre">check</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.check" title="Link to this definition">¶</a></dt>
+<dd><p>Check that these steps can run, before computing or writing anything; return notes.</p>
+<p>Every problem is reported at once, in one ConfigError.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.align_all">
+<span class="sig-name descname"><span class="pre">align_all</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.align_all" title="Link to this definition">¶</a></dt>
+<dd><p>Align every comparison to the reference: {name: Outcome}.</p>
+<p>auto replaces align.auto for every catalog. progress is called as
+progress(outcome, done, total) after each catalog; cancel is a function
+returning True to stop. Raises ConfigError, before any calculation, for
+missing settings or existing results.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.match_all">
+<span class="sig-name descname"><span class="pre">match_all</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.match_all" title="Link to this definition">¶</a></dt>
+<dd><p>Match every comparison to the reference: {name: Outcome}. See align_all for the options.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.wcs_all">
+<span class="sig-name descname"><span class="pre">wcs_all</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.wcs_all" title="Link to this definition">¶</a></dt>
+<dd><p>Solve or refine the WCS of every comparison: {name: Outcome}. See align_all for the options.</p>
+<p>A starting WCS is replaced only when its correction is significant and lowers
+the residuals: metrics[&quot;status&quot;] is solved, refined, consistent or kept.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.combine">
+<span class="sig-name descname"><span class="pre">combine</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.combine" title="Link to this definition">¶</a></dt>
+<dd><p>Combine the reference and the comparisons that completed the earlier steps; return the Outcome.</p>
+<p>The columns are those of [combine]. The table has one row per object of the
+reference (or as combine.join says), linked by the pairs of combine.link.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.run">
+<span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overwrite</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.run" title="Link to this definition">¶</a></dt>
+<dd><p>Run steps (default: those of the configuration) and return a RunSummary.</p>
+<p>Everything is checked before the first step. A catalog that fails a step is left
+out of the later ones. With an output folder, summary.json and
+catapack-run.toml (the job with every value spelled out, which gives the same
+results when run again) are written there. See align_all for the other options.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.Project.write_config">
+<span class="sig-name descname"><span class="pre">write_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.write_config" title="Link to this definition">¶</a></dt>
+<dd><p>Write the job as a configuration file that needs no more proposals: every role and marker is in it.</p>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="outcome">
+<h2>Outcome<a class="headerlink" href="#outcome" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.Outcome">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Outcome</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alias</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">step</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">message=''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">storage='memory'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metrics=&lt;factory&gt;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seconds=0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path=None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">result=None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Outcome" title="Link to this definition">¶</a></dt>
+<dd><p>What a step did for one catalog.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>name</strong> (<em>str</em>)</p></li>
+<li><p><strong>alias</strong> (<em>str</em>)</p></li>
+<li><p><strong>step</strong> (<em>str</em>)</p></li>
+<li><p><strong>status</strong> (<em>str</em>)</p></li>
+<li><p><strong>message</strong> (<em>str</em>)</p></li>
+<li><p><strong>storage</strong> (<em>str</em>)</p></li>
+<li><p><strong>metrics</strong> (<em>dict</em>)</p></li>
+<li><p><strong>seconds</strong> (<em>float</em>)</p></li>
+<li><p><strong>path</strong> (<em>Path</em><em> | </em><em>None</em>)</p></li>
+<li><p><strong>result</strong> (<em>object</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.name">
+<span class="sig-name descname"><span class="pre">name</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.Outcome.name" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.alias">
+<span class="sig-name descname"><span class="pre">alias</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.Outcome.alias" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.step">
+<span class="sig-name descname"><span class="pre">step</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.Outcome.step" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.status">
+<span class="sig-name descname"><span class="pre">status</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><a class="headerlink" href="#catapack.Outcome.status" title="Link to this definition">¶</a></dt>
+<dd><p>done, failed, excluded (an earlier step failed) or cancelled.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.message">
+<span class="sig-name descname"><span class="pre">message</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">''</span></em><a class="headerlink" href="#catapack.Outcome.message" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.storage">
+<span class="sig-name descname"><span class="pre">storage</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'memory'</span></em><a class="headerlink" href="#catapack.Outcome.storage" title="Link to this definition">¶</a></dt>
+<dd><p>memory, or disk when the catalogs did not fit the working memory.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.metrics">
+<span class="sig-name descname"><span class="pre">metrics</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span></em><a class="headerlink" href="#catapack.Outcome.metrics" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.seconds">
+<span class="sig-name descname"><span class="pre">seconds</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.0</span></em><a class="headerlink" href="#catapack.Outcome.seconds" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.path">
+<span class="sig-name descname"><span class="pre">path</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.Outcome.path" title="Link to this definition">¶</a></dt>
+<dd><p>Folder of the files written, for a project with an output folder.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Outcome.result">
+<span class="sig-name descname"><span class="pre">result</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">object</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.Outcome.result" title="Link to this definition">¶</a></dt>
+<dd><p>PairAlignment or MatchResult, only for a project without an output folder.</p>
+</dd></dl>
+
+</dd></dl>
+
+</section>
+<section id="runsummary">
+<h2>RunSummary<a class="headerlink" href="#runsummary" title="Link to this heading">¶</a></h2>
+<dl class="py class">
+<dt class="sig sig-object py" id="catapack.RunSummary">
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">RunSummary</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">outcomes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.RunSummary" title="Link to this definition">¶</a></dt>
+<dd><p>What Project.run did: one Outcome per step and catalog, in the order they were run.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>outcomes</strong> (<em>list</em>)</p></li>
+<li><p><strong>notes</strong> (<em>list</em>)</p></li>
+<li><p><strong>directory</strong> (<em>Path</em><em> | </em><em>None</em>)</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.RunSummary.outcomes">
+<span class="sig-name descname"><span class="pre">outcomes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.RunSummary.outcomes" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.RunSummary.notes">
+<span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">list</span></em><a class="headerlink" href="#catapack.RunSummary.notes" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.RunSummary.directory">
+<span class="sig-name descname"><span class="pre">directory</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.RunSummary.directory" title="Link to this definition">¶</a></dt>
+<dd><p>Results folder, or None for a project that writes nothing.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.RunSummary.ok">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">ok</span></span><a class="headerlink" href="#catapack.RunSummary.ok" title="Link to this definition">¶</a></dt>
+<dd><p>True when every catalog completed every step.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.RunSummary.to_dict">
+<span class="sig-name descname"><span class="pre">to_dict</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.RunSummary.to_dict" title="Link to this definition">¶</a></dt>
+<dd><p>The summary as JSON values, as in summary.json; paths are relative to the results folder.</p>
+</dd></dl>
+
+</dd></dl>
+
+</section>
 <section id="config">
 <h2>Config<a class="headerlink" href="#config" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.Config">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps_given</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config" title="Link to this definition">¶</a></dt>
 <dd><p>A checked configuration file.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -275,6 +495,7 @@
 <li><p><strong>combine</strong> (<em>dict</em>)</p></li>
 <li><p><strong>catalogs</strong> (<em>tuple</em>)</p></li>
 <li><p><strong>notes</strong> (<em>tuple</em>)</p></li>
+<li><p><strong>steps_given</strong> (<em>bool</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -336,6 +557,12 @@ detail_columns, or recipe (a Path).</p>
 <span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#catapack.Config.notes" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.steps_given">
+<span class="sig-name descname"><span class="pre">steps_given</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#catapack.Config.steps_given" title="Link to this definition">¶</a></dt>
+<dd><p>False when the steps are the default ones, not written in the file.</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.Config.value">
 <span class="sig-name descname"><span class="pre">value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalog</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config.value" title="Link to this definition">¶</a></dt>
@@ -359,7 +586,7 @@ detail_columns, or recipe (a Path).</p>
 <h2>CatalogEntry<a class="headerlink" href="#catalogentry" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.CatalogEntry">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CatalogEntry</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alias</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">id_column</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CatalogEntry" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">CatalogEntry</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alias</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">id_column</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">roles</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">origins</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">find_null_values</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.CatalogEntry" title="Link to this definition">¶</a></dt>
 <dd><p>One catalog of a configuration, after the layers are applied.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -374,6 +601,7 @@ detail_columns, or recipe (a Path).</p>
 <li><p><strong>settings</strong> (<em>dict</em>)</p></li>
 <li><p><strong>origins</strong> (<em>dict</em>)</p></li>
 <li><p><strong>notes</strong> (<em>tuple</em>)</p></li>
+<li><p><strong>find_null_values</strong> (<em>bool</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -449,6 +677,12 @@ detail_columns, or recipe (a Path).</p>
 <span class="sig-name descname"><span class="pre">notes</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">()</span></em><a class="headerlink" href="#catapack.CatalogEntry.notes" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.CatalogEntry.find_null_values">
+<span class="sig-name descname"><span class="pre">find_null_values</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#catapack.CatalogEntry.find_null_values" title="Link to this definition">¶</a></dt>
+<dd><p>Look for missing-value markers (99.999 ...) in the photometric columns when the catalog is read.</p>
+</dd></dl>
+
 </dd></dl>
 
 </section>
@@ -465,10 +699,12 @@ detail_columns, or recipe (a Path).</p>
 <h2>load_config<a class="headerlink" href="#load-config" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.load_config">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">load_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inspect</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.load_config" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">load_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inspect</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.load_config" title="Link to this definition">¶</a></dt>
 <dd><p>Read and check a configuration file.</p>
 <p>overrides are command-line values ({&quot;align.degree&quot;: 3}) that win over the
-file. With inspect=True the column names of every catalog are read (only
+file. reference (the name, alias or path of a catalog of the file) replaces
+its reference = true, and output (relative to the current folder) replaces
+the results folder. With inspect=True the column names of every catalog are read (only
 the header): roles that name missing columns are dropped (inherited) or
 refused (written for that catalog), and roles left unset are proposed from
 the column names. Raises ConfigError naming the file and the place.</p>
@@ -568,6 +804,12 @@ duplicate or out-of-range positions raise CombinationError.</p>
 <dt class="sig sig-object py" id="catapack.DiskAssociations">
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">DiskAssociations</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DiskAssociations" title="Link to this definition">¶</a></dt>
 <dd><p>N-catalog, one-to-one links with reference/common/outer objects on disk.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.DiskAssociations.columns">
+<span class="sig-name descname"><span class="pre">columns</span></span><a class="headerlink" href="#catapack.DiskAssociations.columns" title="Link to this definition">¶</a></dt>
+<dd><p>Every column of each source, for stores that hold only some (see AssociationSet).</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.DiskAssociations.from_matches">
 <em class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_matches</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">links</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">join</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'reference'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.DiskAssociations.from_matches" title="Link to this definition">¶</a></dt>
@@ -619,10 +861,14 @@ and convergence, not an independent astrometric accuracy certificate.</p>
 <h2>register_sources<a class="headerlink" href="#register-sources" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.register_sources">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">register_sources</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x',</span> <span class="pre">'y')</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x',</span> <span class="pre">'y')</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_sky</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">strategy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">working_memory_mb</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_candidates</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.register_sources" title="Link to this definition">¶</a></dt>
-<dd><p>Cache sources, initialize from a bounded sample, refine all unique pairs.</p>
-<p>Caller-provided initial_model enables ICP with no triangle initialization.
-Priority column names select bounded bright samples; absent priorities use
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">register_sources</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x',</span> <span class="pre">'y')</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x',</span> <span class="pre">'y')</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_sky</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">strategy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'auto'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_model</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">working_memory_mb</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_candidates</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_stars</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_trials</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3000</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.register_sources" title="Link to this definition">¶</a></dt>
+<dd><p>Register catalogs larger than the memory, with the data on disk and the rules of <code class="docutils literal notranslate"><span class="pre">align</span></code>.</p>
+<p>The initial geometry comes from a bounded sample (its triangles use max_stars and
+max_trials); every following iteration uses the nearest one-to-one pairs of the
+whole catalogs within the tolerance, clipped at 3 sigma, so that the result is that
+of register_catalogs. unit names the plane of native reference columns (TAN planes
+are in arcsec). A caller-provided initial_model replaces the search of the initial
+geometry. Priority column names select bounded bright samples; absent priorities use
 reservoir samples and may fail when common stars are underrepresented.</p>
 </dd></dl>
 
@@ -680,12 +926,14 @@ accepted flag; a candidate is not necessarily an accepted match.</p>
 <h2>crossmatch_to_disk<a class="headerlink" href="#crossmatch-to-disk" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.crossmatch_to_disk">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">crossmatch_to_disk</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">left</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">policy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'unique'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">invalid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'error'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">working_memory_mb</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_candidates</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_planar</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_plane_unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.crossmatch_to_disk" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">crossmatch_to_disk</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">left</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">right</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">directory</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">radius</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">policy</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'unique'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">invalid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'error'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">working_memory_mb</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_candidates</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">progress</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_planar</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_plane_unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">_nearest</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.crossmatch_to_disk" title="Link to this definition">¶</a></dt>
 <dd><p>Exact counterpart of crossmatch for Catalog or CatalogSource inputs.</p>
 <p>The budget controls explicit numeric buffers/SQLite cache, not OS page cache
 or a caller's already resident Catalog. Temporary data lives beside output.
 <code class="docutils literal notranslate"><span class="pre">working_memory_mb</span></code> defaults to catapack.set_working_memory or the automatic
-value (at least 16 MiB); <code class="docutils literal notranslate"><span class="pre">batch_size</span></code> rows per block, when given, take precedence.</p>
+value (at least 16 MiB); <code class="docutils literal notranslate"><span class="pre">batch_size</span></code> rows per block, when given, take precedence.
+<code class="docutils literal notranslate"><span class="pre">_nearest</span></code> (registration only) accepts the nearest right star of each left star,
+one to one, as alignment.align does.</p>
 </dd></dl>
 
 </section>
@@ -859,7 +1107,9 @@ opt-in via an angular radius; no hidden use of moving sky coordinates occurs.
 auto_align=True runs the two-pass tuning.auto_align instead of align():
 options[&quot;tolerance&quot;] is then the initial search radius, degree/rejection/
 sample settings are chosen from the data (up to max_degree), and the
-returned RegistrationResult carries the AlignmentAdvice in <code class="docutils literal notranslate"><span class="pre">advice</span></code>.</p>
+returned RegistrationResult carries the AlignmentAdvice in <code class="docutils literal notranslate"><span class="pre">advice</span></code>.
+Moving RA/Dec registered into a TAN reference are projected on the same plane
+before the fit. Rows without a position are left out of the fit and keep their place.</p>
 </dd></dl>
 
 </section>
@@ -1310,7 +1560,7 @@ distortion (or differential motion) that a higher degree can absorb.</p>
 <h2>auto_align<a class="headerlink" href="#auto-align" title="Link to this heading">¶</a></h2>
 <dl class="py function">
 <dt class="sig sig-object py" id="catapack.auto_align">
-<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">auto_align</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">7</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_pairs_per_term</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_matches</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">random_state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_pairs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_rounding</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.auto_align" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">auto_align</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">moving</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">tolerance</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_priority</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_degree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">7</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_pairs_per_term</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_matches</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">6</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">random_state</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">workers</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cancel</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extent</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_pairs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_rounding</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_rounding</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.auto_align" title="Link to this definition">¶</a></dt>
 <dd><p>Two-pass alignment with data-driven settings; returns (AlignmentResult, AlignmentAdvice).</p>
 <p>tolerance is the initial search radius in reference-plane units (generous is
 fine: it only needs to contain the true pairs of the affine registration).
@@ -1318,8 +1568,8 @@ initial_pairs (moving_index, reference_index), e.g. unique sky matches, replace
 the triangle ladder in pass 1; the chance test still applies.
 Coordinates stored on a coarse grid (e.g. float32 RA, 54 mas near 180°) make
 residuals jump by whole grid steps: the rounding scale of both catalogs in the
-reference plane (moving grid carried through the model; reference_rounding as
-covariance xx, yy, xy if the reference was projected, else detected) bounds the
+reference plane (moving grid carried through the model; reference_rounding and
+moving_rounding as covariances xx, yy, xy if they were projected, else detected) bounds the
 residual scale and the clipping spread from below, so such pairs are kept.</p>
 </dd></dl>
 
@@ -2086,7 +2336,7 @@ into it), so diagnostics such as <code class="docutils literal notranslate"><spa
 <h2>PlateTransform<a class="headerlink" href="#platetransform" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.PlateTransform">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extrapolation</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'linear'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">PlateTransform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">degree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">center</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coefficients</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">unit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'pixel'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">domain</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extrapolation</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'linear'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_plane</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moving_units</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('deg',</span> <span class="pre">'deg')</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform" title="Link to this definition">¶</a></dt>
 <dd><p>Normalized total-degree polynomial mapping from moving to reference XY.</p>
 <p><code class="docutils literal notranslate"><span class="pre">center</span></code> and <code class="docutils literal notranslate"><span class="pre">scale</span></code> normalize input axes; <code class="docutils literal notranslate"><span class="pre">coefficients</span></code> has one row
 per polynomial term and two output columns. Units label the reference plane,
@@ -2101,6 +2351,9 @@ over which such a polynomial changes, and held constant beyond. Positions stay
 continuous at the boundary and grow only linearly far from it. Without a
 recorded affine fit the whole polynomial continues along its tangent.
 <code class="docutils literal notranslate"><span class="pre">&quot;polynomial&quot;</span></code> evaluates the polynomial everywhere.</p>
+<p>With a <code class="docutils literal notranslate"><span class="pre">moving_plane</span></code> the input is RA/Dec (in <code class="docutils literal notranslate"><span class="pre">moving_units</span></code>), projected on that
+TAN plane before the polynomial: a polynomial of the angles themselves cannot
+follow the convergence of the meridians, nor cross RA 0.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2112,6 +2365,8 @@ recorded affine fit the whole polynomial continues along its tangent.
 <li><p><strong>reference_plane</strong> (<a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><em>TangentPlane</em></a><em> | </em><em>None</em>)</p></li>
 <li><p><strong>domain</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
 <li><p><strong>extrapolation</strong> (<em>str</em>)</p></li>
+<li><p><strong>moving_plane</strong> (<a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><em>TangentPlane</em></a><em> | </em><em>None</em>)</p></li>
+<li><p><strong>moving_units</strong> (<em>tuple</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -2155,18 +2410,40 @@ recorded affine fit the whole polynomial continues along its tangent.
 <span class="sig-name descname"><span class="pre">extrapolation</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'linear'</span></em><a class="headerlink" href="#catapack.PlateTransform.extrapolation" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.PlateTransform.moving_plane">
+<span class="sig-name descname"><span class="pre">moving_plane</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#catapack.TangentPlane" title="catapack.alignment.TangentPlane"><span class="pre">TangentPlane</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.PlateTransform.moving_plane" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.PlateTransform.moving_units">
+<span class="sig-name descname"><span class="pre">moving_units</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">tuple</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">('deg',</span> <span class="pre">'deg')</span></em><a class="headerlink" href="#catapack.PlateTransform.moving_units" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.PlateTransform.fitted_input">
+<span class="sig-name descname"><span class="pre">fitted_input</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.fitted_input" title="Link to this definition">¶</a></dt>
+<dd><p>Moving positions in the plane of the polynomial; NaN for missing ones, or beyond the horizon of moving_plane.</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.PlateTransform.jacobian">
 <span class="sig-name descname"><span class="pre">jacobian</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.jacobian" title="Link to this definition">¶</a></dt>
-<dd><p>N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(input l).</p>
+<dd><p>N×2×2 derivatives of the polynomial: [n, k, l] = d(output k)/d(fitted_input l).</p>
 </dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.PlateTransform.apply">
 <span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.apply" title="Link to this definition">¶</a></dt>
-<dd><p>Map finite N-by-2 moving coordinates into reference-plane units; return an N-by-2 array.</p>
+<dd><p>Map N-by-2 moving coordinates into reference-plane units; missing positions give NaN.</p>
 <p>Positions outside the valid domain follow the linear continuation described
 in the class documentation (degree &gt; 1 with a recorded domain only).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="catapack.PlateTransform.apply_fitted">
+<span class="sig-name descname"><span class="pre">apply_fitted</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">xy</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.apply_fitted" title="Link to this definition">¶</a></dt>
+<dd><p>apply() for positions already in the plane of the polynomial (see fitted_input).</p>
 </dd></dl>
 
 <dl class="py method">
@@ -2190,7 +2467,8 @@ extrapolations. Models without a recorded domain flag nothing.</p>
 <span class="sig-name descname"><span class="pre">to_dict</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.PlateTransform.to_dict" title="Link to this definition">¶</a></dt>
 <dd><p>Serialize normalization, total-degree basis, coefficients, units, optional TAN center and valid domain.</p>
 <p>The schema stays version 1: older readers ignore <code class="docutils literal notranslate"><span class="pre">valid_domain</span></code> and reject
-only degrees above their own limit, with an explicit error.</p>
+only degrees above their own limit, with an explicit error. Models with a
+<code class="docutils literal notranslate"><span class="pre">moving_plane</span></code> are version 2, which older readers refuse.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -2215,8 +2493,8 @@ only degrees above their own limit, with an explicit error.</p>
 <em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">TangentPlane</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.TangentPlane" title="Link to this definition">¶</a></dt>
 <dd><p>Gnomonic plane centered on ICRS degrees, with XY measured in arcseconds.</p>
 <p><code class="docutils literal notranslate"><span class="pre">project</span></code> accepts celestial degree arrays in the visible hemisphere;
-<code class="docutils literal notranslate"><span class="pre">unproject</span></code> accepts finite N-by-2 plane coordinates and returns RA/Dec
-degrees. The RA origin is normalized modulo 360.</p>
+<code class="docutils literal notranslate"><span class="pre">unproject</span></code> accepts N-by-2 plane coordinates and returns RA/Dec degrees
+(missing values stay missing). The RA origin is normalized modulo 360.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2242,9 +2520,15 @@ degrees. The RA origin is normalized modulo 360.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="catapack.TangentPlane.project_visible">
+<span class="sig-name descname"><span class="pre">project_visible</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ra_deg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dec_deg</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.TangentPlane.project_visible" title="Link to this definition">¶</a></dt>
+<dd><p>project(), with NaN for missing positions and for those beyond the visible hemisphere.</p>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="catapack.TangentPlane.unproject">
 <span class="sig-name descname"><span class="pre">unproject</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">points</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.TangentPlane.unproject" title="Link to this definition">¶</a></dt>
-<dd><p>Invert finite N-by-2 TAN arcsecond coordinates to RA/Dec degrees, normalizing RA into [0,360).</p>
+<dd><p>Invert N-by-2 TAN arcsecond coordinates to RA/Dec degrees, normalizing RA into [0,360).</p>
 </dd></dl>
 
 </dd></dl>
@@ -2271,7 +2555,8 @@ a tight data-driven refinement tolerance does not starve the initialization.
 ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
 during refinement; keep it wider than tolerance for distorted (degree &gt; 1)
 fields, whose true pairs deviate from any affine model.
-clip_floor is passed to fit_transform (lower bound of the clipping spread).</p>
+clip_floor is passed to fit_transform (lower bound of the clipping spread);
+it is never less than a millionth of the tolerance.</p>
 </dd></dl>
 
 </section>
@@ -2313,8 +2598,8 @@ AlignmentError; units are converted by the catalog's SkyColumns declaration.</p>
 <dt class="sig sig-object py" id="catapack.transform">
 <span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">transform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalog</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x',</span> <span class="pre">'y')</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">('x_aligned',</span> <span class="pre">'y_aligned')</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.transform" title="Link to this definition">¶</a></dt>
 <dd><p>Return a new catalog with two model-transformed planar coordinate columns.</p>
-<p>Original columns, source rows and declared sky roles are retained. Input
-coordinates must be finite; output names must be distinct and absent.
+<p>Original columns, source rows and declared sky roles are retained. Rows without
+a position get missing values; output names must be distinct and absent.
 This function does not generate RA/Dec: use register_catalogs for catalog-level
 celestial output, or model.apply_sky for an attached TAN plane.</p>
 <dl class="field-list simple">
@@ -2467,11 +2752,13 @@ residual degrees of freedom. Prefer extra, well-distributed control stars.</p>
 <h2>AssociationSet<a class="headerlink" href="#associationset" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.AssociationSet">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">AssociationSet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">indices</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">join</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'reference'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AssociationSet" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">AssociationSet</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">indices</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">join</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'reference'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.AssociationSet" title="Link to this definition">¶</a></dt>
 <dd><p>Each object has at most one row per catalog; -1 denotes absence.</p>
 <p>indices are positions in the supplied Catalogs, not astronomical IDs.
 Outer joins keep unmatched secondary rows as separate objects, even when
-they might be related to another secondary catalog. No graph merging.</p>
+they might be related to another secondary catalog. No graph merging.
+columns, for catalogs read only in part, lists every column of each source in its
+order: expressions depend on it (C4, the uncertainty right after a measurement).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -2479,6 +2766,7 @@ they might be related to another secondary catalog. No graph merging.</p>
 <li><p><strong>indices</strong> (<em>DataFrame</em>)</p></li>
 <li><p><strong>reference</strong> (<em>str</em>)</p></li>
 <li><p><strong>join</strong> (<em>str</em>)</p></li>
+<li><p><strong>columns</strong> (<em>dict</em><em> | </em><em>None</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -2500,6 +2788,11 @@ they might be related to another secondary catalog. No graph merging.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="catapack.AssociationSet.join">
 <span class="sig-name descname"><span class="pre">join</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'reference'</span></em><a class="headerlink" href="#catapack.AssociationSet.join" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.AssociationSet.columns">
+<span class="sig-name descname"><span class="pre">columns</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></em><a class="headerlink" href="#catapack.AssociationSet.columns" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -2774,6 +3067,50 @@ Internal generated row identifiers are skipped.</p>
           <div class="toc-tree">
             <ul>
 <li><a class="reference internal" href="#">Python API reference</a><ul>
+<li><a class="reference internal" href="#project">Project</a><ul>
+<li><a class="reference internal" href="#catapack.Project"><code class="docutils literal notranslate"><span class="pre">Project</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.Project.from_config"><code class="docutils literal notranslate"><span class="pre">Project.from_config()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.catalogs"><code class="docutils literal notranslate"><span class="pre">Project.catalogs</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.load"><code class="docutils literal notranslate"><span class="pre">Project.load()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.planned_steps"><code class="docutils literal notranslate"><span class="pre">Project.planned_steps()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.check"><code class="docutils literal notranslate"><span class="pre">Project.check()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.align_all"><code class="docutils literal notranslate"><span class="pre">Project.align_all()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.match_all"><code class="docutils literal notranslate"><span class="pre">Project.match_all()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.wcs_all"><code class="docutils literal notranslate"><span class="pre">Project.wcs_all()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.combine"><code class="docutils literal notranslate"><span class="pre">Project.combine()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.run"><code class="docutils literal notranslate"><span class="pre">Project.run()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.write_config"><code class="docutils literal notranslate"><span class="pre">Project.write_config()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#outcome">Outcome</a><ul>
+<li><a class="reference internal" href="#catapack.Outcome"><code class="docutils literal notranslate"><span class="pre">Outcome</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.Outcome.name"><code class="docutils literal notranslate"><span class="pre">Outcome.name</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.alias"><code class="docutils literal notranslate"><span class="pre">Outcome.alias</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.step"><code class="docutils literal notranslate"><span class="pre">Outcome.step</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.status"><code class="docutils literal notranslate"><span class="pre">Outcome.status</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.message"><code class="docutils literal notranslate"><span class="pre">Outcome.message</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.storage"><code class="docutils literal notranslate"><span class="pre">Outcome.storage</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.metrics"><code class="docutils literal notranslate"><span class="pre">Outcome.metrics</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.seconds"><code class="docutils literal notranslate"><span class="pre">Outcome.seconds</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.path"><code class="docutils literal notranslate"><span class="pre">Outcome.path</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Outcome.result"><code class="docutils literal notranslate"><span class="pre">Outcome.result</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a class="reference internal" href="#runsummary">RunSummary</a><ul>
+<li><a class="reference internal" href="#catapack.RunSummary"><code class="docutils literal notranslate"><span class="pre">RunSummary</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.RunSummary.outcomes"><code class="docutils literal notranslate"><span class="pre">RunSummary.outcomes</span></code></a></li>
+<li><a class="reference internal" href="#catapack.RunSummary.notes"><code class="docutils literal notranslate"><span class="pre">RunSummary.notes</span></code></a></li>
+<li><a class="reference internal" href="#catapack.RunSummary.directory"><code class="docutils literal notranslate"><span class="pre">RunSummary.directory</span></code></a></li>
+<li><a class="reference internal" href="#catapack.RunSummary.ok"><code class="docutils literal notranslate"><span class="pre">RunSummary.ok</span></code></a></li>
+<li><a class="reference internal" href="#catapack.RunSummary.to_dict"><code class="docutils literal notranslate"><span class="pre">RunSummary.to_dict()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li><a class="reference internal" href="#config">Config</a><ul>
 <li><a class="reference internal" href="#catapack.Config"><code class="docutils literal notranslate"><span class="pre">Config</span></code></a><ul>
 <li><a class="reference internal" href="#catapack.Config.path"><code class="docutils literal notranslate"><span class="pre">Config.path</span></code></a></li>
@@ -2784,6 +3121,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.Config.combine"><code class="docutils literal notranslate"><span class="pre">Config.combine</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.catalogs"><code class="docutils literal notranslate"><span class="pre">Config.catalogs</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.notes"><code class="docutils literal notranslate"><span class="pre">Config.notes</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.steps_given"><code class="docutils literal notranslate"><span class="pre">Config.steps_given</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.value"><code class="docutils literal notranslate"><span class="pre">Config.value()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.reference"><code class="docutils literal notranslate"><span class="pre">Config.reference</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.comparisons"><code class="docutils literal notranslate"><span class="pre">Config.comparisons</span></code></a></li>
@@ -2803,6 +3141,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.CatalogEntry.settings"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.settings</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogEntry.origins"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.origins</span></code></a></li>
 <li><a class="reference internal" href="#catapack.CatalogEntry.notes"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.notes</span></code></a></li>
+<li><a class="reference internal" href="#catapack.CatalogEntry.find_null_values"><code class="docutils literal notranslate"><span class="pre">CatalogEntry.find_null_values</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -2846,6 +3185,7 @@ Internal generated row identifiers are skipped.</p>
 </li>
 <li><a class="reference internal" href="#diskassociations">DiskAssociations</a><ul>
 <li><a class="reference internal" href="#catapack.DiskAssociations"><code class="docutils literal notranslate"><span class="pre">DiskAssociations</span></code></a><ul>
+<li><a class="reference internal" href="#catapack.DiskAssociations.columns"><code class="docutils literal notranslate"><span class="pre">DiskAssociations.columns</span></code></a></li>
 <li><a class="reference internal" href="#catapack.DiskAssociations.from_matches"><code class="docutils literal notranslate"><span class="pre">DiskAssociations.from_matches()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.DiskAssociations.combine"><code class="docutils literal notranslate"><span class="pre">DiskAssociations.combine()</span></code></a></li>
 </ul>
@@ -3188,8 +3528,12 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.PlateTransform.reference_plane"><code class="docutils literal notranslate"><span class="pre">PlateTransform.reference_plane</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.domain</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.extrapolation"><code class="docutils literal notranslate"><span class="pre">PlateTransform.extrapolation</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.moving_plane"><code class="docutils literal notranslate"><span class="pre">PlateTransform.moving_plane</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.moving_units"><code class="docutils literal notranslate"><span class="pre">PlateTransform.moving_units</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.fitted_input"><code class="docutils literal notranslate"><span class="pre">PlateTransform.fitted_input()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.jacobian"><code class="docutils literal notranslate"><span class="pre">PlateTransform.jacobian()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.PlateTransform.apply_fitted"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply_fitted()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.apply_sky"><code class="docutils literal notranslate"><span class="pre">PlateTransform.apply_sky()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.outside_domain"><code class="docutils literal notranslate"><span class="pre">PlateTransform.outside_domain()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.PlateTransform.to_dict"><code class="docutils literal notranslate"><span class="pre">PlateTransform.to_dict()</span></code></a></li>
@@ -3204,6 +3548,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.TangentPlane.ra_deg"><code class="docutils literal notranslate"><span class="pre">TangentPlane.ra_deg</span></code></a></li>
 <li><a class="reference internal" href="#catapack.TangentPlane.dec_deg"><code class="docutils literal notranslate"><span class="pre">TangentPlane.dec_deg</span></code></a></li>
 <li><a class="reference internal" href="#catapack.TangentPlane.project"><code class="docutils literal notranslate"><span class="pre">TangentPlane.project()</span></code></a></li>
+<li><a class="reference internal" href="#catapack.TangentPlane.project_visible"><code class="docutils literal notranslate"><span class="pre">TangentPlane.project_visible()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.TangentPlane.unproject"><code class="docutils literal notranslate"><span class="pre">TangentPlane.unproject()</span></code></a></li>
 </ul>
 </li>
@@ -3268,6 +3613,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.AssociationSet.indices"><code class="docutils literal notranslate"><span class="pre">AssociationSet.indices</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AssociationSet.reference"><code class="docutils literal notranslate"><span class="pre">AssociationSet.reference</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AssociationSet.join"><code class="docutils literal notranslate"><span class="pre">AssociationSet.join</span></code></a></li>
+<li><a class="reference internal" href="#catapack.AssociationSet.columns"><code class="docutils literal notranslate"><span class="pre">AssociationSet.columns</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AssociationSet.from_links"><code class="docutils literal notranslate"><span class="pre">AssociationSet.from_links()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AssociationSet.from_ids"><code class="docutils literal notranslate"><span class="pre">AssociationSet.from_ids()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.AssociationSet.provenance"><code class="docutils literal notranslate"><span class="pre">AssociationSet.provenance()</span></code></a></li>

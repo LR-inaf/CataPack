@@ -1,7 +1,10 @@
 {
   "version": "0.15.1",
-  "source_hash": "40065c1558e842febe91063e70cd5572c059150643247174496ed410c42b7867",
+  "source_hash": "650b49f5fc5847fdf24ff7cf67e4f9d874687e9b69abbff977b534541af39c62",
   "api_exports": [
+    "Project",
+    "Outcome",
+    "RunSummary",
     "Config",
     "CatalogEntry",
     "ConfigError",

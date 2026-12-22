@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from astropy import units as u
 from catapack import (Catalog,SkyColumns,DiskCatalog,DiskAssociations,AssociationSet,CombinationRecipe,
-                      crossmatch_to_disk,register_sources,fit_transform,open_catalog)
+                      crossmatch_to_disk,register_catalogs,register_sources,fit_transform,open_catalog)
 
 
 @pytest.mark.parametrize("join",["reference","common","outer"])
@@ -64,6 +64,9 @@ def test_source_pixel_to_sky(tmp_path):
     r=Catalog.from_dataframe(pd.DataFrame(dict(ra=sky[:,0],dec=sky[:,1])),sky=SkyColumns("ra","dec","icrs"))
     result=register_sources(m,r,tmp_path/"skyregistration",reference_sky=True,tolerance=.01,batch_size=19)
     assert result.summary()["pairs"]==80
+    # Without noise the residuals are rounding errors, which the clipping must not take for outliers.
+    memory=register_catalogs(m,r,reference_columns=("ra","dec"),reference_sky=True,tolerance=.01).alignment
+    assert len(memory.pairs)==80
     pred=result.model.apply_sky(xy)
     from astropy.coordinates import SkyCoord
     assert np.max(SkyCoord(*pred.T,unit="deg").separation(SkyCoord(*sky.T,unit="deg")).arcsec)<.001

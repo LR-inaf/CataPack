@@ -17,6 +17,11 @@ both Sky roles use unique spherical seeds from the Matching radius; triangle
 initialization is used for native inputs. Poor overlap, different passbands or
 different depth can make initialization difficult even when most stars are valid.
 
+A comparison aligned from its RA/Dec is projected on the tangent plane of the
+reference before the fit, so that degree 1 is enough at any declination and across
+RA 0. Rows without a position are left out of the fit and keep their place in the
+results.
+
 ## Choose settings deliberately
 
 | Setting | Effect | Useful starting point |

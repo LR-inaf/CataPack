@@ -10,7 +10,7 @@ import os
 import re
 import textwrap
 
-from .config_schema import READ_HELP, ROLE_HELP, STEPS
+from .config_schema import PROPOSED_ROLES, READ_HELP, ROLE_HELP, STEPS
 from .parameters import SECTIONS, section
 
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+\Z")
@@ -81,7 +81,8 @@ def default_config_text():
         _line("# include = ['instruments.toml']", "files of [profile.*] tables shared between projects"),
         "",
         "[run]",
-        _line("steps = ['align', 'match', 'combine']", "in order; any of " + ", ".join(STEPS)),
+        _line("# steps = ['align', 'match', 'combine']", "in order; any of " + ", ".join(STEPS)),
+        "#   By default combine runs only when [combine] has outputs or a recipe.",
         "",
         "[output]",
         _line("directory = 'results'", "results folder, relative to this file"),
@@ -142,10 +143,16 @@ def _relative(path, base):
     return text.replace("\\", "/")
 
 
-def format_config(config):
-    """The effective configuration as TOML: every catalog spelled out, each value with its origin."""
+def format_config(config, *, base=None, record=False, origins=None):
+    """The effective configuration as TOML: every catalog spelled out, each value with its origin.
+
+    base is the folder of the text (paths are relative to it; default: that of the
+    configuration). With record=True nothing is left to be proposed again: roles that
+    were not found are written as '' and the search for missing-value markers is off.
+    origins replaces the comment of some parameters of the general sections.
+    """
     from . import __version__
-    base = config.path.parent
+    base = config.path.parent if base is None else base
     lines = [f"# Effective configuration of {config.path.name}, CataPack {__version__}.",
              "# Every catalog is listed with its final settings; comments say where each came from."]
     notes = list(config.notes) + [f"{c.name}: {note}" for c in config.catalogs for note in c.notes]
@@ -153,7 +160,8 @@ def format_config(config):
         lines.append("# Notes:")
         lines += [line for note in notes for line in _comment(note, "  ")]
     lines += ["", "format = 1", f"catapack_version = {toml_value(__version__)}", "",
-              "[run]", f"steps = {toml_value(list(config.steps))}", "",
+              "[run]", (f"steps = {toml_value(list(config.steps))}" if config.steps_given else
+                        _line(f"# steps = {toml_value(list(config.steps))}", "default")), "",
               "[output]", f"directory = {toml_value(_relative(config.output['directory'], base))}",
               f"format = {toml_value(config.output['format'])}",
               f"overwrite = {toml_value(config.output['overwrite'])}"]
@@ -161,6 +169,7 @@ def format_config(config):
         lines += ["", f"[{name}]"]
         for p in section(name):
             origin = "--set" if p.key in config.overrides else "file" if p.key in config.settings else "default"
+            origin = (origins or {}).get(p.key, origin)
             value = config.value(p.key)
             if value is None:
                 lines.append(_line(f"# {p.name} =", f"{origin}: not set"))
@@ -172,7 +181,7 @@ def format_config(config):
                     value = _relative(value, base)
                 lines.append(_line(f"{key} = {toml_value(value)}", "file"))
     for catalog in config.catalogs:
-        lines += _catalog_lines(catalog, base, config.overrides)
+        lines += _catalog_lines(catalog, base, config.overrides, record)
     return "\n".join(lines) + "\n"
 
 
@@ -182,7 +191,7 @@ def _setting(key, value, base):
     return value
 
 
-def _catalog_lines(catalog, base, overrides):
+def _catalog_lines(catalog, base, overrides, record):
     origins = catalog.origins
     lines = ["", "[[catalog]]", f"file = {toml_value(_relative(catalog.path, base))}",
              f"name = {toml_value(catalog.name)}", f"alias = {toml_value(catalog.alias)}"]
@@ -200,7 +209,12 @@ def _catalog_lines(catalog, base, overrides):
         else:
             origin = origins.get(f"read.{key}", "")
         lines.append(_line(f"read.{key} = {toml_value(value)}", origin))
-    for key, value in catalog.roles.items():
+    if record or "read.find_null_values" in origins:
+        value = catalog.find_null_values and not record
+        lines.append(_line(f"read.find_null_values = {toml_value(value)}",
+                           "markers already found" if record else origins["read.find_null_values"]))
+    roles = {**catalog.roles, **{name: "" for name in PROPOSED_ROLES if record and name not in catalog.roles}}
+    for key, value in roles.items():
         if key == "pos_err":
             lines += [_line(f"roles.pos_err.{k} = {toml_value(v)}", origins.get(f"roles.pos_err.{k}", ""))
                       for k, v in value.items()]

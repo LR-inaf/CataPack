@@ -15,6 +15,8 @@ class ConfigError(CataPackError, ValueError):
 
 FORMAT = 1
 STEPS = ("align", "match", "wcs", "combine")
+#: Folder of each step inside the output folder.
+STEP_FOLDERS = {"align": "alignment", "match": "matching", "wcs": "wcs", "combine": "combination"}
 OUTPUT_FORMATS = ("parquet", "fits", "hdf5", "csv", "txt")
 SPATIAL = ("sky", "xy", "none")
 #: Sections whose parameters a profile or a catalog may change for its own catalogs.
@@ -45,6 +47,7 @@ READ_HELP = {
     "names": "column names, when the file has none",
     "preserve_text": "keep numbers as text, with their exact digits",
     "null_values": "missing-value markers per column, e.g. { mag = [99.999] }",
+    "find_null_values": "true or false: look for repeated markers such as 99.999 in the magnitudes (default true)",
 }
 READ_FORMATS = ("csv", "tsv", "whitespace", "fits", "parquet", "hdf5")
 READ_KEYS = set(READ_HELP)

@@ -186,6 +186,20 @@ def build_parser():
                       help="Change a parameter for this command, e.g. align.degree=3 (repeatable)")
     show.add_argument("--no-inspect", action="store_true",
                       help="Do not open the catalogs: no column checks and no proposed roles")
+    job = commands.add_parser(
+        "run", help="Run a job on many catalogs: align, match, wcs and combine",
+        description="Run the job of a configuration file (catapack -d writes one), or one given by --reference and "
+                    "--comparisons. Exit code: 0 all catalogs completed, 1 some failed, 2 nothing was run.")
+    job.add_argument("file", nargs="?", help="Job file (TOML)")
+    job.add_argument("--steps", metavar="STEP[,STEP...]",
+                     help="Steps to run, in order: align, match, wcs, combine. Later steps use the results in the folder")
+    job.add_argument("--set", dest="overrides", action="append", default=[], metavar="SECTION.NAME=VALUE",
+                     help="Change a parameter for this run, e.g. align.degree=3 (repeatable)")
+    job.add_argument("--reference", help="Reference catalog: a file, or a catalog of the job file")
+    job.add_argument("--comparisons", nargs="+", metavar="PATH", help="Comparison catalogs, without a job file; wildcards are allowed")
+    job.add_argument("--output", help="Results folder (default: that of the job file, or results)")
+    job.add_argument("--overwrite", action="store_true", help="Replace the results of the steps already run")
+    add_options(job, ["performance.working_memory_mb", "performance.rows_per_block"])
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
     docs.add_argument("topic", nargs="?", default="index", choices=sorted(TOPICS))
@@ -206,6 +220,34 @@ def main(argv=None):
         return _run(args)
     finally:
         set_working_memory(previous["working_memory_mb"], rows_per_block=previous["rows_per_block"])
+
+
+def _run_job(args):
+    """catapack run: progress and notes on stderr, the summary as JSON on stdout."""
+    from .config import config_from_options, load_config, parse_overrides
+    from .project import Project
+    overrides = parse_overrides(args.overrides)
+    for name in ("working_memory_mb", "rows_per_block"):
+        if getattr(args, name) is not None:
+            overrides[f"performance.{name}"] = getattr(args, name)
+    if args.file is None:
+        if not args.reference or not args.comparisons:
+            raise CataPackError("Give a job file, or both --reference and --comparisons.")
+        config = config_from_options(args.reference, args.comparisons, overrides=overrides, output=args.output)
+    elif args.comparisons:
+        raise CataPackError("--comparisons is for jobs without a job file: list the catalogs in the file.")
+    else:
+        config = load_config(args.file, overrides=overrides, reference=args.reference, output=args.output)
+
+    def progress(outcome, done, total):
+        message = f" ({outcome.message})" if outcome.message else ""
+        print(f"{outcome.step} {done}/{total} {outcome.name}: {outcome.status}{message}", file=sys.stderr, flush=True)
+    steps = None if args.steps is None else [step.strip() for step in args.steps.split(",")]
+    summary = Project.from_config(config).run(steps, overwrite=True if args.overwrite else None, progress=progress)
+    for note in summary.notes:
+        print(f"note: {note}", file=sys.stderr)
+    print(json.dumps(summary.to_dict(), indent=2))
+    return 0 if summary.ok else 1
 
 
 def _run(args):
@@ -238,6 +280,8 @@ def _run(args):
             config = load_config(args.file, overrides=parse_overrides(args.overrides), inspect=not args.no_inspect)
             _write_text(format_config(config))
             return 0
+        if args.command == "run":
+            return _run_job(args)
         if args.command == "solve-wcs":
             from . import solve_wcs
             moving = read_catalog(args.moving, profile=args.moving_profile)

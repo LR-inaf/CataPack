@@ -329,7 +329,9 @@ iterates accepted pairs without loading all candidates.</p>
 </div>
 <p>For common-plane data use <code class="docutils literal notranslate"><span class="pre">crossmatch_planar_to_disk</span></code>; inputs must already share
 the declared plane. For registration from file sources use <code class="docutils literal notranslate"><span class="pre">register_sources</span></code> and
-inspect its <code class="docutils literal notranslate"><span class="pre">iter_pairs()</span></code> / <code class="docutils literal notranslate"><span class="pre">iter_transformed()</span></code> output. Disk initialization uses
+inspect its <code class="docutils literal notranslate"><span class="pre">iter_pairs()</span></code> / <code class="docutils literal notranslate"><span class="pre">iter_transformed()</span></code> output. It follows the rules of the
+alignment in memory (nearest one-to-one pairs, 3-sigma clipping), so the result is the
+same. Disk initialization uses
 bounded samples; a small overlap can be missed by a poor sample, so consider
 meaningful priority columns or a supplied initial model. Function signatures in
 the API specify which settings apply to each disk entry point.</p>

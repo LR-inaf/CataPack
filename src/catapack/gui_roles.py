@@ -113,12 +113,20 @@ def suggest_sentinels(values, *, fraction=.005, minimum=5):
     such values (e.g. 0.0000 in HST catalogs) would otherwise rank first in the
     initialization sample, and averaged as measurements in combinations.
     """
+    return list(repeated_sentinels(*sentinel_counts(values), fraction=fraction, minimum=minimum))
+
+
+def sentinel_counts(values):
+    """(finite values, occurrences of each of SENTINELS): add them up to examine a column in blocks."""
     values = np.asarray(values, float)
     values = values[np.isfinite(values)]
-    if not len(values):
-        return []
-    limit = max(minimum, fraction*len(values))
-    return [s for s in SENTINELS if np.count_nonzero(values == s) >= limit]
+    return len(values), np.array([np.count_nonzero(values == s) for s in SENTINELS])
+
+
+def repeated_sentinels(rows, counts, *, fraction=.005, minimum=5):
+    """{sentinel: occurrences} for those repeated in at least fraction of rows (and minimum rows)."""
+    limit = max(minimum, fraction*rows)
+    return {s: int(n) for s, n in zip(SENTINELS, counts) if rows and n >= limit}
 
 
 def photometric_columns(columns):
