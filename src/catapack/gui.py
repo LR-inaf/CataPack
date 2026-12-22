@@ -63,6 +63,8 @@ class CataPackApp:
         # Session: one reference (left) and N comparisons; right is the selected one.
         self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
         self.pending_comparisons = []
+        #: Settings of the alignment being tried on the selected comparison.
+        self.failed_settings = None
         #: The job file opened or saved, with the values it has that no field shows.
         self.session = gui_project.Session()
         self.transformed = None
@@ -571,9 +573,10 @@ class CataPackApp:
                                 exc_info=value if isinstance(value, BaseException) else None)
                 self.status.set("Cancelled." if isinstance(value, CancelledError) else
                                 f"Operation failed: {value or type(value).__name__} · details: {log_location()}")
-                if self.active_operation in ("Aligning catalogs…","Auto-aligning catalogs…") and self.comparisons:
+                aligning = ("Aligning catalogs…","Auto-aligning catalogs…","Fitting confirmed control pairs…")
+                if self.active_operation in aligning and self.comparisons:
                     self._single_alignment_failed(value)
-                if getattr(self,"active_operation","") in ("Aligning catalogs…","Auto-aligning catalogs…","Calibrating catalog WCS…"):
+                if getattr(self,"active_operation","") in (*aligning,"Calibrating catalog WCS…"):
                     self.align_info.set(("Cancelled: " if isinstance(value,CancelledError) else "Failed: ")+str(value)+
                                         (" Previous alignment remains available." if self.alignment is not None else ""))
         self.column_editor.set_busy(self.busy)
@@ -585,6 +588,7 @@ class CataPackApp:
         if self.alignment is not None or isinstance(error, CancelledError):
             return
         self.result = entry.result = None
+        entry.used = dict(self.failed_settings or {})  # a saved session fails in the same way
         entry.align_error = str(error) or type(error).__name__
         entry.error = f"Align: {entry.align_error}"
         self.match_table.pager.clear()
@@ -1339,12 +1343,13 @@ class CataPackApp:
         from .documentation import bind_documentation
         bind_documentation(dialog,"wcs",self)
 
-    def accept_alignment(self, result, catalog, reference, *, specs=None, plot_reference=None, used=None):
+    def accept_alignment(self, result, catalog, reference, *, specs=None, plot_reference=None, used=None, controls=None):
         self.selected_pair = None
         self.residuals.draw_selection()
         for table in (self.match_table, self.align_table):
             if table.selection(): table.selection_remove(*table.selection())
-        if self.result is not None and self.result.config.get("context",{}).get("frame")=="aligned":
+        rematch = self.result is not None and self.result.config.get("context",{}).get("frame")=="aligned"
+        if rematch:
             self.result=None;self.match_table.pager.clear()
             self.match_info.set("Alignment updated: run matching again in the new registered plane.")
         self.alignment, self.transformed = result, catalog
@@ -1358,7 +1363,12 @@ class CataPackApp:
         if self.comparisons:
             entry = self.comparisons[self.active]
             entry.error = entry.align_error = None
-            entry.used = {**{k: v for k, v in entry.used.items() if not k.startswith("align.")}, **(used or {})}
+            before = {} if rematch else entry.used
+            entry.used = {**{k: v for k, v in before.items() if not k.startswith("align.")}, **(used or {})}
+            if controls is not None and "align.pairs" in entry.source.get("settings", {}):
+                # The pairs of the file are replaced by those of this fit, with its settings.
+                entry.source = {**entry.source, "pairs": controls, "settings": {**entry.source["settings"], **used}}
+                self.own_alignment.refresh()
         self._show_alignment(result, catalog)
         self._stash_active()  # the sidebar status reads the session entry
         self.catalog_list.refresh()

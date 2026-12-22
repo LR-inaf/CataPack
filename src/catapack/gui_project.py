@@ -6,6 +6,8 @@ values (CatalogEntry.source["settings"], from an opened job file), which win ove
 from __future__ import annotations
 
 import io
+import json
+import os
 import re
 import tkinter as tk
 from dataclasses import asdict, dataclass, field, replace
@@ -36,6 +38,7 @@ FIELDS = {"align.tolerance": "tolerance", "align.initial_tolerance": "initial_to
           "align.max_stars": "sample", "align.strategy": "strategy", "align.rejection": "rejection",
           "align.max_degree": "auto_max_degree", "match.policy": "policy", "match.false_matches": "false_rate"}
 MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
+_DRAWN = " (not fitted)"  # pairs drawn after the fit, beside those it used
 LINKS = {"Matching": "matching", "Alignment": "alignment", "Explicit IDs": "ids"}
 COORDINATES = {"Auto": "auto", "Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
 _CAPTIONS = {"align.pairs": "control pairs", "align.tolerance": "fit tolerance", "align.max_stars": "sample stars",
@@ -139,12 +142,14 @@ def session_project(app, *, only=None, overrides=None):
     """The engine on the loaded catalogs, with the alignments they have; only limits it to one comparison (its alias)."""
     app._stash_active()
     config, rows = session_config(app), app.combinations.session_aliases()
-    aligned = {}
+    aligned, pairs = {}, {}
     for alias, (_, entry, _) in list(rows.items())[1:]:
         state = app if entry is None else entry
         if entry is not None and entry.align_error:
             aligned[alias] = entry.align_error
-        elif state.alignment is not None and state.transformed is not None:
+        if entry is not None and "pairs" in entry.source:
+            pairs[alias] = entry.source["pairs"]
+        if not (entry is not None and entry.align_error) and state.alignment is not None and state.transformed is not None:
             aligned[alias] = PairAlignment(state.alignment, state.transformed, state.alignment_reference_xy)
     entries = []
     for job in config.catalogs:
@@ -153,10 +158,21 @@ def session_project(app, *, only=None, overrides=None):
         if (not job.reference and job.alias not in aligned
                 and config.value("match.coordinates", job) == "auto"):  # Auto is decided for each catalog
             job = replace(job, settings={**job.settings, "match.coordinates": "sky"})
+        elif isinstance(aligned.get(job.alias), PairAlignment):
+            job = replace(job, settings={**_plane_values(app, config, job, aligned[job.alias].result), **job.settings})
         entries.append(job)
     config = replace(config, catalogs=tuple(entries), overrides=dict(overrides or {}))
     names = {job.alias for job in entries}
-    return Project.from_loaded(config, {a: rows[a][2] for a in names}, aligned={a: v for a, v in aligned.items() if a in names})
+    return Project.from_loaded(config, {a: rows[a][2] for a in names}, aligned={a: v for a, v in aligned.items() if a in names},
+                               pairs=pairs)
+
+
+def _plane_values(app, config, job, alignment):
+    """The radius of the Matching page in the unit of the plane in which a catalog was aligned."""
+    unit = alignment.model.unit
+    if unit == "arcsec" or "match.radius" in job.settings or config.value("match.coordinates", job) not in ("auto", "aligned"):
+        return {}
+    return {"match.unit": unit, "match.radius": plane_radius(app, unit)}
 
 
 def ready(project, step):
@@ -173,7 +189,7 @@ def ready(project, step):
         memory = project._memory
         given = {a: o.message if o.status == "failed" else o.result for a, o in project.outcomes.get("align", {}).items()
                  if a not in single}
-        project = Project.from_loaded(replace(project.config, catalogs=kept), memory, aligned=given)
+        project = Project.from_loaded(replace(project.config, catalogs=kept), memory, aligned=given, pairs=project._controls)
     return project, {alias: _in_the_window("; ".join(texts)) for alias, texts in single.items()}
 
 
@@ -198,6 +214,7 @@ def store(entry, outcome, reference):
         return
     if entry.result is not None and entry.result.config.get("context", {}).get("frame") == "aligned":
         entry.result = None
+        entry.used = {k: v for k, v in entry.used.items() if not k.startswith("match.")}
     entry.align_error = None
     entry.alignment, entry.transformed, entry.alignment_reference_xy = pair.result, pair.catalog, pair.reference_xy
     entry.last_fit_specs, entry.alignment_reference_spec = None, plot_reference(pair, reference)
@@ -220,10 +237,11 @@ def left_out(entry, step, outcome):
     excluded = outcome.status == "excluded"
     entry.error = f"{'Align' if step == 'align' else 'Match'}: {'left out, ' if excluded else ''}{outcome.message}"
     entry.result = None
+    if not excluded:  # the settings that failed: a saved session fails in the same way
+        entry.used = {**{k: v for k, v in entry.used.items() if k.startswith("align.")}, **outcome.settings}
     if step == "align":
-        used = entry.used
         entry.clear_results()
-        entry.used = {k: v for k, v in used.items() if not k.startswith("align.")}
+        entry.used = dict(outcome.settings)
         entry.align_error = outcome.message
         entry.error = f"Align: {outcome.message}"
 
@@ -294,10 +312,11 @@ def run_one(app, name, step, accept, *, auto=None, overrides=None, finish=None):
     if problems:
         app._guard(False, problems[alias][0].upper()+problems[alias][1:])
         return
-    cancel = app.cancel_event.is_set
+    cancel, app.failed_settings = app.cancel_event.is_set, None
 
     def operation():
         outcome = run_step(project, step, auto=auto, cancel=cancel)[alias]
+        app.failed_settings = outcome.settings
         if outcome.status == "excluded":
             raise ConfigError(outcome.message)
         if outcome.status != "done":
@@ -350,10 +369,12 @@ class OwnValues:
 # -- saving ------------------------------------------------------------------------------------------
 
 def _used_pairs(entry, reference):
-    """The control pairs behind the alignment of a catalog, those of its file if not aligned yet, or None."""
+    """The control pairs behind the alignment of a catalog, or those it is to be aligned from; None without."""
     if entry.alignment is None:
-        given = "align.pairs" in entry.source.get("settings", {}) and entry.controls is not None
-        return entry.controls if given and entry.controls.pairs else None
+        tried = entry.used.get("align.pairs")
+        if isinstance(tried, ControlPairs):
+            return tried
+        return entry.source.get("pairs") if "align.pairs" in entry.source.get("settings", {}) else None
     manual = entry.transformed.metadata.get("manual_alignment")
     if not manual:
         return None
@@ -361,21 +382,29 @@ def _used_pairs(entry, reference):
     return ControlPairs([(rows[0][p["reference_row"]], rows[1][p["moving_row"]]) for p in manual["control_pairs"]["pairs"]])
 
 
-def _values_used(app, config):
+def _automatic_coordinates(steps):
+    """What match.coordinates = auto compares in a job with these steps."""
+    before = steps[:steps.index("match")] if "match" in steps else steps
+    last = next((step for step in reversed(before) if step in ("align", "wcs")), None)
+    return "aligned" if last == "align" else "sky"
+
+
+def _values_used(app, config, steps):
     """(general settings, {alias: own settings}): what the results were made with, else the fields and own values.
 
     A value that all the comparisons share becomes the general one.
     """
     rows = app.combinations.session_aliases()
     entries = {alias: row[1] for alias, row in list(rows.items())[1:]}
-    after = "aligned" if any(e.alignment is not None for e in entries.values()) else "sky"
+    automatic, jobs = _automatic_coordinates(steps), {job.alias: job for job in config.comparisons}
     general, own = dict(config.settings), {}
     keys = [p.key for step in ("align", "match") for p in section(step) if p.key != "align.pairs"]
     for alias, entry in entries.items():
         given = entry.source.get("settings", {})
-        values = {**{key: config.value(key) for key in keys}, **given, **entry.used}
+        plane = _plane_values(app, config, jobs[alias], entry.alignment) if entry.alignment is not None else {}
+        values = {**{key: config.value(key) for key in keys}, **plane, **given, **entry.used}
         asked = given.get("match.coordinates", config.value("match.coordinates"))
-        if values["match.coordinates"] != asked and values["match.coordinates"] == after:
+        if asked == "auto" and (entry.result is None or values["match.coordinates"] == automatic):
             values["match.coordinates"] = "auto"
         own[alias] = values
     for key in keys:
@@ -414,7 +443,18 @@ def _combination(app):
         if "sigma" in general and any("sigma" not in c.get("statistics", {"sigma": 0}) for c in columns):
             notes.append(f"the clipping at {general.pop('sigma'):g} sigma of the averages in the object filter is not saved")
         settings.update({f"combine.{k}": v for k, v in general.items()})
-    table = {"columns": columns, "selection": recipe.selection, "uncertainties": recipe.uncertainties,
+    def names_extra(text):
+        return any(re.search(rf"(?<![\w.]){re.escape(alias)}\.", text) for alias in page.extra_catalogs)
+    selection = recipe.selection
+    if dropped := [f"column {c['name']}" for c in columns if names_extra(json.dumps(c, ensure_ascii=False))]:
+        columns = [c for c in columns if f"column {c['name']}" not in dropped]
+    if selection and names_extra(selection):
+        dropped, selection = [*dropped, "the object filter"], None
+    if dropped:
+        notes.append(f"left out because they use those catalogs: {', '.join(dropped)}")
+    if not columns:
+        return {}, settings, notes
+    table = {"columns": columns, "selection": selection, "uncertainties": recipe.uncertainties,
              "detail_columns": recipe.detail_columns}
     return {k: v for k, v in table.items() if v}, settings, notes
 
@@ -428,6 +468,21 @@ def _job_aliases(app, letters):
     return dict(zip(rows, rows if len({a.casefold() for a in found}) < len(found) else found))
 
 
+def _steps(app, combine):
+    """The steps of the opened job and those done in the window, in the order in which they are run."""
+    entries = app.comparisons
+    done = [step for step, ran in (("align", any(e.alignment is not None or e.align_error for e in entries)),
+                                   ("match", any(e.result is not None for e in entries))) if ran]
+    if not app.session.steps and not done:
+        done = ["align", "match"]
+    steps = [step for step in app.session.steps if step != "combine"]
+    if "match" in done and "match" not in steps:
+        steps.append("match")
+    if "align" in done and "align" not in steps:
+        steps.insert(0, "align")
+    return [*steps, "combine"] if combine else steps
+
+
 def session_files(app, path, *, view=True):
     """(text of the session file, text of its control pairs or "", notes); ConfigError when it cannot be saved."""
     app._stash_active()
@@ -438,34 +493,33 @@ def session_files(app, path, *, view=True):
     missing = [c.name for c in config.catalogs if c.path is None]
     if missing:
         raise ConfigError(f"{', '.join(missing)} was not read from a file: export it (File → Export) and add the file first.")
-    general, own = _values_used(app, config)
+    files = {}
+    for c in config.catalogs:
+        files.setdefault(os.path.normcase(str(c.path.resolve())), []).append(c.name)
+    if twice := [" and ".join(names) for names in files.values() if len(names) > 1]:
+        raise ConfigError(f"{'; '.join(twice)} come from the same file, and a job file can name each file only once. "
+                          "Export one of them (File → Export) and add the exported file instead.")
     combine, more, notes = _combination(app)
+    steps = _steps(app, combine)
+    general, own = _values_used(app, config, steps)
     aliases = _job_aliases(app, letters="columns" in combine or "recipe" in combine)
     entries = {alias: row[1] for alias, row in list(app.combinations.session_aliases().items())[1:]}
-    pairs, pairs_path = {}, pairs_file(app, path)
+    pairs, moving, pairs_path = {}, {}, pairs_file(app, path)
     for alias, entry in entries.items():
-        used, drawn = _used_pairs(entry, app.left), entry.controls
+        used, drawn, name = _used_pairs(entry, app.left), entry.controls, aliases[alias]
+        moving[name] = moving[name+_DRAWN] = entry.catalog
         if used is not None:
-            pairs[aliases[alias]] = used
+            pairs[name] = used
             own[alias]["align.pairs"] = str(pairs_path)
-        else:
-            own[alias].pop("align.pairs", None)
-            if drawn is not None and drawn.pairs:
-                pairs[aliases[alias]] = drawn
+        elif entry.alignment is not None or "align.pairs" not in entry.source.get("settings", {}):
+            own[alias].pop("align.pairs", None)  # else the pairs of the file could not be read: it is still named
+        if drawn is not None and drawn.pairs and (used is None or drawn.pairs != used.pairs):
+            pairs[name if used is None else name+_DRAWN] = drawn
     text = ""
     if pairs:
         with io.StringIO() as buffer:
-            write_pairs(buffer, pairs, app.left, {aliases[alias]: entry.catalog for alias, entry in entries.items()})
+            write_pairs(buffer, pairs, app.left, moving)
             text = buffer.getvalue()
-    done = [step for step, ran in (("align", any(e.alignment is not None or e.align_error for e in entries.values())),
-                                   ("match", any(e.result is not None for e in entries.values())),
-                                   ("combine", bool(combine))) if ran]
-    if not app.session.steps and not {"align", "match"} & set(done):
-        done = ["align", "match", *done]
-    steps = [step for step in app.session.steps if step != "combine" or combine]
-    steps += [step for step in done if step not in steps]
-    if "combine" in steps:  # after what it links
-        steps = [*(step for step in steps if step != "combine"), "combine"]
     catalogs = tuple(replace(c, alias=aliases[c.alias], settings=own.get(c.alias, {})) for c in config.catalogs)
     settings = {k: v for k, v in general.items() if not k.startswith("combine.")}
     config = replace(config, steps=tuple(steps), output=app.session.output or config.output, settings={**settings, **more},
@@ -607,7 +661,7 @@ def _fill_combination(app, config):
 
 
 def _read_job(config, view, cancelled):
-    """(catalogs, {name: control pairs}, notes) of a job, the reference first; ConfigError names every file that fails."""
+    """(catalogs, {name: pairs to fit}, {name: pairs to show}, notes), the reference first; ConfigError names what fails."""
     entries, catalogs, failed, notes = [config.reference, *config.comparisons], [], [], list(config.notes)
     for entry in entries:
         if cancelled():
@@ -621,18 +675,21 @@ def _read_job(config, view, cancelled):
             notes += [f"{entry.name}: {note}" for note in (*entry.notes, *opened.notes)]
     if failed:
         raise ConfigError(f"{config.path.name} was not opened. " + "; ".join(failed))
-    drawn, controls = view.get("pairs"), {}
+    drawn, controls, fitted = view.get("pairs"), {}, {}
     drawn = config.path.parent/drawn if isinstance(drawn, str) and drawn else None
     for entry, catalog in zip(entries[1:], catalogs[1:]):
         used = config.value("align.pairs", entry)
         if used is None and drawn is None:
             continue
-        try:
-            controls[entry.name] = read_pairs(used or drawn, entry.alias, catalogs[0], catalog)
-        except (AlignmentError, OSError, ValueError) as exc:
-            if used is not None or "has no control pairs of" not in str(exc):
-                notes.append(f"control pairs of {entry.name} not restored: {exc}")
-    return catalogs, controls, notes
+        for source, alias, found in ((used, entry.alias, fitted), (drawn, entry.alias, controls),
+                                     (drawn, entry.alias+_DRAWN, controls)):
+            try:
+                if source is not None:
+                    found[entry.name] = read_pairs(source, alias, catalogs[0], catalog)
+            except (AlignmentError, OSError, ValueError) as exc:
+                if found is fitted or "has no control pairs of" not in str(exc):
+                    notes.append(f"control pairs of {entry.name} not restored: {exc}")
+    return catalogs, fitted, {**fitted, **controls}, notes
 
 
 def _what_to_press(config):
@@ -680,12 +737,13 @@ def open_session(app, path=None):
         return
 
     def accept(value):
-        catalogs, controls, notes = value
+        catalogs, fitted, controls, notes = value
         entries = [config.reference, *config.comparisons]
         given = {k: v for k, v in config.settings.items() if k != "align.pairs"}
         shared = {k: v for k, v in config.settings.items() if k == "align.pairs"}  # shown where it applies
         sources = [{"path": str(e.path), "options": dict(e.read), "alias": e.alias,
-                    "settings": {} if e.reference else {**shared, **e.settings}} for e in entries]
+                    "settings": {} if e.reference else {**shared, **e.settings},
+                    **({"pairs": fitted[e.name]} if e.name in fitted else {})} for e in entries]
         pairs = view.get("pairs")
         own_pairs = (isinstance(pairs, str) and written_here(config.path) and Path(pairs).name == pairs
                      and pairs.startswith(f"{config.path.stem}.pairs"))
@@ -717,8 +775,12 @@ def open_session(app, path=None):
 
 def may_leave(app, title):
     """Offer to save a changed session before it is closed or replaced; False to stay."""
-    if not changed(app):
-        return True
+    try:
+        if saved_state(app) == app.session.state:
+            return True
+    except (ValueError, KeyError) as exc:
+        return messagebox.askokcancel(title, f"This session cannot be saved: {exc}\n\nContinue without saving it?",
+                                      icon="warning", parent=app.root)
     answer = messagebox.askyesnocancel(title, "Save the session first?\n\nIt keeps the catalogs, their roles, the settings and "
                                        "the control pairs. Results that were not exported are lost: Align all and Match all "
                                        "compute them again.", parent=app.root)

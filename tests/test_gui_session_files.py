@@ -32,7 +32,7 @@ def job_of(path):
     """The results of catapack run on a file, in a folder of its own."""
     config = load_config(path, output=path.parent/f"run-{path.stem}")
     project = Project.from_config(config)
-    summary = project.run()
+    summary = project.run(overwrite=True)
     return project, summary
 
 
@@ -302,7 +302,8 @@ def test_expressions_keep_the_aliases_of_the_file(window, tmp_path):
     path, _ = make_job(tmp_path, names=("one", "two"), extra="[combine.outputs]\nk = 'two.mag - ref.mag'\n")
     app = opened(window, path)
     assert list(app.combinations.session_aliases()) == ["ref", "one", "two"]
-    app.import_loaded([(str(tmp_path/"data"/"one.csv"), {}, app.comparisons[0].catalog)])
+    (tmp_path/"more.csv").write_bytes((tmp_path/"data"/"one.csv").read_bytes())
+    app.import_loaded([(str(tmp_path/"more.csv"), {}, app.comparisons[0].catalog)])
     assert list(app.combinations.session_aliases())[:3] == ["ref", "one", "two"]
     data = saved(app, tmp_path/"copy.toml")
     assert data["combine"]["columns"][0]["expression"] == "two.mag - ref.mag"
@@ -402,3 +403,198 @@ def test_gui_command_checks_the_file_first(tmp_path, monkeypatch, capsys):
     assert main(["gui"]) == 0 and calls[-1] == {"demo": False, "session": None}
     with pytest.raises(SystemExit):
         main(["gui", str(path), "--demo"])
+
+
+# -- what the file must not get wrong ----------------------------------------------------------------
+
+def same_as_run(app, path):
+    """The file gives the results of the window, for every catalog and step."""
+    project, _ = job_of(path)
+    for job in project.config.comparisons:
+        found, aligned = entry(app, job.name), project.outcomes.get("align", {}).get(job.alias)
+        if aligned is not None and aligned.status == "done" and found.alignment is not None:
+            model = PlateTransform.load(aligned.path/"model.json")
+            np.testing.assert_array_equal(model.coefficients, found.alignment.model.coefficients)
+        matched = project.outcomes["match"][job.alias]
+        assert (matched.status == "done") == (found.result is not None), (job.name, matched.message)
+        if found.result is not None:
+            assert sorted(map(tuple, pairs_of(found.result))) == sorted(
+                map(tuple, project.results.links("match", job.alias).tolist())), job.name
+    return project
+
+
+def controls_of(truth, name, rows):
+    return ControlPairs([(int(truth[name][row]), row) for row in rows])
+
+
+def sky_copy(path, truth, names):
+    """Give these comparisons the RA/Dec of the reference as well."""
+    reference = pd.read_csv(path.parent/"ref.csv")
+    for name in names:
+        file = path.parent/"data"/name
+        pd.read_csv(file).assign(ra=reference["ra"].to_numpy()[truth[name]], dec=reference["dec"].to_numpy()[truth[name]]
+                                 ).to_csv(file, index=False)
+
+
+def test_two_catalogs_of_one_file_are_not_saved(window, tmp_path):
+    path, _ = make_job(tmp_path, names=("one",))
+    app = opened(window, path)
+    app.import_loaded([(str(tmp_path/"data"/"one.csv"), {}, app.comparisons[0].catalog)])
+    assert save_session(app, tmp_path/"work.toml") is None and not (tmp_path/"work.toml").exists()
+    assert "same file" in app.status.get() and "one.csv (2)" in app.status.get()
+
+
+@pytest.mark.parametrize("where", ["general", "catalog"])
+def test_matching_uses_the_unit_of_the_alignment(window, tmp_path, where):
+    general = "[align]\ntolerance = 0.00003\ntangent_plane = false\n[match]\nradius_arcsec = 0.2\n"
+    path, _ = make_job(tmp_path, names=("one", "two"), body=general if where == "general" else SETTINGS, extra="" if
+                       where == "general" else "[[catalog]]\nfile = 'data/one.csv'\nalign.tangent_plane = false\n"
+                       "align.tolerance = 0.00003\n")
+    app = opened(window, path)
+    press(app, app.align_all)
+    assert app.last_error is None and app.comparisons[0].alignment.model.unit == "deg"
+    press(app, app.match_all)
+    assert app.last_error is None, app.last_error
+    for found in app.comparisons:
+        assert len(found.result.matches) > 240, found.name
+    saved(app, tmp_path/"work.toml")
+    same_as_run(app, tmp_path/"work.toml")
+    # The plane is that of the fit, whatever the settings say now.
+    app.tan.set(True)
+    press(app, app.match_all)
+    assert len(app.comparisons[0].result.matches) > 240
+
+
+@pytest.mark.parametrize("single", [False, True])
+def test_failed_auto_align_is_saved_as_auto(window, tmp_path, single):
+    path, _ = make_job(tmp_path, names=("few", "one"))
+    file = tmp_path/"data"/"few.csv"
+    pd.read_csv(file).iloc[:30].to_csv(file, index=False)
+    app = opened(window, path)
+    if single:
+        app.select_comparison([e.name for e in app.comparisons].index("few.csv"))
+        press(app, app.align_catalogs, auto=True)
+        app.select_comparison([e.name for e in app.comparisons].index("one.csv"))
+        press(app, app.align_catalogs, auto=True)
+    else:
+        press(app, app.align_all, auto=True)
+    press(app, app.match_all)
+    assert entry(app, "few.csv").align_error and entry(app, "few.csv").result is None
+    saved(app, tmp_path/"work.toml")
+    project = same_as_run(app, tmp_path/"work.toml")
+    assert project.outcomes["align"]["few"].status == "failed"
+
+
+def test_manual_fit_is_saved_with_its_plane(window, tmp_path):
+    path, truth = make_job(tmp_path, names=("one",), body="[align]\ntolerance = 0.1\ntangent_plane = false\n[match]\n"
+                           "radius_arcsec = 0.2\n")
+    app = opened(window, path)
+    app.workspace.controls = controls_of(truth, "one.csv", range(5))
+    app.workspace.refine.set(False)
+    press(app, app.workspace.fit_manual)
+    press(app, app.match)
+    assert app.last_error is None and app.alignment.model.unit == "arcsec"
+    saved(app, tmp_path/"work.toml")
+    same_as_run(app, tmp_path/"work.toml")
+
+
+def test_pairs_drawn_after_the_fit_are_kept(window, tmp_path):
+    path, truth = make_job(tmp_path, names=("one",))
+    app = opened(window, path)
+    app.workspace.controls = controls_of(truth, "one.csv", range(5))
+    app.workspace.refine.set(False)
+    press(app, app.workspace.fit_manual)
+    press(app, app.match_all)
+    saved(app, tmp_path/"work.toml")
+    more = controls_of(truth, "one.csv", range(9))
+    app.workspace.controls = ControlPairs(list(more.pairs))
+    assert changed(app)
+    saved(app, tmp_path/"work.toml")
+    assert not changed(app)
+    same_as_run(app, tmp_path/"work.toml")  # the results are still those of the five pairs
+    again = opened(window, tmp_path/"work.toml")
+    assert again.workspace.controls.pairs == more.pairs and not changed(again)
+    # Fitted again with all of them: Align all repeats that fit, not the one of the file.
+    again.workspace.degree.set("2")
+    again.workspace.refine.set(False)
+    press(again, again.workspace.fit_manual)
+    nine = again.alignment.model.coefficients
+    press(again, again.align_all)
+    np.testing.assert_array_equal(again.alignment.model.coefficients, nine)
+    press(again, again.match_all)
+    saved(again, tmp_path/"work.toml")
+    same_as_run(again, tmp_path/"work.toml")
+
+
+def test_opening_asks_when_the_session_cannot_be_saved(window, tmp_path, monkeypatch):
+    from tkinter import messagebox
+    path, _ = make_job(tmp_path, names=("one",))
+    app = opened(window, path)
+    app.fields["degree"].set("")
+    asked, answer = [], [False]
+    monkeypatch.setattr(messagebox, "askokcancel", lambda title, text, **k: asked.append(text) or answer[0])
+    press(app, open_session, app, path)
+    assert len(asked) == 1 and "Degree" in asked[0] and app.fields["degree"].get() == ""
+    answer[0] = True
+    press(app, open_session, app, path)
+    assert app.fields["degree"].get() == "1"
+
+
+def test_failed_manual_fit_leaves_the_catalog_out(window, tmp_path):
+    path, truth = make_job(tmp_path, names=("one", "two"))
+    sky_copy(path, truth, ["one.csv"])
+    app = opened(window, path)
+    app.select_comparison([e.name for e in app.comparisons].index("one.csv"))
+    app.workspace.controls = controls_of(truth, "one.csv", range(2))
+    press(app, app.workspace.fit_manual)
+    one = entry(app, "one.csv")
+    assert one.align_error and one.status() == "failed"
+    press(app, app.match_all)
+    assert one.result is None and "one.csv: alignment failed" in app.status.get()
+    saved(app, tmp_path/"work.toml")
+    project, _ = job_of(tmp_path/"work.toml")
+    assert project.outcomes["align"]["one"].status == "failed" and project.outcomes["match"]["one"].status == "excluded"
+
+
+def test_matching_on_the_sky_is_saved_as_such(window, tmp_path):
+    path, truth = make_job(tmp_path, names=("one",))
+    sky_copy(path, truth, ["one.csv"])
+    path.write_text(path.read_text().replace("files =", "roles.spatial = 'xy'\nfiles ="))
+    app = opened(window, path)
+    press(app, app.match_all)
+    assert app.comparisons[0].alignment is None and app.comparisons[0].result is not None
+    data = saved(app, tmp_path/"work.toml")
+    assert data["run"]["steps"] == ["align", "match"] and data["match"]["coordinates"] == "sky"
+    project = same_as_run(app, tmp_path/"work.toml")
+    assert project.outcomes["match"]["one"].metrics["coordinates"] == "sky"
+
+
+def test_columns_of_extra_catalogs_are_left_out(window, tmp_path):
+    path, _ = make_job(tmp_path, names=("one", "two"))
+    app = opened(window, path)
+    page = app.combinations
+    page.extra_catalogs["gaia"] = app.comparisons[0].catalog
+    page.specs = [{"name": "k", "expression": "one.mag - ref.mag"}, {"name": "g", "expression": "AVE(gaia.mag, one.mag)"}]
+    page.selection.set("gaia.mag < 20")
+    data = saved(app, tmp_path/"work.toml")
+    assert [c["name"] for c in data["combine"]["columns"]] == ["k"] and "selection" not in data["combine"]
+    assert "gaia" in app.status.get() and "column g" in app.status.get() and "object filter" in app.status.get()
+    summary = job_of(tmp_path/"work.toml")[1]
+    assert summary.ok, str(summary)
+
+
+def test_new_settings_are_saved_after_a_new_alignment(window, tmp_path):
+    path, _ = make_job(tmp_path, names=("one",))
+    app = opened(window, path)
+    press(app, app.align_all)
+    press(app, app.match_all)
+    for align in (app.align_all, app.align_catalogs):
+        press(app, align)
+        assert app.comparisons[0].result is None
+        app.fields["radius"].set("0.5")
+        app.fields["policy"].set("greedy")
+        data = saved(app, tmp_path/"work.toml")
+        assert data["match"] == {"radius_arcsec": .5, "policy": "greedy"} and "match" not in data["catalog"][1]
+        app.fields["radius"].set("0.2")
+        app.fields["policy"].set("unique")
+        press(app, app.match_all)

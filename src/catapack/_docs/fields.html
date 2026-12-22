@@ -316,7 +316,9 @@ be selected. Alternatively use <strong>Add by ID</strong> when visual selection 
 physical file line 12. Use row syntax for duplicate IDs; prefix <code class="docutils literal notranslate"><span class="pre">id:</span></code> for literal
 identifiers beginning with <code class="docutils literal notranslate"><span class="pre">row:</span></code> or <code class="docutils literal notranslate"><span class="pre">id:</span></code>.</p></li>
 <li><p>Choose the manual degree and run <strong>Align from pairs</strong>. Degree 1 requires at least
-three non-collinear controls. Use extra well-spread stars to test consistency.</p></li>
+three non-collinear controls. Use extra well-spread stars to test consistency.
+If the fit fails and the catalog has no earlier alignment, it is left out of the later
+steps until it is aligned.</p></li>
 </ol>
 <p>Controls are confirmed identities, not candidates for automatic RANSAC rejection.
 They are retained. Optional <strong>Refine with other stars</strong> adds nearby stars using

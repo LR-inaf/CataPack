@@ -279,10 +279,11 @@ written and results are in Outcome.result.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.Project.from_loaded">
-<em class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_loaded</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">aligned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.from_loaded" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">from_loaded</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">aligned</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pairs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.from_loaded" title="Link to this definition">¶</a></dt>
 <dd><p>A project on catalogs already in memory, {alias: Catalog with its roles}, that writes nothing.</p>
 <p>aligned gives the alignments already made: {alias: PairAlignment, or the text of
-why it failed}. A catalog whose alignment failed is left out of the other steps.</p>
+why it failed}. A catalog whose alignment failed is left out of the other steps.
+pairs gives {alias: ControlPairs} to use instead of the file named by align.pairs.</p>
 </dd></dl>
 
 <dl class="py property">

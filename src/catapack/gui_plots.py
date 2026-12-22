@@ -679,6 +679,9 @@ class CatalogWorkspace:
             specification = {side: view.spec() for side, view in self.views.items()}
             controls = list(self.controls.pairs)
             refine = self.refine.get()
+            used = {"align.degree": degree, "align.refine": refine, "align.tolerance": tolerance}
+            if ColumnRoles.from_catalog(reference).spatial == "Sky":
+                used["align.tangent_plane"] = left_view.plane is not None
         except (ValueError, KeyError) as exc:
             self.app.status.set(str(exc)); return
         def operation():
@@ -687,11 +690,12 @@ class CatalogWorkspace:
                                   cancel=self.app.cancel_event.is_set)
         def accept(pair):
             self.app.accept_alignment(pair.result, pair.catalog, pair.reference_xy, specs=specification,
-                                      used={"align.degree": degree, "align.refine": refine, "align.tolerance": tolerance})
+                                      used=used, controls=ControlPairs(controls))
             self.last_fit_specs = specification
             self.overlay.set(True)
             self.render()
             self.app.status.set("Manual alignment completed. Inspect the overlay and residuals; with only 3 controls the fit residual is not an independent validation.")
+        self.app.failed_settings = {**used, "align.pairs": ControlPairs(controls)}
         self.app._start("Fitting confirmed control pairs…", operation, accept)
 
     def save_pairs(self):

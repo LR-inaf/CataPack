@@ -494,8 +494,10 @@ or <code class="docutils literal notranslate"><span class="pre">align.max_trials
 <p>A file that you wrote by hand is <strong>never replaced</strong>: the window proposes
 <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;-session.toml</span></code>. A session saved by the window, recognised by its first line, is
 replaced without asking. Closing the window asks to save when something has changed.
-A catalog that was not read from a file must be exported first, and catalogs added only
-in Combination are not saved, with a note. <code class="docutils literal notranslate"><span class="pre">[view]</span></code> holds the page and the catalog
+A catalog that was not read from a file must be exported first; so must one of two
+catalogs read from the same file (two tables of one FITS, for example), because a job
+file names each file once. Catalogs added only in Combination are not saved, nor are the
+columns that use them; a note says so. <code class="docutils literal notranslate"><span class="pre">[view]</span></code> holds the page and the catalog
 shown; it does not change the results, and <code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span></code> ignores it.</p>
 <p><strong>Values of one catalog.</strong> When a profile or a <code class="docutils literal notranslate"><span class="pre">[[catalog]]</span></code> block gives a catalog its
 own <code class="docutils literal notranslate"><span class="pre">align.*</span></code> or <code class="docutils literal notranslate"><span class="pre">match.*</span></code> values, these win over the fields for that catalog, as in
@@ -514,8 +516,9 @@ the values above</strong> drops them.</p>
 <p>The file is a table with the alias of the catalog, and the row, ID and position of the
 star in both catalogs. If a catalog has changed and a star is no longer the same, that
 alignment fails and the message names the row. Saving a session writes <code class="docutils literal notranslate"><span class="pre">align.pairs</span></code> for
-the catalogs that were aligned from their pairs; pairs that were only drawn are kept
-in the file and come back in the window. The catalogs must fit in memory.</p>
+the catalogs that were aligned from their pairs; pairs that were only drawn, or added
+after the fit, are kept in the file and come back in the window. For these catalogs
+<strong>Align all</strong> repeats the last <strong>Align from pairs</strong>. The catalogs must fit in memory.</p>
 </section>
 </section>
 <section id="an-example">

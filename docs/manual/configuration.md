@@ -195,8 +195,10 @@ the window and runs with `catapack run`. It holds:
 A file that you wrote by hand is **never replaced**: the window proposes
 `<name>-session.toml`. A session saved by the window, recognised by its first line, is
 replaced without asking. Closing the window asks to save when something has changed.
-A catalog that was not read from a file must be exported first, and catalogs added only
-in Combination are not saved, with a note. `[view]` holds the page and the catalog
+A catalog that was not read from a file must be exported first; so must one of two
+catalogs read from the same file (two tables of one FITS, for example), because a job
+file names each file once. Catalogs added only in Combination are not saved, nor are the
+columns that use them; a note says so. `[view]` holds the page and the catalog
 shown; it does not change the results, and `catapack run` ignores it.
 
 **Values of one catalog.** When a profile or a `[[catalog]]` block gives a catalog its
@@ -219,8 +221,9 @@ align.refine = true              # add the stars found within align.tolerance
 The file is a table with the alias of the catalog, and the row, ID and position of the
 star in both catalogs. If a catalog has changed and a star is no longer the same, that
 alignment fails and the message names the row. Saving a session writes `align.pairs` for
-the catalogs that were aligned from their pairs; pairs that were only drawn are kept
-in the file and come back in the window. The catalogs must fit in memory.
+the catalogs that were aligned from their pairs; pairs that were only drawn, or added
+after the fit, are kept in the file and come back in the window. For these catalogs
+**Align all** repeats the last **Align from pairs**. The catalogs must fit in memory.
 
 ## An example
 

@@ -48,6 +48,8 @@ residual. The highlight can show a pair outside the ordinary drawing sample.
    identifiers beginning with `row:` or `id:`.
 5. Choose the manual degree and run **Align from pairs**. Degree 1 requires at least
    three non-collinear controls. Use extra well-spread stars to test consistency.
+   If the fit fails and the catalog has no earlier alignment, it is left out of the later
+   steps until it is aligned.
 
 Controls are confirmed identities, not candidates for automatic RANSAC rejection.
 They are retained. Optional **Refine with other stars** adds nearby stars using

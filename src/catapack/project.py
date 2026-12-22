@@ -247,14 +247,16 @@ class Project:
         return project
 
     @classmethod
-    def from_loaded(cls, config, catalogs, *, aligned=None):
+    def from_loaded(cls, config, catalogs, *, aligned=None, pairs=None):
         """A project on catalogs already in memory, {alias: Catalog with its roles}, that writes nothing.
 
         aligned gives the alignments already made: {alias: PairAlignment, or the text of
         why it failed}. A catalog whose alignment failed is left out of the other steps.
+        pairs gives {alias: ControlPairs} to use instead of the file named by align.pairs.
         """
         project = cls.__new__(cls)
         project._setup(config, catalogs, None)
+        project._controls = dict(pairs or {})
         if aligned:
             names = {entry.alias: entry.name for entry in config.comparisons}
             project.outcomes["align"] = {
@@ -274,6 +276,8 @@ class Project:
         self._running = ()
         #: align.auto for every catalog, when align_all was given one.
         self._auto = None
+        #: Control pairs already in memory, {alias: ControlPairs}.
+        self._controls = {}
         self._memory = memory
         self._opened = {}
         self._reference_catalog = None
@@ -372,6 +376,8 @@ class Project:
         values = {p.key: self.config.value(p.key, entry) for p in section(step)}
         if step == "match":
             values["match.coordinates"] = self._coordinates(entry)
+        elif step == "align" and self._auto is not None:
+            values["align.auto"] = self._auto
         return values
 
     def _use_tan(self, entry):
@@ -426,6 +432,9 @@ class Project:
     def _match_unit(self, entry, coordinates):
         if coordinates == "sky":
             return "arcsec"
+        known = self.outcomes.get("align", {}).get(entry.alias) if coordinates == "aligned" else None
+        if known is not None and known.result is not None:  # the plane of the fit, whatever the settings say now
+            return known.result.result.model.unit
         return self._plane_unit(entry) if coordinates == "aligned" else column_roles(self.config.reference).unit
 
     def _match_radius(self, entry, unit):
@@ -690,9 +699,9 @@ class Project:
             values["align.auto"] = values["align.auto"] if auto is None else bool(auto)
             moving = self._read(entry, whole=True)
             if values["align.pairs"]:
-                pair = align_controls(moving, reference, read_pairs(values["align.pairs"], entry.alias, reference, moving),
-                                      use_tan=use_tan, degree=values["align.degree"], refine=values["align.refine"],
-                                      tolerance=tolerance, cancel=cancel)
+                controls = self._controls.get(entry.alias) or read_pairs(values["align.pairs"], entry.alias, reference, moving)
+                pair = align_controls(moving, reference, controls, use_tan=use_tan, degree=values["align.degree"],
+                                      refine=values["align.refine"], tolerance=tolerance, cancel=cancel)
             else:
                 settings = AlignmentSettings(columns, use_tan, options, self.config.value("match.radius_arcsec", entry),
                                              auto=values["align.auto"], max_degree=values["align.max_degree"])
@@ -769,6 +778,7 @@ class Project:
                 moving, upstream = self._calibrated(entry, moving)
             if coordinates == "aligned":
                 aligned, upstream = self._alignment(entry, moving, reference)
+                unit = aligned.result.model.unit
             result = match_pair(reference, moving, coordinates=coordinates, radius=self._match_radius(entry, unit),
                                 unit=unit, policy=values["match.policy"], alpha=values["match.false_matches"]/100,
                                 aligned=aligned, max_candidates=values["match.max_candidates"],
@@ -787,6 +797,8 @@ class Project:
         """The matching of catalogs larger than the working memory: the same pairs, found in blocks."""
         values, coordinates = self._values("match", entry), self._coordinates(entry)
         unit = self._match_unit(entry, coordinates)
+        if coordinates == "aligned":
+            unit = self._saved_model(entry)[0].unit
         radius = self._match_radius(entry, unit)
         if values["match.policy"] == "probabilistic":
             self._needs_memory(entry, "match.policy = 'probabilistic'")
