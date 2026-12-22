@@ -6,26 +6,31 @@ an actually rendered star within a screen-space radius, retaining its source row
 """
 from __future__ import annotations
 
+import tkinter as tk
 from dataclasses import dataclass
 from pathlib import Path
-import tkinter as tk
 from tkinter import filedialog, ttk
 
 import numpy as np
-import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.collections import LineCollection
-from matplotlib.lines import Line2D
-from .gui_navigation import MouseNavigation, GESTURES
-from .gui_help import hint
-from .gui_roles import ColumnRoles
-from .gui_layout import InspectorWorkspace
-from .gui_inspection import display_number, pair_caption, selection_box, clear_artists, reveal_points
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 from .alignment import MAX_DEGREE, AlignmentError, TangentPlane
-from .catalog import Catalog, SkyColumns
-from .manual import ControlPairs, align_from_pairs
+from .gui_help import hint
+from .gui_inspection import (
+    clear_artists,
+    display_number,
+    pair_caption,
+    reveal_points,
+    selection_box,
+)
+from .gui_layout import InspectorWorkspace
+from .gui_navigation import GESTURES, MouseNavigation
+from .gui_roles import ColumnRoles
+from .manual import ControlPairs
+from .pairing import align_controls
 from .tuning import DEFAULT_MAX_DEGREE, distortion_map, select_degree
 
 
@@ -669,48 +674,28 @@ class CatalogWorkspace:
         try:
             self.views = self._read_views()
             degree, tolerance = int(self.degree.get()), float(self.tolerance.get())
-            left_view, right_view = self.views["left"], self.views["right"]
+            left_view = self.views["left"]
+            moving, reference = self.app.right, self.app.left
             specification = {side: view.spec() for side, view in self.views.items()}
             controls = list(self.controls.pairs)
             refine = self.refine.get()
+            used = {"align.degree": degree, "align.refine": refine, "align.tolerance": tolerance}
+            if ColumnRoles.from_catalog(reference).spatial == "Sky":
+                used["align.tangent_plane"] = left_view.plane is not None
         except (ValueError, KeyError) as exc:
             self.app.status.set(str(exc)); return
         def operation():
-            rv = np.flatnonzero(np.isfinite(left_view.fit).all(axis=1))
-            mv = np.flatnonzero(np.isfinite(right_view.fit).all(axis=1))
-            rmap, mmap = {v: i for i, v in enumerate(rv)}, {v: i for i, v in enumerate(mv)}
-            try: mapped = [(rmap[a], mmap[b]) for a, b in controls]
-            except KeyError as exc: raise AlignmentError("A selected control pair has invalid coordinates.") from exc
-            result = align_from_pairs(right_view.fit[mv], left_view.fit[rv], mapped, degree=degree,
-                                      refine=refine, tolerance=tolerance, unit=left_view.unit,
-                                      cancel=self.app.cancel_event.is_set)
-            result.pairs["reference_index"] = rv[result.pairs.reference_index]
-            result.pairs["moving_index"] = mv[result.pairs.moving_index]
-            result.moving_xy = right_view.fit
-            result.model.reference_plane = left_view.plane
-            frame = self.app.right.table.copy()
-            if {"x_aligned", "y_aligned", "ra_aligned", "dec_aligned"} & set(frame):
-                raise AlignmentError("The catalog already contains *_aligned columns. Reload the originals or rename those columns.")
-            values = np.full((len(frame), 2), np.nan); values[mv] = result.model.apply(right_view.fit[mv])
-            frame["x_aligned"], frame["y_aligned"] = values.T
-            sky = self.app.right.sky
-            if left_view.plane:
-                celestial = np.full_like(values, np.nan); celestial[mv] = left_view.plane.unproject(values[mv])
-                frame["ra_aligned"], frame["dec_aligned"] = celestial.T
-                sky = SkyColumns("ra_aligned", "dec_aligned", "icrs")
-            metadata = {**self.app.right.metadata, "plate_transform": result.model.to_dict(),
-                        "manual_alignment": {"views": specification, "degree": degree, "refine": refine, "tolerance": tolerance,
-                          "control_pairs": ControlPairs(controls).to_dict(self.app.left, self.app.right)},
-                        "units": {**self.app.right.metadata.get("units", {}), "x_aligned": left_view.unit, "y_aligned": left_view.unit}}
-            output = Catalog(frame, self.app.right.id_column, sky, self.app.right.source_id, self.app.right.source_rows, metadata)
-            return result, output
-        def accept(value):
-            result, output = value
-            self.app.accept_alignment(result, output, left_view.fit, specs=specification)
+            return align_controls(moving, reference, ControlPairs(controls), use_tan=left_view.plane is not None,
+                                  degree=degree, refine=refine, tolerance=tolerance,
+                                  cancel=self.app.cancel_event.is_set)
+        def accept(pair):
+            self.app.accept_alignment(pair.result, pair.catalog, pair.reference_xy, specs=specification,
+                                      used=used, controls=ControlPairs(controls))
             self.last_fit_specs = specification
             self.overlay.set(True)
             self.render()
             self.app.status.set("Manual alignment completed. Inspect the overlay and residuals; with only 3 controls the fit residual is not an independent validation.")
+        self.app.failed_settings = {**used, "align.pairs": ControlPairs(controls)}
         self.app._start("Fitting confirmed control pairs…", operation, accept)
 
     def save_pairs(self):

@@ -135,7 +135,11 @@ options:
 ## gui
 
 ```text
-usage: catapack gui [-h] [--demo]
+usage: catapack gui [-h] [--demo] [file]
+
+positional arguments:
+  file        Job file (.toml) to open: its catalogs, roles and settings; the
+              results are not read
 
 options:
   -h, --help  show this help message and exit

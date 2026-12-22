@@ -145,7 +145,9 @@ def build_parser():
         match.add_argument(f"--{side}-x",default="x")
         match.add_argument(f"--{side}-y",default="y")
     gui = commands.add_parser("gui", help="Open the CataPack desktop interface")
-    gui.add_argument("--demo", action="store_true", help="Preselect the supplied catalogs in the working directory")
+    given = gui.add_mutually_exclusive_group()
+    given.add_argument("file", nargs="?", help="Job file (.toml) to open: its catalogs, roles and settings; the results are not read")
+    given.add_argument("--demo", action="store_true", help="Preselect the supplied catalogs in the working directory")
     recipe_cmd = commands.add_parser("run-recipe", help="Run a saved, source-bound combination recipe")
     recipe_cmd.add_argument("recipe")
     recipe_cmd.add_argument("output", nargs="?", help="Catalog file, or new directory with --stream")
@@ -319,7 +321,13 @@ def _run(args):
     if args.command == "gui":
         try:
             from .gui import main as gui_main
-            gui_main(demo=args.demo)
+            if args.file is not None:
+                from .config import load_config
+                load_config(args.file)  # what is wrong is said here, not in a window that opens and stays empty
+            gui_main(demo=args.demo, session=args.file)
+        except (CataPackError, OSError) as exc:
+            print(f"catapack: {exc}", file=sys.stderr)
+            return 2
         except ImportError as exc:
             if "tkinter" not in str(exc): raise
             print("The GUI requires Tkinter/Tcl/Tk from your Python distributor (Linux: python3-tk). API and CLI remain available.",file=sys.stderr)

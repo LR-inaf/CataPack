@@ -20,6 +20,7 @@ from catapack import (
 )
 from catapack.alignment import TangentPlane
 from catapack.config import load_config
+from catapack.loading import open_entry
 from catapack.project import Project
 
 SETTINGS = "[align]\ntolerance = 0.1\n[match]\nradius_arcsec = 0.2\n"
@@ -348,3 +349,82 @@ def test_auto_argument_decides_whether_a_tolerance_is_needed(tmp_path):
     path, _ = make_job(tmp_path/"b", "[align]\nauto = true\n", names=("one",))
     with pytest.raises(ConfigError, match="align.tolerance is required"):
         Project.from_config(path).align_all(auto=False)
+
+
+# -- catalogs already loaded -------------------------------------------------------------------
+
+def loaded(path):
+    config = load_config(path)
+    return config, {e.alias: open_entry(e).read() for e in config.catalogs}
+
+
+def test_loaded_catalogs_give_the_results_of_the_files(tmp_path):
+    path, _ = make_job(tmp_path)
+    files, memory = Project.from_config(path), Project.from_loaded(*loaded(path))
+    for step in ("align_all", "match_all"):
+        ours, theirs = getattr(memory, step)(), getattr(files, step)()
+        assert {n: (o.status, o.metrics) for n, o in ours.items()} == {n: (o.status, o.metrics) for n, o in theirs.items()}
+    assert not (tmp_path/"results"/"summary.json").exists()
+    for name, outcome in memory.outcomes["align"].items():
+        saved = PlateTransform.load(tmp_path/"results"/"alignment"/name/"model.json")
+        np.testing.assert_array_equal(outcome.result.result.model.coefficients, saved.coefficients)
+        matches = memory.outcomes["match"][name].result.matches[["left_index", "right_index"]]
+        assert set(map(tuple, matches.to_numpy().tolist())) == links(files, "match", f"{name}.csv")
+
+
+def test_given_alignments_are_used(tmp_path):
+    path, _ = make_job(tmp_path, names=("one", "two"))
+    config, catalogs = loaded(path)
+    first = Project.from_loaded(config, catalogs)
+    first.align_all()
+    again = Project.from_loaded(config, catalogs, aligned={"one": first.outcomes["align"]["one"].result,
+                                                           "two": "no significant pattern"})
+    found = again.match_all()
+    assert found["one.csv"].status == "done" and found["one.csv"].metrics["coordinates"] == "aligned"
+    assert found["two.csv"].status == "excluded"
+    assert found["two.csv"].message == "alignment failed: no significant pattern"
+
+
+def test_problems_are_listed_by_catalog(tmp_path):
+    path, _ = make_job(tmp_path, names=("one", "two"), files="'data/one.csv'",
+                       extra="[[catalog]]\nfile = 'data/two.csv'\nroles.spatial = 'none'\n")
+    project = Project.from_config(path)
+    general, single = project.problems(["align"])
+    assert general == [] and list(single) == ["two"]
+    assert single["two"] == ["no positions to align: set roles.x and roles.y, or roles.ra and roles.dec"]
+    with pytest.raises(ConfigError, match="no positions to align.*: two.csv"):
+        project.check(["align"])
+    path.write_text(path.read_text().split("[[catalog]]\nfiles")[0])
+    assert Project.from_config(path).problems(["align"]) == (["there is no comparison catalog, only the reference"], {})
+
+
+def test_outcome_settings_stay_out_of_the_summary(tmp_path):
+    path, _ = make_job(tmp_path, names=("one",))
+    summary = Project.from_config(path).run(["align"])
+    assert summary.outcomes[0].settings["align.tolerance"] == .1
+    assert "settings" not in summary.to_dict()["outcomes"][0]
+
+
+@pytest.mark.parametrize("separate", [False, True])
+def test_failed_alignment_is_left_out_of_every_later_step(tmp_path, separate):
+    """Also of a matching on the sky, or by ID, that would not use the alignment."""
+    path, _ = make_job(tmp_path, names=("one", "two"), noise=("two",),
+                       extra="[combine]\nlink = 'ids'\noutputs.shift = 'one.mag-ref.mag'\n")
+    reference = pd.read_csv(tmp_path/"ref.csv")
+    for name in ("one", "two"):  # their own RA/Dec too, so that a matching on the sky is possible
+        frame = pd.read_csv(tmp_path/"data"/f"{name}.csv")
+        frame.assign(ra=reference["ra"], dec=reference["dec"]).to_csv(tmp_path/"data"/f"{name}.csv", index=False)
+    path.write_text(path.read_text().replace("files = ", "roles.spatial = 'xy'\nid = 'star'\nfiles = ")
+                    .replace("reference = true", "reference = true\nid = 'name'")
+                    .replace("radius_arcsec = 0.2", "radius_arcsec = 0.2\ncoordinates = 'sky'"))
+    if separate:
+        Project.from_config(path).align_all()
+        found = Project.from_config(path).match_all()
+        combined = Project.from_config(path).combine()
+    else:
+        summary = Project.from_config(path).run(["align", "match", "combine"])
+        found = {o.name: o for o in summary.outcomes if o.step == "match"}
+        combined = summary.outcomes[-1]
+    assert (found["one.csv"].status, found["two.csv"].status) == ("done", "excluded")
+    assert found["two.csv"].message.startswith("alignment failed: ")
+    assert combined.metrics["catalogs"] == ["ref.csv", "one.csv"]

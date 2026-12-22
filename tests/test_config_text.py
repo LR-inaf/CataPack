@@ -91,3 +91,24 @@ def test_manual_page_lists_every_catalog_key():
     page = (Path(__file__).parents[1]/"docs"/"manual"/"configuration.md").read_text(encoding="utf-8")
     for key in [*CATALOG_KEYS, *READ_HELP, *ROLE_HELP]:
         assert f"`{key}" in page, key
+
+
+def test_session_file_has_only_what_is_not_the_default(tmp_path):
+    from dataclasses import replace
+
+    from catapack.config_text import SESSION_START, format_session
+    for name in ("a.csv", "b.csv"):
+        (tmp_path/name).write_text("star,x,y\n1,2,3\n2,3,4\n")
+    path = write(tmp_path, "[align]\ntolerance = 0.2\ndegree = 1\ninitial_tolerance = 3\n[[catalog]]\nfile = 'a.csv'\n"
+                 "reference = true\n[[catalog]]\nfile = 'b.csv'\nalign.degree = 2\n")
+    config = load_config(path)
+    b = config.comparisons[0]
+    config = replace(config, catalogs=(config.reference, replace(b, settings={**b.settings, "align.initial_tolerance": None})))
+    text = format_session(config, view={"catalog": "b.csv"})
+    assert text.startswith(SESSION_START)
+    data = tomllib.loads(text)
+    assert data["align"] == {"tolerance": .2, "initial_tolerance": 3.0} and data["view"] == {"catalog": "b.csv"}
+    assert not {"match", "wcs", "combine", "output", "performance"} & set(data)
+    again = load_config(write(tmp_path, text, "again.toml"))
+    assert again.value("align.degree", again.comparisons[0]) == 2
+    assert again.value("align.initial_tolerance", again.comparisons[0]) is None  # none for this catalog, 3 for the others

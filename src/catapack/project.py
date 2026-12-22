@@ -8,6 +8,7 @@ others; at any time only the reference and one comparison are in memory.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -50,13 +51,16 @@ from .loading import column_roles, estimated_mb, open_entry, sky_columns, use_di
 from .pairing import (
     AlignmentSettings,
     PairAlignment,
+    align_controls,
     align_pair,
     match_pair,
     plane_unit,
+    read_pairs,
+    saved_pairs,
     spatial_columns,
 )
 from .parameters import parameter, section
-from .report import report_text
+from .report import position_notes, report_text
 from .resources import (
     resolve_working_memory,
     set_working_memory,
@@ -95,6 +99,10 @@ class Outcome:
     path: Path | None = None
     #: PairAlignment or MatchResult, only for a project without an output folder.
     result: object = field(default=None, repr=False)
+    #: Values of the parameters that were used.
+    settings: dict = field(default_factory=dict, repr=False)
+    #: The exception of a catalog that failed or was cancelled in this run.
+    error: Exception | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -238,6 +246,24 @@ class Project:
         project._setup(config, {}, "write")
         return project
 
+    @classmethod
+    def from_loaded(cls, config, catalogs, *, aligned=None, pairs=None):
+        """A project on catalogs already in memory, {alias: Catalog with its roles}, that writes nothing.
+
+        aligned gives the alignments already made: {alias: PairAlignment, or the text of
+        why it failed}. A catalog whose alignment failed is left out of the other steps.
+        pairs gives {alias: ControlPairs} to use instead of the file named by align.pairs.
+        """
+        project = cls.__new__(cls)
+        project._setup(config, catalogs, None)
+        project._controls = dict(pairs or {})
+        if aligned:
+            names = {entry.alias: entry.name for entry in config.comparisons}
+            project.outcomes["align"] = {
+                alias: Outcome(names[alias], alias, "align", "failed", found) if isinstance(found, str) else
+                Outcome(names[alias], alias, "align", "done", result=found) for alias, found in aligned.items()}
+        return project
+
     def _setup(self, config, memory, write):
         self.config = config
         #: Results folder (results.Results), or None when nothing is written.
@@ -250,6 +276,8 @@ class Project:
         self._running = ()
         #: align.auto for every catalog, when align_all was given one.
         self._auto = None
+        #: Control pairs already in memory, {alias: ControlPairs}.
+        self._controls = {}
         self._memory = memory
         self._opened = {}
         self._reference_catalog = None
@@ -315,7 +343,14 @@ class Project:
 
     def _inputs(self, entry):
         reference = self.config.reference
-        return {reference.name: self._fingerprint(reference), entry.name: self._fingerprint(entry)}
+        inputs = {reference.name: self._fingerprint(reference), entry.name: self._fingerprint(entry)}
+        if pairs := self.config.value("align.pairs", entry):
+            try:
+                text = saved_pairs(pairs, entry.alias).to_csv(index=False)
+            except AlignmentError:  # the align step reports it
+                text = ""
+            inputs[f"the control pairs of {entry.name}"] = {"sha256": hashlib.sha256(text.encode()).hexdigest()}
+        return inputs
 
     def load(self):
         """Read every catalog once: {name: {"rows": count, "notes": missing-value markers found}}."""
@@ -341,6 +376,8 @@ class Project:
         values = {p.key: self.config.value(p.key, entry) for p in section(step)}
         if step == "match":
             values["match.coordinates"] = self._coordinates(entry)
+        elif step == "align" and self._auto is not None:
+            values["align.auto"] = self._auto
         return values
 
     def _use_tan(self, entry):
@@ -395,6 +432,9 @@ class Project:
     def _match_unit(self, entry, coordinates):
         if coordinates == "sky":
             return "arcsec"
+        known = self.outcomes.get("align", {}).get(entry.alias) if coordinates == "aligned" else None
+        if known is not None and known.result is not None:  # the plane of the fit, whatever the settings say now
+            return known.result.result.model.unit
         return self._plane_unit(entry) if coordinates == "aligned" else column_roles(self.config.reference).unit
 
     def _match_radius(self, entry, unit):
@@ -426,7 +466,25 @@ class Project:
         Every problem is reported at once, in one ConfigError.
         """
         steps, general = (tuple(steps), []) if steps else self.planned_steps()
-        overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
+        problems, notes = self._find_problems(steps, self.config.output["overwrite"] if overwrite is None else overwrite)
+        if problems:
+            lines = [_with_names(text, names) for text, names in problems.items()]
+            raise ConfigError(lines[0] if len(lines) == 1 else
+                              f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
+        return general+[_with_names(text, names) for text, names in notes.items()]
+
+    def problems(self, steps):
+        """What prevents these steps, as check finds it: ([texts on the whole job], {alias: [texts on that catalog]})."""
+        found, _ = self._find_problems(tuple(steps), self.config.output["overwrite"])
+        aliases = {entry.name: entry.alias for entry in self.config.comparisons}
+        single = {}
+        for text, names in found.items():
+            for name in names:
+                single.setdefault(aliases[name], []).append(text)
+        return [text for text, names in found.items() if not names], single
+
+    def _find_problems(self, steps, overwrite):
+        """({problem: [catalog names]}, {note: [catalog names]}) of these steps; no names for the whole job."""
         for step in steps:
             if step not in STEPS:
                 raise ConfigError(f"Unknown step {step!r}" + suggestion(step, STEPS))
@@ -448,17 +506,14 @@ class Project:
         self._plan = (), ()
         if "combine" in steps and not problems:
             _collect(problems, None, self._check_combination)
-        if problems:
-            lines = [_with_names(text, names) for text, names in problems.items()]
-            raise ConfigError(lines[0] if len(lines) == 1 else
-                              f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
-        return general+[_with_names(text, names) for text, names in notes.items()]
+        return problems, notes
 
     def _check_inputs(self, step):
         """Replacing the results of a step must not remove a file that the job reads."""
         read = {entry.path for entry in self.catalogs if entry.path is not None}
         read |= {Path(value) for entry in self.config.comparisons for value in [self.config.value("wcs.initial", entry)]
                  if value not in (None, "header", "columns")}
+        read |= {Path(value) for entry in self.config.comparisons if (value := self.config.value("align.pairs", entry))}
         if "recipe" in self.config.combine:
             read.add(Path(self.config.combine["recipe"]))
         found = {path.resolve() for path in read} & {path.resolve() for path in self.results.files(step)}
@@ -487,7 +542,10 @@ class Project:
     def _check_align(self, entry, planned, notes):
         value = self.config.value
         problems = []
-        if value("align.tolerance", entry) is None:
+        pairs, refine = value("align.pairs", entry), value("align.refine", entry)
+        if pairs and refine and value("align.tolerance", entry) is None:
+            problems.append("align.tolerance is required to refine the fit of align.pairs")
+        if value("align.tolerance", entry) is None and not pairs:
             unit, radius = self._plane_unit(entry), self._auto_radius(entry)
             if radius is None:
                 problems.append(f"align.tolerance is required, in the unit of the reference plane ({unit})"
@@ -495,7 +553,7 @@ class Project:
             elif value("align.initial_tolerance", entry) is None and not self._on_disk(entry):
                 notes.setdefault(f"align.auto starts from {radius:g} {unit} (align.tolerance is not set)",
                                  []).append(entry.name)
-        if value("align.strategy", entry) == "icp":
+        if value("align.strategy", entry) == "icp" and not pairs:
             problems.append("align.strategy = 'icp' needs an initial model, which a job cannot give yet")
         if self.config.reference.roles.get("spatial", "none") == "none":
             problems.append("the reference has no positions: set roles.ra and roles.dec, or roles.x and roles.y")
@@ -503,7 +561,7 @@ class Project:
         if spatial == "none":
             problems.append("no positions to align: set roles.x and roles.y, or roles.ra and roles.dec")
         if (spatial == "sky" and self.config.reference.roles.get("spatial") == "sky"
-                and value("match.radius_arcsec", entry) is None):
+                and value("match.radius_arcsec", entry) is None and not pairs):
             problems.append("match.radius_arcsec is required: it finds the starting pairs of two sky catalogs")
         if problems:
             raise _Problems(problems)
@@ -527,6 +585,8 @@ class Project:
                 problems.append("match.coordinates = 'aligned' needs the align step")
             elif entry.alias not in self.results.failed("align"):
                 self.results.usable("align", entry.alias, self._inputs(entry))
+        elif coordinates == "aligned" and "align" not in planned and entry.alias not in self.outcomes["align"]:
+            problems.append("not aligned yet")
         elif (coordinates == "sky" and self.results is not None and "wcs" not in planned and self._was_run("wcs")
                 and entry.alias not in self.results.failed("wcs")):
             self.results.usable("wcs", entry.alias, self._inputs(entry))
@@ -637,9 +697,15 @@ class Project:
             if values["align.initial_tolerance"] is not None:
                 options["initial_tolerance"] = values["align.initial_tolerance"]
             values["align.auto"] = values["align.auto"] if auto is None else bool(auto)
-            settings = AlignmentSettings(columns, use_tan, options, self.config.value("match.radius_arcsec", entry),
-                                         auto=values["align.auto"], max_degree=values["align.max_degree"])
-            pair = align_pair(self._read(entry, whole=True), reference, settings)
+            moving = self._read(entry, whole=True)
+            if values["align.pairs"]:
+                controls = self._controls.get(entry.alias) or read_pairs(values["align.pairs"], entry.alias, reference, moving)
+                pair = align_controls(moving, reference, controls, use_tan=use_tan, degree=values["align.degree"],
+                                      refine=values["align.refine"], tolerance=tolerance, cancel=cancel)
+            else:
+                settings = AlignmentSettings(columns, use_tan, options, self.config.value("match.radius_arcsec", entry),
+                                             auto=values["align.auto"], max_degree=values["align.max_degree"])
+                pair = align_pair(moving, reference, settings)
             summary = pair.result.summary()
             metrics = {key: summary[key] for key in ("pairs", "degree", "unit", "rms_x", "rms_y", "converged",
                                                      "initialization")}
@@ -662,6 +728,7 @@ class Project:
         columns, priority, roles = spatial_columns(moving.source)
         reference_columns, reference_priority, reference_roles = spatial_columns(reference.source)
         for used, problem in (
+                (values["align.pairs"], "align.pairs"),
                 (values["align.auto"], "align.auto"),
                 (values["align.rejection"] != "clip", f"align.rejection = {values['align.rejection']!r}"),
                 (values["align.initial_tolerance"] is not None, "align.initial_tolerance"),
@@ -711,6 +778,7 @@ class Project:
                 moving, upstream = self._calibrated(entry, moving)
             if coordinates == "aligned":
                 aligned, upstream = self._alignment(entry, moving, reference)
+                unit = aligned.result.model.unit
             result = match_pair(reference, moving, coordinates=coordinates, radius=self._match_radius(entry, unit),
                                 unit=unit, policy=values["match.policy"], alpha=values["match.false_matches"]/100,
                                 aligned=aligned, max_candidates=values["match.max_candidates"],
@@ -729,6 +797,8 @@ class Project:
         """The matching of catalogs larger than the working memory: the same pairs, found in blocks."""
         values, coordinates = self._values("match", entry), self._coordinates(entry)
         unit = self._match_unit(entry, coordinates)
+        if coordinates == "aligned":
+            unit = self._saved_model(entry)[0].unit
         radius = self._match_radius(entry, unit)
         if values["match.policy"] == "probabilistic":
             self._needs_memory(entry, "match.policy = 'probabilistic'")
@@ -889,7 +959,7 @@ class Project:
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         started = time.perf_counter()
         outcome = Outcome("combined", "combined", "combine", "done")
-        reasons = {e.name: self._failure(e, {*self._used("combine", e), *earlier}) for e in self.config.comparisons}
+        reasons = {e.name: self._failure("combine", e, earlier) for e in self.config.comparisons}
         missing = {name: reason for name, reason in reasons.items() if reason is not None}
         entries = self._combined_order([e for e in self.config.comparisons if e.name not in missing])
         settings, upstream = {p.key: self.config.value(p.key) for p in section("combine")}, {}
@@ -1055,13 +1125,7 @@ class Project:
         for entry in self.config.catalogs:
             opened = self._opened.get(entry.alias)
             notes += [f"{entry.name}: {note}" for note in (opened.notes if opened else ())]
-        missing = {}
-        for outcome in outcomes:
-            for name, count in zip((self.config.reference.name, outcome.name),
-                                   outcome.metrics.get("without_position", ())):
-                missing[name] = max(count, missing.get(name, 0))
-        notes += [f"{name}: {count} row{'s have' if count > 1 else ' has'} no position: left out of the pairs, kept in "
-                  "the results" for name, count in missing.items() if count]
+        notes += position_notes(self.config.reference.name, outcomes)
         directory = None if self.results is None else self.results.directory
         if directory is not None:
             notes += self._write_record(previous)
@@ -1225,21 +1289,30 @@ class Project:
         fmt = self.config.output["format"]
         return _SUFFIX.get(fmt, fmt)
 
-    def _failure(self, entry, steps):
-        """Why this catalog is left out: the first of these steps that did not complete, or None."""
-        for step in STEPS:
-            if step not in steps:
+    def _status(self, step, entry):
+        """(status, message) of a step for one catalog, from this object or from the results folder."""
+        if step in self.outcomes:
+            outcome = self.outcomes[step].get(entry.alias)
+            return (outcome.status, outcome.message) if outcome else ("done", "")
+        record = (self.results.done(step) or {}).get(entry.alias) if self.results is not None else None
+        return (record["status"], record["message"]) if record else ("done", "")
+
+    def _failure(self, step, entry, earlier):
+        """Why this catalog is left out of a step, or None: an earlier step that it needs did not complete.
+
+        A failed alignment counts always, also when this step does not use its positions.
+        """
+        steps = {*self._used(step, entry), *earlier}
+        if step != "align" and self._was_run("align") and self._status("align", entry)[0] == "failed":
+            steps.add("align")
+        for name in STEPS:
+            if name not in steps:
                 continue
-            if step in self.outcomes:
-                outcome = self.outcomes[step].get(entry.alias)
-                status, message = (outcome.status, outcome.message) if outcome else ("done", "")
-            else:
-                record = (self.results.done(step) or {}).get(entry.alias) if self.results is not None else None
-                status, message = (record["status"], record["message"]) if record else ("done", "")
+            status, message = self._status(name, entry)
             if status == "excluded":  # its message already names the step that failed
                 return message
             if status != "done":
-                return f"{_NOUNS[step]} {status}: {message}"
+                return f"{_NOUNS[name]} {status}: {message}"
         return None
 
     def _each(self, step, job, overwrite, progress, cancel, earlier):
@@ -1270,7 +1343,7 @@ class Project:
             started = time.perf_counter()
             outcome = Outcome(entry.name, entry.alias, step, "done")
             settings, upstream, work = self._values(step, entry), {}, None
-            reason = self._failure(entry, {*self._used(step, entry), *earlier})
+            reason = self._failure(step, entry, earlier)
             try:
                 if reason is not None:
                     outcome.status, outcome.message = "excluded", reason
@@ -1286,11 +1359,12 @@ class Project:
                         outcome.path = self.results.publish(step, entry.alias, work.write)
                     outcome.metrics, outcome.message = work.metrics, work.message
             except CancelledError as exc:
-                outcome.status, outcome.message = "cancelled", str(exc)
+                outcome.status, outcome.message, outcome.error = "cancelled", str(exc), exc
             except Exception as exc:  # noqa: BLE001 (recorded for this catalog; the others go on)
-                outcome.status, outcome.message = "failed", str(exc) or type(exc).__name__
+                outcome.status, outcome.message, outcome.error = "failed", str(exc) or type(exc).__name__, exc
             outcome.seconds = round(time.perf_counter()-started, 3)
             outcomes[entry.alias] = outcome
+            outcome.settings = settings
             if self.results is not None:
                 self._record(outcome, entry, settings, upstream)
             if progress is not None:
@@ -1392,10 +1466,8 @@ def _named_columns(entry):
                         roles.pos_err_b, roles.pos_err_c) if c]
 
 
-def _memory_entry(name, catalog, given, is_reference):
-    """(CatalogEntry, copy of the catalog carrying its roles) for a catalog given from code."""
-    given = _roles(dict(given), f"roles of {name!r}")
-    saved = catalog.metadata.get("gui_column_roles")
+def catalog_roles(catalog, saved):
+    """The roles of a loaded catalog as in a configuration file; saved is the dictionary of its ColumnRoles, or None."""
     roles = {}
     if saved is not None:
         for key, value in saved.items():
@@ -1410,6 +1482,14 @@ def _memory_entry(name, catalog, given, is_reference):
         roles.update(ra=sky.ra, dec=sky.dec, ra_unit=sky.ra_unit, dec_unit=sky.dec_unit)
         if sky.epoch:
             roles["epoch"] = sky.epoch
+    return roles
+
+
+def _memory_entry(name, catalog, given, is_reference):
+    """(CatalogEntry, copy of the catalog carrying its roles) for a catalog given from code."""
+    given = _roles(dict(given), f"roles of {name!r}")
+    saved, sky = catalog.metadata.get("gui_column_roles"), catalog.sky
+    roles = catalog_roles(catalog, saved)
     columns = [c for c in catalog.table if not str(c).startswith("_catapack") and c != catalog.id_column]
     roles.update(given)
     if saved is None:

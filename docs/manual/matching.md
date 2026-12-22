@@ -133,7 +133,8 @@ invalid positions and candidate limits is documented in the [API](api.rst).
 
 **Match all** matches each comparison to the reference with the selected frame,
 radius and policy. In *Auto* each catalog uses its own alignment when it has one,
-otherwise its original sky positions. A catalog that cannot be matched in the chosen
+otherwise its original sky positions. A catalog whose alignment failed is left out,
+in every frame. A catalog that cannot be matched in the chosen
 frame is reported and the others continue. Radii are remembered separately per
 distance unit, so a session mixing pixel and arcsecond frames uses each stored value.
 

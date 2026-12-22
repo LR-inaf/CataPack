@@ -13,6 +13,8 @@ import textwrap
 from .config_schema import PROPOSED_ROLES, READ_HELP, ROLE_HELP, STEPS
 from .parameters import SECTIONS, section
 
+#: First words of a file saved by the desktop client: only those are replaced without asking.
+SESSION_START = "# CataPack session"
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+\Z")
 _RESERVED = re.compile(r"[\x00-\x1f\x7f']")
 _COLUMN = 44
@@ -187,8 +189,40 @@ def format_config(config, *, base=None, record=False, origins=None):
     return "\n".join(lines) + "\n"
 
 
+def format_session(config, *, view=None, base=None):
+    """The session of the desktop client as a job file: every catalog, and only the values that are not the default."""
+    from . import __version__
+    base = config.path.parent if base is None else base
+    lines = [f"{SESSION_START}, saved by CataPack {__version__}. Saving the session again replaces this file:",
+             "# to edit it by hand, copy it under another name and remove these lines.",
+             "", "format = 1", f"catapack_version = {toml_value(__version__)}", "", "[run]",
+             f"steps = {toml_value(list(config.steps))}"]
+    if config.verbosity != 1:
+        lines.append(f"verbosity = {config.verbosity}")
+    output = {"directory": _relative(config.output["directory"], base), "format": config.output["format"],
+              "overwrite": config.output["overwrite"]}
+    changed = {k: v for k, v in output.items() if v != {"directory": "results", "format": "parquet", "overwrite": False}[k]}
+    tables = {"output": changed}
+    for name in SECTIONS:
+        tables[name] = {p.name: _setting(p.key, config.settings[p.key], base) for p in section(name)
+                        if config.settings.get(p.key) is not None and config.settings[p.key] != p.default}
+    tables["combine"].update({k: _relative(v, base) if k == "recipe" else v for k, v in config.combine.items()})
+    tables["view"] = view or {}
+    for name, values in tables.items():
+        columns = values.pop("columns", [])
+        if values or columns:
+            lines += ["", f"[{name}]", *(f"{_key(k)} = {toml_value(v)}" for k, v in values.items())]
+        for column in columns:
+            lines += ["[[combine.columns]]", *(f"{_key(k)} = {toml_value(v)}" for k, v in column.items())]
+    for catalog in config.catalogs:
+        lines += _catalog_lines(catalog, base, {}, True)
+    return "\n".join(lines)+"\n"
+
+
 def _setting(key, value, base):
-    if key == "wcs.initial" and value not in ("header", "columns"):
+    if value is None:  # an empty text sets an optional parameter to none
+        return ""
+    if (key == "align.pairs" or key == "wcs.initial" and value not in ("header", "columns")):
         return _relative(value, base)
     return value
 

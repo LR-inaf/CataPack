@@ -49,7 +49,12 @@ affine-consensus assumption. Confirmed manual controls use their separate workfl
 
 **Align all** applies the same settings to every comparison, each with its own column
 roles, and continues when one fails: failures are summarised in the status bar and
-marked in the sidebar. **Reset fields** restores the default tolerance, degree,
+marked in the sidebar. **A catalog whose alignment failed is left out of the later steps**
+(matching, WCS and combination, also by ID) until it is aligned; it is named each time.
+Under the results, the totals of all the catalogs are given as median (min; max), as in
+`catapack run`. A catalog with its own values, from an opened
+[job file](configuration.md), uses them instead of the fields: they are listed when it
+is selected. **Reset fields** restores the default tolerance, degree,
 sample, initialization and rejection without touching results. Run **Align catalogs**, then inspect the pair count, RMS, distribution across the
 field, residual vectors and correspondence identities. Converged means that the
 iterative assignment stabilized, not that the astrophysical interpretation is
@@ -100,7 +105,8 @@ into the fields, and the summary line reports the degree, tolerance, residual sc
 pair count and any warnings. Each comparison keeps its own chosen settings: selecting
 another catalog in the sidebar shows that catalog's settings. **Auto-align all** does
 the same for every comparison catalog. **Align catalogs** and **Align all** still use
-the fields exactly as written, so Auto-align results can be fine-tuned and re-run.
+the fields exactly as written, so Auto-align results can be fine-tuned and re-run;
+only in a job opened with `align.auto = true` does **Align all** also choose the settings.
 
 The same procedure is available from Python:
 `catapack.auto_align(moving_xy, reference_xy, tolerance=..., unit=...)` runs the
