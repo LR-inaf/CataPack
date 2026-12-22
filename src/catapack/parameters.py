@@ -154,7 +154,7 @@ PARAMETERS = (
        unit="%", minimum=0, maximum=100, exclusive_minimum=True),
     _p("match", "max_candidates", int, 1_000_000, "Largest number of candidate pairs kept in memory", minimum=1),
     _p("match", "coordinates", str, "auto",
-       "Coordinates compared: auto (the aligned plane after an alignment, otherwise the sky), sky, aligned, "
+       "Coordinates compared: auto (the positions computed last, by align or wcs; otherwise the sky), sky, aligned, "
        "or native (columns already in one common plane)", choices=("auto", "sky", "aligned", "native")),
     # Astrometric calibration (TAN or TAN-SIP).
     _p("wcs", "tolerance", float, None, "Discovery tolerance", unit="arcsec", required=True,

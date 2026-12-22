@@ -143,12 +143,13 @@ def _relative(path, base):
     return text.replace("\\", "/")
 
 
-def format_config(config, *, base=None, record=False):
+def format_config(config, *, base=None, record=False, origins=None):
     """The effective configuration as TOML: every catalog spelled out, each value with its origin.
 
     base is the folder of the text (paths are relative to it; default: that of the
     configuration). With record=True nothing is left to be proposed again: roles that
     were not found are written as '' and the search for missing-value markers is off.
+    origins replaces the comment of some parameters of the general sections.
     """
     from . import __version__
     base = config.path.parent if base is None else base
@@ -168,6 +169,7 @@ def format_config(config, *, base=None, record=False):
         lines += ["", f"[{name}]"]
         for p in section(name):
             origin = "--set" if p.key in config.overrides else "file" if p.key in config.settings else "default"
+            origin = (origins or {}).get(p.key, origin)
             value = config.value(p.key)
             if value is None:
                 lines.append(_line(f"# {p.name} =", f"{origin}: not set"))

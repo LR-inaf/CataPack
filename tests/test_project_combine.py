@@ -180,3 +180,95 @@ def test_combine_in_memory(tmp_path):
     outcome = project.combine()
     assert outcome.status == "done" and abs(outcome.result.table["d"].astype(float)).max() == 0
     assert "d" not in reference.table
+
+
+def with_errors(folder, columns):
+    """Rewrite the catalogs with these columns: mag is noisy by one, two and three hundredths, zz is not a magnitude."""
+    sigmas = {"one": .01, "three": .05, "two": .2}
+    rng = np.random.default_rng(5)
+    for name, sigma in sigmas.items():
+        file = folder/"data"/f"{name}.csv"
+        table = pd.read_csv(file)
+        table = table.assign(mag=table["mag"]+rng.normal(0, sigma, len(table)), emag=sigma, err_v=sigma, aa=1., zz=2.)
+        table["vmag"] = table["mag"]
+        table[["x", "y", *columns]].to_csv(file, index=False)
+
+
+@pytest.mark.parametrize("memory", [4000, 16])
+@pytest.mark.parametrize("columns, expression", [
+    (["mag", "emag"], "WAVE(@F606W)"),
+    (["mag", "zz", "vmag", "err_v"], "WAVE(vmag_[2,3,4])"),
+    (["zz", "aa", "mag", "emag"], "one.mag + C4_2"),
+    (["mag", "emag"], "WAVE(mag_[2,3,4]) > 0"),
+])
+def test_expressions_see_the_columns_in_file_order(tmp_path, columns, expression, memory):
+    """The uncertainty right after a measurement, and C4, mean the same as on the whole catalogs."""
+    path, _ = make_job(tmp_path, combine(f"m = '{expression}'"), extra=BAND, n=1200)
+    with_errors(tmp_path, columns)
+    if memory == 16:
+        for file in [tmp_path/"ref.csv", *(tmp_path/"data").iterdir()]:
+            pd.read_csv(file).assign(comment="c"*6000).to_csv(file, index=False)
+    project = Project.from_config(path, overrides={"performance.working_memory_mb": 4000})
+    project.align_all()
+    project.match_all()
+    more = {"combine.join": "reference"}
+    if memory == 16:  # the text column is read, so that the combination does not fit
+        text = path.read_text().replace("[combine.outputs]\n", "[combine.outputs]\nnote = 'one.comment'\nnote2 = 'two.comment'\n"
+                                        "note3 = 'three.comment'\n")
+        path.write_text(text)
+    project = Project.from_config(path, overrides={"performance.working_memory_mb": memory, **more})
+    outcome = project.combine()
+    assert (outcome.status, outcome.storage) == ("done", "memory" if memory == 4000 else "disk"), outcome
+    files = {"ref": tmp_path/"ref.csv", **{n: tmp_path/"data"/f"{n}.csv" for n in ("one", "three", "two")}}
+    catalogs = {alias: read_catalog(file) for alias, file in files.items()}
+    for alias, catalog in catalogs.items():
+        if alias != "ref":
+            catalog.metadata["gui_column_roles"] = {"magnitude": "mag", "band": "F606W"}
+    linked = AssociationSet.from_links(catalogs, {
+        a: np.array(sorted(links(project, "match", f"{a}.csv"))) for a in ("one", "three", "two")})
+    expected = CombinationRecipe([{"name": "m", "expression": expression}]).execute(linked).catalog.table
+    folder = project.results.folder("combine")
+    table = combined(project) if memory == 4000 else pd.concat(
+        [read_catalog(p).table for p in sorted((folder/"combined").glob("*.parquet"))], ignore_index=True)
+    assert ("m_ERR" in expected) == ("m_ERR" in table) == (">" not in expression and "C4" not in expression)
+    for column in [c for c in ("m", "m_ERR") if c in expected]:
+        np.testing.assert_allclose(table[column].astype(float), expected[column].astype(float))
+
+
+@pytest.mark.parametrize("outputs, more", [
+    ("m = 'mag_2'", ""), ("m = 'mag_3 - mag_1'", ""), ("m = 'mag_[2]'", ""), ("m = 'NS'", ""),
+    ("m = 'IN1_[2,3]'", ""), ("m = 'mag'", "selection = '1 && 2'"), ("m = 'mag'", "selection = '!(4)'"),
+])
+def test_every_use_of_catalog_numbers_with_an_excluded_catalog(tmp_path, outputs, more):
+    if outputs == "m = 'mag'":
+        outputs = "m = 'AVE(mag)'"
+    project, _ = ready(tmp_path, combine(outputs, more), noise=("one",))
+    outcome = project.combine()
+    assert outcome.status == "failed" and "by number" in outcome.message and "one.csv" in outcome.message, outcome
+    # The same expressions work when nothing is excluded.
+    path = tmp_path/"complete"
+    path.mkdir()
+    project, _ = ready(path, combine(outputs, more))
+    assert project.combine().status == "done"
+
+
+@pytest.mark.parametrize("expression", ["one.mag_2 + 1", "IN2", "N_PRESENT", "three.mag*2"])
+def test_a_number_in_a_name_is_not_a_catalog_number(tmp_path, expression):
+    path, _ = make_job(tmp_path, combine(f"m = '{expression}'"), extra=BAND, noise=("two",))
+    for name in ("one", "three", "two"):
+        file = tmp_path/"data"/f"{name}.csv"
+        pd.read_csv(file).assign(mag_2=20.).to_csv(file, index=False)
+    project = Project.from_config(path)
+    project.align_all()
+    project.match_all()
+    outcome = project.combine()
+    assert outcome.status == "done" and "two.csv" in outcome.message, outcome
+
+
+def test_numbers_are_recognised_without_reading_the_catalogs():
+    """When an excluded catalog cannot be read, the text of the expressions decides."""
+    from catapack.project import _names_numbers
+    for text in ("mag_2", "AVE(mag_[1,3])", "NS + 1"):
+        assert _names_numbers(CombinationRecipe([{"name": "m", "expression": text}])), text
+    assert _names_numbers(CombinationRecipe([{"name": "m", "expression": "mag"}], "1 && 2"))
+    assert not _names_numbers(CombinationRecipe([{"name": "m", "expression": "one.mag - 2.5"}], "one.mag < f.m2"))

@@ -160,6 +160,8 @@ class ExpressionPlan:
         self.associations = associations
         self.aliases = list(associations.catalogs)
         self.references = set()
+        #: True when the expression depends on the position of the catalogs (mag_2, mag_[1,3], NS, "1 && 2").
+        self.uses_numbers = False
         self.warnings = []
         self.error_map = {}
         for alias, cat in associations.catalogs.items():
@@ -240,12 +242,22 @@ class ExpressionPlan:
             return "Int64"
         return "float64"
 
+    def _columns(self, alias):
+        """Column names of the source of a catalog, in its order, even when only some were read."""
+        known = getattr(self.associations, "columns", None)
+        return list(known[alias] if known else self.associations.catalogs[alias].table.columns)
+
+    def _numbers(self, text):
+        self.uses_numbers = True
+        return file_numbers(text, len(self.aliases))
+
     def _presence_atoms(self, node):
         # In legacy logical expressions, a bare integer means membership in
         # that numbered catalog, not a truthy constant. Numeric thresholds
         # inside comparisons/arithmetic remain ordinary numbers.
         if node[0] == "number":
             number = node[1]
+            self.uses_numbers = True
             if not number.is_integer() or not 1 <= number <= len(self.aliases):
                 raise CombinationError("A bare presence filter number must name an existing catalog (1-based).")
             return ("presence", 1, (self.aliases[int(number)-1],))
@@ -258,7 +270,7 @@ class ExpressionPlan:
     def _range(self, text):
         found = re.fullmatch(r"(.*?)(?:_\[([0-9,\-]+)\])?", text, re.S)
         if found[2]:
-            return found[1], file_numbers(found[2], len(self.aliases)), True
+            return found[1], self._numbers(found[2]), True
         return found[1], list(range(1, len(self.aliases)+1)), False
 
     def _band(self, text):
@@ -378,10 +390,11 @@ class ExpressionPlan:
 
     def _symbol(self, text):
         if text in ("ID", "NS", "N_PRESENT"):
+            self.uses_numbers |= text == "NS"
             return ("special", text)
         presence = re.fullmatch(r"IN(\d+)(?:_\[([0-9,\-]+)\])?", text, re.I)
         if presence:
-            numbers = file_numbers(presence[2], len(self.aliases)) if presence[2] else list(range(1, len(self.aliases)+1))
+            numbers = self._numbers(presence[2]) if presence[2] else list(range(1, len(self.aliases)+1))
             threshold = int(presence[1])
             if threshold < 1 or threshold > len(numbers):
                 raise CombinationError(f"Invalid presence threshold in {text!r}.")
@@ -392,19 +405,19 @@ class ExpressionPlan:
         match = re.fullmatch(r"(.+)_\[([0-9,\-]+)\]", text)
         explicit = False
         if match:
-            label, numbers, explicit = match[1], file_numbers(match[2], len(self.aliases)), True
+            label, numbers, explicit = match[1], self._numbers(match[2]), True
         else:
             # Exact physical names take precedence over a numeric suffix.
             exact = any(text in c.table for c in self.associations.catalogs.values())
             match = re.fullmatch(r"(.+)_(\d+)", text) if not exact else None
             if match:
-                label, numbers, explicit = match[1], file_numbers(match[2], len(self.aliases)), True
+                label, numbers, explicit = match[1], self._numbers(match[2]), True
             else:
                 label, numbers = text, list(range(1, len(self.aliases)+1))
         nodes = []
         for number in numbers:
             alias = self.aliases[number-1]
-            columns = list(self.associations.catalogs[alias].table.columns)
+            columns = self._columns(alias)
             ordinal = re.fullmatch(r"C(\d+)", label)
             if ordinal:
                 n = int(ordinal[1])
@@ -459,10 +472,13 @@ class ExpressionPlan:
                 # Legacy convention: an uncertainty column right after the measurement, if it is named like one.
                 for item in self.flatten(values):
                     if item[0] == "column" and (item[1], item[2]) not in self.error_map:
-                        columns = list(self.associations.catalogs[item[1]].table)
+                        columns = self._columns(item[1])
                         index = columns.index(item[2])+1
                         if index < len(columns) and error_like(item[2], columns[index]):
                             self.error_map[(item[1], item[2])] = (item[1], columns[index])
+            if name in WEIGHTED:  # the weights are read even when the result carries no uncertainty
+                for item in self.flatten(values):
+                    self.references.update(self.error_map[k] for k in self._differentiable(item) or () if k in self.error_map)
             return (kind, name, values, errors)
         return node
 

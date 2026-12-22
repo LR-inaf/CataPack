@@ -71,8 +71,6 @@ RECORD_FILE, SUMMARY_FILE = "catapack-run.toml", "summary.json"
 _RECORD_START = "# Effective configuration of "
 #: Step whose pairs link the catalogs, for each value of combine.link.
 _LINKS = {"matching": "match", "alignment": "align"}
-#: Steps whose failures leave a catalog out of a step.
-_EARLIER = {"align": (), "wcs": (), "match": ("align", "wcs"), "combine": ("align", "wcs", "match")}
 _NOUNS = {"align": "alignment", "match": "matching", "wcs": "WCS step", "combine": "combination"}
 _SUFFIX = {"hdf5": "h5"}
 
@@ -222,6 +220,8 @@ class Project:
         self.results = Results(config.output["directory"]) if write else None
         #: {step: {alias: Outcome}} of the steps run by this object.
         self.outcomes = {}
+        #: Steps of the current run before and after the one being checked or run.
+        self._plan = (), ()
         self._memory = memory
         self._opened = {}
         self._reference_catalog = None
@@ -302,7 +302,10 @@ class Project:
     # -- settings ----------------------------------------------------------------------------
 
     def _values(self, step, entry):
-        return {p.key: self.config.value(p.key, entry) for p in section(step)}
+        values = {p.key: self.config.value(p.key, entry) for p in section(step)}
+        if step == "match":
+            values["match.coordinates"] = self._coordinates(entry)
+        return values
 
     def _use_tan(self, entry):
         return (self.config.value("align.tangent_plane", entry)
@@ -318,15 +321,31 @@ class Project:
             return sky.ra_unit if sky.ra_unit == sky.dec_unit else "native"
         return roles.unit
 
-    def _coordinates(self, entry, planned=()):
-        """Coordinates compared by the matching: auto is the aligned plane once an alignment exists, else the sky."""
+    def _coordinates(self, entry):
+        """Coordinates compared by the matching: auto takes the positions computed last, by align or by wcs."""
         value = self.config.value("match.coordinates", entry)
         if value != "auto":
             return value
-        return "aligned" if "align" in planned or self._was_run("align") else "sky"
+        done = list(self.outcomes) if self.results is None else self.results.order()
+        done = [step for step in done if step not in self._plan[0] and self._was_run(step)]
+        last = next((step for step in reversed([*done, *self._plan[0]]) if step in ("align", "wcs")), None)
+        return "aligned" if last == "align" else "sky"
 
     def _was_run(self, step):
-        return step in self.outcomes or (self.results is not None and self.results.done(step) is not None)
+        """True when a step has results, in this object or in the folder, that this run is not going to replace."""
+        return step not in self._plan[1] and (
+            step in self.outcomes or (self.results is not None and self.results.done(step) is not None))
+
+    def _used(self, step, entry):
+        """Earlier steps whose results this step reads."""
+        if step == "match":
+            coordinates = self._coordinates(entry)
+            if coordinates == "sky" and ("wcs" in self._plan[0] or self._was_run("wcs")):
+                return ("wcs",)
+            return ("align",) if coordinates == "aligned" else ()
+        if step == "combine":
+            return tuple(_LINKS[link] for link in (self.config.value("combine.link"),) if link in _LINKS)
+        return ()
 
     def _match_unit(self, entry, coordinates):
         if coordinates == "sky":
@@ -367,9 +386,13 @@ class Project:
             if step not in STEPS:
                 raise ConfigError(f"Unknown step {step!r}" + suggestion(step, STEPS))
         problems, notes = {}, {}
+        if self.results is not None and overwrite:
+            for step in steps:
+                _collect(problems, None, self._check_inputs, step)
         if not self.config.comparisons:
             problems["there is no comparison catalog, only the reference"] = []
         for i, step in enumerate(steps):
+            self._plan = steps[:i], steps[i+1:]
             if self.results is not None:
                 _collect(problems, None, self.results.protect, step, overwrite=overwrite)
             if step == "combine" and self._recipe() is None:
@@ -377,6 +400,7 @@ class Project:
                 continue
             for entry in self.config.comparisons:
                 _collect(problems, entry.name, getattr(self, f"_check_{step}"), entry, steps[:i], notes)
+        self._plan = (), ()
         if "combine" in steps and not problems:
             _collect(problems, None, self._check_combination)
         if problems:
@@ -384,6 +408,36 @@ class Project:
             raise ConfigError(lines[0] if len(lines) == 1 else
                               f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
         return general+[_with_names(text, names) for text, names in notes.items()]
+
+    def _check_inputs(self, step):
+        """Replacing the results of a step must not remove a file that the job reads."""
+        read = {entry.path for entry in self.catalogs if entry.path is not None}
+        read |= {Path(value) for entry in self.config.comparisons for value in [self.config.value("wcs.initial", entry)]
+                 if value not in (None, "header", "columns")}
+        if "recipe" in self.config.combine:
+            read.add(Path(self.config.combine["recipe"]))
+        found = {path.resolve() for path in read} & {path.resolve() for path in self.results.files(step)}
+        if found:
+            raise ConfigError(f"{', '.join(sorted(map(str, found)))} is an input of this job, and running the {step} "
+                              "step again would remove it: choose another output folder")
+
+    def _note_settings(self, step, entry, notes):
+        """Note the settings that changed since the saved results that this step uses, and those they come from."""
+        for used in self._used(step, entry):
+            if used in self._plan[0] or used in self.outcomes or self.results is None:
+                continue
+            record = (self.results.done(used) or {}).get(entry.alias)
+            pending = [(used, record)] if record else []
+            while pending:
+                name, record = pending.pop()
+                for key, before in record["settings"].items():
+                    now = self.config.value(key, entry)
+                    if now != before and (key, now) != ("match.coordinates", "auto"):
+                        before, now = ("not set" if value is None else value for value in (before, now))
+                        text = f"the saved {_NOUNS[name]} was made with {key} = {before} (now {now})"
+                        notes.setdefault(text, []).append(entry.name)
+                pending += [(name, found) for name in record["upstream"]
+                            if (found := (self.results.done(name) or {}).get(entry.alias))]
 
     def _check_align(self, entry, planned, notes):
         value = self.config.value
@@ -405,7 +459,7 @@ class Project:
             raise _Problems(problems)
 
     def _check_match(self, entry, planned, notes):
-        coordinates = self._coordinates(entry, planned)
+        coordinates = self._coordinates(entry)
         reference = self.config.reference
         problems = []
         placed = sky_columns(entry) or "wcs" in planned or self._was_run("wcs")
@@ -422,15 +476,11 @@ class Project:
             if self.results is None or self.results.done("align") is None:
                 problems.append("match.coordinates = 'aligned' needs the align step")
             elif entry.alias not in self.results.failed("align"):
-                record = self.results.usable("align", entry.alias, self._inputs(entry))
-                now = self._values("align", entry)
-                for key, before in record["settings"].items():
-                    if key in now and now[key] != before:
-                        text = f"the saved alignment was made with {key} = {before} (now {now[key]})"
-                        notes.setdefault(text, []).append(entry.name)
+                self.results.usable("align", entry.alias, self._inputs(entry))
         elif (coordinates == "sky" and self.results is not None and "wcs" not in planned and self._was_run("wcs")
                 and entry.alias not in self.results.failed("wcs")):
             self.results.usable("wcs", entry.alias, self._inputs(entry))
+        self._note_settings("match", entry, notes)
         if not problems:
             self._match_radius(entry, self._match_unit(entry, coordinates))
         if problems:
@@ -489,6 +539,7 @@ class Project:
             raise ConfigError(f"combine.link = {link!r} needs the {step} step")
         if entry.alias not in self.results.failed(step):
             self.results.usable(step, entry.alias, self._inputs(entry))
+        self._note_settings("combine", entry, notes)
 
     def _check_combination(self):
         """The expressions name columns that the catalogs have."""
@@ -775,7 +826,7 @@ class Project:
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         started = time.perf_counter()
         outcome = Outcome("combined", "combined", "combine", "done")
-        reasons = {e.name: self._failure(e, set(_EARLIER["combine"]) | set(earlier)) for e in self.config.comparisons}
+        reasons = {e.name: self._failure(e, {*self._used("combine", e), *earlier}) for e in self.config.comparisons}
         missing = {name: reason for name, reason in reasons.items() if reason is not None}
         entries = self._combined_order([e for e in self.config.comparisons if e.name not in missing])
         settings, upstream = {p.key: self.config.value(p.key) for p in section("combine")}, {}
@@ -801,7 +852,8 @@ class Project:
                     continue
             self.results.record("combine", outcome.alias, status=outcome.status, message=outcome.message, inputs=inputs,
                                 settings=settings, upstream=upstream, storage=outcome.storage, name=outcome.name,
-                                metrics=outcome.metrics, seconds=outcome.seconds, excluded=missing)
+                                metrics=outcome.metrics, seconds=outcome.seconds, excluded=missing,
+                                recipe=self._recipe().to_dict())
         return outcome
 
     def _combine_entries(self, outcome, entries, missing, upstream, cancel):
@@ -809,11 +861,13 @@ class Project:
         if len(entries) < 2:
             raise CataPackError(f"no comparison completed the earlier steps ({why})")
         recipe, reference = self._recipe(), entries[0].alias
-        if missing and _uses_numbers(recipe):
+        if missing and self._uses_numbers(recipe):
             raise CataPackError("the expressions name catalogs by number, and the numbers change without the excluded "
                                 f"catalogs ({why}): use their aliases, or remove those catalogs from the job")
+        empty = {e.alias: self._empty(e) for e in entries}
+        columns = {alias: list(catalog.table) for alias, catalog in empty.items()}
         try:
-            needed = recipe.inspect(self._unlinked({e.alias: self._empty(e) for e in entries}))
+            needed = recipe.inspect(self._unlinked(empty))
         except CombinationError as exc:
             raise CataPackError(f"{exc} Excluded catalogs: {why}" if missing else str(exc)) from exc
         needed = needed["required_columns"]
@@ -833,12 +887,13 @@ class Project:
                                     f"set performance.working_memory_mb = {math.ceil(size)} or more, or change it.")
             outcome.storage = "disk"
             outcome.path = self.results.publish("combine", None, lambda folder: self._combine_on_disk(
-                folder, outcome, recipe, entries, needed, pairs, cancel))
+                folder, outcome, recipe, entries, needed, columns, pairs, cancel))
         else:
             catalogs = {e.alias: self._memory[e.alias] if self._memory else self._open(e).read(needed[e.alias])
                         for e in entries}
             linked = (AssociationSet.from_ids(catalogs, reference=reference, join=join) if link == "ids" else
                       AssociationSet.from_links(catalogs, pairs, reference=reference, join=join))
+            linked.columns = columns
             result = recipe.execute(linked, cancel=cancel)
             outcome.metrics.update(objects=len(result.catalog), columns=[c["name"] for c in recipe.columns],
                                    warnings=result.catalog.metadata["warnings"])
@@ -853,7 +908,15 @@ class Project:
         if missing:
             outcome.message = f"without {why}"
 
-    def _combine_on_disk(self, folder, outcome, recipe, entries, needed, pairs, cancel):
+    def _uses_numbers(self, recipe):
+        """True when an expression names catalogs by position in the whole job, as mag_2, mag_[1,3] or NS."""
+        try:
+            catalogs = {e.alias: self._empty(e) for e in self._combined_order(self.config.comparisons)}
+            return recipe.inspect(self._unlinked(catalogs))["uses_catalog_numbers"]
+        except CataPackError:  # an excluded catalog cannot be read: judge from the text, cautiously
+            return _names_numbers(recipe)
+
+    def _combine_on_disk(self, folder, outcome, recipe, entries, needed, columns, pairs, cancel):
         """The combination of columns larger than the working memory: the same table, in parts."""
         work = folder/"work"
         stores = {e.alias: DiskCatalog.create(_Selected(self._open(e), needed[e.alias]), work/e.alias, cancel=cancel)
@@ -862,6 +925,7 @@ class Project:
         links = {alias: _SavedLinks(rows, stores[reference], stores[alias]) for alias, rows in pairs.items()}
         linked = DiskAssociations.from_matches(stores, links, work/"links", reference=reference,
                                                join=self.config.value("combine.join"), cancel=cancel)
+        linked.columns = columns
         (folder/"combined").mkdir()
         rows, warnings = 0, []
         for number, block in enumerate(linked.combine(recipe, cancel=cancel)):
@@ -919,15 +983,22 @@ class Project:
         outcomes = []
         with self._performance():
             for i, step in enumerate(steps):
-                outcomes += run[step](overwrite, progress, cancel, steps[:i]).values()
+                self._plan = steps[:i], steps[i+1:]
+                try:
+                    outcomes += run[step](overwrite, progress, cancel, steps[:i]).values()
+                finally:
+                    self._plan = (), ()
         for entry in self.config.catalogs:
             opened = self._opened.get(entry.alias)
             notes += [f"{entry.name}: {note}" for note in (opened.notes if opened else ())]
         directory = None if self.results is None else self.results.directory
         if directory is not None:
-            notes += self._write_record(previous, steps)
+            notes += self._write_record(previous)
+            if not _is_summary(directory/SUMMARY_FILE):
+                notes.append(f"{directory/SUMMARY_FILE} was not written by CataPack: it is kept, and this run has no "
+                             f"{SUMMARY_FILE}.")
         summary = RunSummary(outcomes, notes, directory)
-        if directory is not None:
+        if directory is not None and _is_summary(directory/SUMMARY_FILE):
             text = json.dumps(summary.to_dict(), indent=2, ensure_ascii=False)
             _replace_text(directory/SUMMARY_FILE, text+"\n")
         return summary
@@ -943,58 +1014,134 @@ class Project:
         path = Path(path)
         if path.exists():
             raise FileExistsError(path)
-        _replace_text(path, self._record_text(path.parent.resolve(), self.config.steps))
+        _replace_text(path, self._record_text(path.parent.resolve(), self.config))
 
-    def _record_text(self, base, steps):
+    def _record_text(self, base, config, origins=None):
         if self._memory:
             raise ConfigError("Catalogs given from code have no file to name in a configuration.")
         catalogs = []
         with self._performance():
             notes = [f"Working memory: {resolve_working_memory():.0f} MiB."]
-        for entry in self.config.catalogs:
+        for entry in config.catalogs:
             opened = self._opened.get(entry.alias)
-            read, origins = dict(entry.read), dict(entry.origins)
+            read, sources = dict(entry.read), dict(entry.origins)
             if opened is not None and opened.null_values:
                 before = read.get("null_values") or {}
                 read["null_values"] = opened.null_values
-                origins.update({f"read.null_values.{column}": "found in the data"
+                sources.update({f"read.null_values.{column}": "found in the data"
                                 for column, values in opened.null_values.items() if values != before.get(column)})
             blocks = [step for step, found in self.outcomes.items()
                       if entry.alias in found and found[entry.alias].storage == "disk"]
             extra = (f"processed in blocks, with the data on disk ({', '.join(blocks)})",) if blocks else ()
-            catalogs.append(replace(entry, read=read, origins=origins, notes=(*entry.notes, *extra)))
-        config = replace(self.config, catalogs=tuple(catalogs), steps=tuple(steps), steps_given=True,
-                         notes=(*self.config.notes, *notes))
-        return format_config(config, base=base, record=True)
+            catalogs.append(replace(entry, read=read, origins=sources, notes=(*entry.notes, *extra)))
+        config = replace(config, catalogs=tuple(catalogs), steps_given=True, notes=(*config.notes, *notes))
+        return format_config(config, base=base, record=True, origins=origins)
+
+    def _saved_steps(self):
+        """(steps, out of date): the steps of the folder in the order they were run.
+
+        A step is out of date when what it was made from has changed since, or was done
+        again. One whose failures the later steps did not see is left out of both.
+        """
+        entries = {entry.alias: entry for entry in self.config.comparisons}
+        order, steps, stale = self.results.order(), [], []
+        done = {step: self.results.done(step) for step in order}
+
+        def current(step, alias, token):
+            return step in steps and done[step].get(alias, {}).get("token") == token
+
+        def fresh(step):
+            for alias, record in done[step].items():
+                if step == "combine":
+                    links = [(name, *item) for name, tokens in record["upstream"].items() for item in tokens.items()]
+                    named = {entry.name for entry in self.config.catalogs}
+                    if ({*record["inputs"], *record["excluded"]} != named or self._recipe() is None
+                            or record["recipe"] != json.loads(json.dumps(self._recipe().to_dict()))):
+                        return False
+                    inputs = {entry.name: self._fingerprint(entry) for entry in self.config.catalogs
+                              if entry.name in record["inputs"]}
+                elif alias in entries and record["status"] == "done":
+                    links = [(name, alias, token) for name, token in record["upstream"].items()]
+                    inputs = self._inputs(entries[alias])
+                else:
+                    continue
+                if record["inputs"] != inputs or not all(current(*link) for link in links):
+                    return False
+            return True
+        for step in order:
+            (steps if fresh(step) else stale).append(step)
+
+        def completed(step):
+            if step == "combine":
+                return {alias for alias, e in entries.items() if e.name in done[step]["combined"]["inputs"]}
+            return {alias for alias, record in done[step].items() if record["status"] == "done"}
+        steps = [step for i, step in enumerate(steps)
+                 if not any(set(self.results.failed(step)) & completed(later) for later in steps[i+1:])]
+        return steps, stale
+
+    def _as_run(self, steps):
+        """(configuration, origins) with the settings that the saved results of these steps were made with."""
+        config, comparisons = self.config, self.config.comparisons
+        records = {step: self.results.done(step) for step in steps}
+        settings, overrides, origins = dict(config.settings), dict(config.overrides), {}
+        own = {entry.alias: (dict(entry.settings), dict(entry.origins)) for entry in config.catalogs}
+        for key in [p.key for step in steps for p in section(step)]:
+            step = key.partition(".")[0]
+            used = {}
+            for entry in comparisons:
+                record = records[step].get("combined" if step == "combine" else entry.alias)
+                used[entry.alias] = (record["settings"] if record else {}).get(key, config.value(key, entry))
+            if all(used[entry.alias] == config.value(key, entry) for entry in comparisons):
+                continue
+            overrides.pop(key, None)
+            settings.pop(key, None)
+            origins[key] = "as run"
+            values = list(used.values())
+            common = None if None in values else max(values, key=values.count)
+            if common is not None:
+                settings[key] = common
+            for alias, value in used.items():
+                own[alias][0].pop(key, None)
+                if value != common:
+                    own[alias][0][key], own[alias][1][key] = value, "as run"
+        catalogs = tuple(replace(entry, settings=own[entry.alias][0], origins=own[entry.alias][1])
+                         for entry in config.catalogs)
+        return replace(config, steps=tuple(steps), settings=settings, overrides=overrides, catalogs=catalogs), origins
 
     def _previous_record(self):
-        """The record left by an earlier run in the results folder, as (steps, files), or None."""
+        """The catalog files of the record left by an earlier run in the results folder, or None."""
         if self.results is None:
             return None
         path = self.results.directory/RECORD_FILE
         try:
             raw = tomllib.loads(path.read_text(encoding="utf-8"))
-            return raw["run"]["steps"], {(path.parent/c["file"]).resolve() for c in raw["catalog"]}
+            return {(path.parent/c["file"]).resolve() for c in raw["catalog"]}
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
-    def _write_record(self, previous, steps):
+    def _write_record(self, previous):
         """Write catapack-run.toml in the results folder; return notes."""
         if self._memory:
             return []
         path, notes = self.results.directory/RECORD_FILE, []
         if previous is not None:
-            before, now = previous[1], {entry.path.resolve() for entry in self.config.catalogs}
+            before, now = previous, {entry.path.resolve() for entry in self.config.catalogs}
             changes = [f"{word} {_relative(file, self.config.path.parent)}" for word, files in (
                 ("added", now-before), ("removed", before-now)) for file in sorted(files)]
             if changes:
                 notes.append(f"The catalogs differ from those of the previous run in this folder: {', '.join(changes)}.")
-            steps = [*(s for s in previous[0] if s not in steps and self.results.done(s) is not None), *steps]
-        if path.resolve() == self.config.path:
-            return notes  # the job run is this record
-        if path.exists() and not path.read_text(encoding="utf-8", errors="replace").startswith(_RECORD_START):
+        steps, stale = self._saved_steps()
+        if stale:
+            notes.append(f"The results of {', '.join(stale)} in this folder are out of date (they come from earlier "
+                         f"results, files or settings): run them again. {RECORD_FILE} leaves them out.")
+        before = path.read_text(encoding="utf-8", errors="replace") if path.exists() else None
+        if before is not None and not before.startswith(_RECORD_START):
             return [*notes, f"{path} was not written by CataPack: it is kept, and this run has no {RECORD_FILE}."]
-        _replace_text(path, self._record_text(path.parent, steps))
+        config, origins = self._as_run(steps)
+        text = self._record_text(path.parent, config, origins)
+        if path.resolve() == self.config.path and tomllib.loads(before) == tomllib.loads(text):
+            return notes  # the job run is this record: keep its comments
+        _replace_text(path, text)
         return notes
 
     # -- the loop over the comparisons -------------------------------------------------------
@@ -1041,13 +1188,14 @@ class Project:
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         if self.results is not None:
             self.results.begin(step, overwrite=overwrite)
+        self.outcomes.pop(step, None)  # the steps are kept in the order they were run
         outcomes = self.outcomes[step] = {}
         entries = self.config.comparisons
         for i, entry in enumerate(entries, 1):
             started = time.perf_counter()
             outcome = Outcome(entry.name, entry.alias, step, "done")
             settings, upstream, work = self._values(step, entry), {}, None
-            reason = self._failure(entry, set(_EARLIER[step]) | set(earlier))
+            reason = self._failure(entry, {*self._used(step, entry), *earlier})
             try:
                 if reason is not None:
                     outcome.status, outcome.message = "excluded", reason
@@ -1082,6 +1230,16 @@ class Project:
         self.results.record(outcome.step, outcome.alias, status=outcome.status, message=outcome.message,
                             inputs=inputs, settings=settings, upstream=upstream, storage=outcome.storage,
                             name=outcome.name, metrics=outcome.metrics, seconds=outcome.seconds)
+
+
+def _is_summary(path):
+    """True when this summary.json was written by CataPack, or does not exist."""
+    if not path.exists():
+        return True
+    try:
+        return {"ok", "directory", "notes", "outcomes"} <= set(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 def _replace_text(path, text):
@@ -1120,13 +1278,15 @@ def _with_names(text, names, limit=6):
     return f"{text.rstrip('.')}: {', '.join(names[:limit])}{more}"
 
 
-def _uses_numbers(recipe):
-    """True when an expression selects catalogs by position, as in mag_[1,3]."""
+def _names_numbers(recipe):
+    """True when an expression may name catalogs by position."""
+    if re.search(r"(?<![\w.])\d", recipe.selection or ""):
+        return True
     texts = [recipe.selection or ""]
     for column in recipe.columns:
         photometry = column.get("photometry", {})
         texts += [column.get("expression", ""), *photometry.get("values", []), *(photometry.get("errors") or [])]
-    return any(re.search(r"_\[[0-9,\-]+\]", text) for text in texts)
+    return any(re.search(r"_\[[0-9,\-]+\]|_\d+\b|\bNS\b", text) for text in texts)
 
 
 def _with_sky(catalog, sky):

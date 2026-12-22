@@ -52,8 +52,8 @@ catapack run --reference gaia.fits --comparisons "data/*.csv" --set align.tolera
 
 The steps are `align`, `match` and `combine`, unless `[run] steps` lists others:
 `wcs` solves or refines the WCS of every comparison (see
-[Calibrating a WCS](wcs.md)), and the matching that follows it without an `align`
-step uses the corrected positions. `combine` is skipped, with a note, when
+[Calibrating a WCS](wcs.md)). The matching uses the positions computed last, by
+`align` or by `wcs`, unless `match.coordinates` says otherwise. `combine` is skipped, with a note, when
 `[combine]` has no outputs.
 
 **Everything is checked first.** Missing settings, unknown columns in the

@@ -114,6 +114,17 @@ class Results:
                               "--overwrite to replace it, or another output folder.")
         return state
 
+    def files(self, step):
+        """Paths of the files written by a step, which begin() removes."""
+        state = self._load(step)
+        return [self.folder(step)/name for name in state["files"]] if state else []
+
+    def order(self):
+        """Steps that have results, in the order in which they were started."""
+        states = {step: self._load(step) for step in STEP_FOLDERS}
+        found = {step: state.get("started", 0) for step, state in states.items() if state and state["catalogs"]}
+        return sorted(found, key=found.get)
+
     def begin(self, step, *, overwrite):
         """Start a step: refuse existing results, or remove the files of the earlier run."""
         state = self.protect(step, overwrite=overwrite)
@@ -126,7 +137,7 @@ class Results:
                 if parent == root or not parent.is_dir() or any(parent.iterdir()):
                     break
                 parent.rmdir()
-        self._save(step, {"schema_version": 1, "step": step, "files": [], "catalogs": {}})
+        self._save(step, {"schema_version": 1, "step": step, "started": time.time(), "files": [], "catalogs": {}})
 
     def publish(self, step, alias, write):
         """Call write(empty folder), then move what it wrote in place at once; return the final folder.
