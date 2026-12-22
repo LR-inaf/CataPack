@@ -9,6 +9,7 @@ others; at any time only the reference and one comparison are in memory.
 from __future__ import annotations
 
 import math
+import re
 import shutil
 import time
 from collections.abc import Mapping
@@ -21,8 +22,10 @@ import pandas as pd
 from astropy import units as u
 
 from .alignment import AlignmentError, PlateTransform, transform
+from .associations import AssociationSet, CombinationError
 from .astrometry import SIGNIFICANCE, refine_wcs, solve_wcs, starting_wcs
 from .catalog import Catalog, SkyColumns
+from .combination import CombinationRecipe
 from .config import (
     CatalogEntry,
     Config,
@@ -56,7 +59,10 @@ from .resources import (
 )
 from .results import Results, _patiently, fingerprint
 from .source_registration import ProjectedSource, register_sources
+from .storage import DiskAssociations, DiskCatalog
 
+#: Step whose pairs link the catalogs, for each value of combine.link.
+_LINKS = {"matching": "match", "alignment": "align"}
 #: Steps whose failures leave a catalog out of a step.
 _EARLIER = {"align": (), "wcs": (), "match": ("align", "wcs"), "combine": ("align", "wcs", "match")}
 _NOUNS = {"align": "alignment", "match": "matching", "wcs": "WCS step", "combine": "combination"}
@@ -94,6 +100,22 @@ class _Work:
     upstream: dict = field(default_factory=dict)
     storage: str = "memory"
     message: str = ""
+
+
+class _SavedLinks:
+    """Pairs of the results folder, in the form that DiskAssociations.from_matches reads."""
+
+    def __init__(self, pairs, reference, comparison):
+        self.pairs, self.reference, self.comparison = pairs, reference, comparison
+
+    def summary(self):
+        return {"left_source": self.reference.source_id, "right_source": self.comparison.source_id,
+                "left_identity": self.reference.manifest["identity"],
+                "right_identity": self.comparison.manifest["identity"]}
+
+    def iter_batches(self, size=100_000):
+        for start in range(0, len(self.pairs), size):
+            yield pd.DataFrame(self.pairs[start:start+size], columns=["left_index", "right_index"])
 
 
 class _Selected:
@@ -294,12 +316,20 @@ class Project:
 
     # -- checks before running ---------------------------------------------------------------
 
+    def planned_steps(self):
+        """(steps, notes) of a whole job: combine is left out when it is only a default and has nothing to do."""
+        steps = tuple(self.config.steps)
+        if "combine" in steps and not self.config.steps_given and self._recipe() is None:
+            return (tuple(step for step in steps if step != "combine"),
+                    ["the combine step is skipped: [combine] has no outputs, columns or recipe"])
+        return steps, []
+
     def check(self, steps=None, *, overwrite=None):
         """Check that these steps can run, before computing or writing anything; return notes.
 
         Every problem is reported at once, in one ConfigError.
         """
-        steps = tuple(steps or self.config.steps)
+        steps, general = (tuple(steps), []) if steps else self.planned_steps()
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         for step in steps:
             if step not in STEPS:
@@ -310,15 +340,18 @@ class Project:
         for i, step in enumerate(steps):
             if self.results is not None:
                 _collect(problems, None, self.results.protect, step, overwrite=overwrite)
+            if step == "combine" and self._recipe() is None:
+                problems["the combine step needs outputs: give [combine.outputs], columns or a saved recipe"] = []
+                continue
             for entry in self.config.comparisons:
-                checker = getattr(self, f"_check_{step}", None)
-                if checker is not None:
-                    _collect(problems, entry.name, checker, entry, steps[:i], notes)
+                _collect(problems, entry.name, getattr(self, f"_check_{step}"), entry, steps[:i], notes)
+        if "combine" in steps and not problems:
+            _collect(problems, None, self._check_combination)
         if problems:
             lines = [_with_names(text, names) for text, names in problems.items()]
             raise ConfigError(lines[0] if len(lines) == 1 else
                               f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
-        return [_with_names(text, names) for text, names in notes.items()]
+        return general+[_with_names(text, names) for text, names in notes.items()]
 
     def _check_align(self, entry, planned, notes):
         value = self.config.value
@@ -407,9 +440,35 @@ class Project:
         return start
 
     def _check_combine(self, entry, planned, notes):
-        if self.config.value("match.policy", entry) == "all" and self.config.value("combine.link") == "matching":
+        link = self.config.value("combine.link")
+        if link == "ids":
+            unnamed = [e.name for e in (self.config.reference, entry) if e.id_column is None]
+            if unnamed:
+                raise ConfigError(f"combine.link = 'ids' needs an ID column in every catalog: set id for "
+                                  f"{', '.join(unnamed)}")
+            return
+        if self.config.value("match.policy", entry) == "all" and link == "matching":
             raise ConfigError("match.policy = 'all' gives several counterparts per star, which cannot be combined: "
                               "use unique, greedy or probabilistic")
+        step = _LINKS[link]
+        if step in planned or (self.results is None and step in self.outcomes):
+            return
+        if not self._was_run(step):
+            raise ConfigError(f"combine.link = {link!r} needs the {step} step")
+        if entry.alias not in self.results.failed(step):
+            self.results.usable(step, entry.alias, self._inputs(entry))
+
+    def _check_combination(self):
+        """The expressions name columns that the catalogs have."""
+        with self._performance():
+            try:
+                empty = {entry.alias: self._empty(entry) for entry in self._combined_order(self.config.comparisons)}
+            except CataPackError:
+                return  # a catalog that cannot be read is reported, and left out, by the first step
+            try:
+                self._recipe().inspect(self._unlinked(empty))
+            except CombinationError as exc:
+                raise ConfigError(f"[combine]: {exc}") from exc
 
     # -- steps -------------------------------------------------------------------------------
 
@@ -641,6 +700,157 @@ class Project:
         table = source.read(columns=list(dict.fromkeys([source.id_column, "ra_wcs", "dec_wcs"]))).table
         return _with_sky(moving, table[["ra_wcs", "dec_wcs"]].to_numpy(float, na_value=np.nan)), {"wcs": record["token"]}
 
+    # -- combination -------------------------------------------------------------------------
+
+    def _recipe(self):
+        """CombinationRecipe of [combine], or None when it asks for nothing."""
+        extra, value = self.config.combine, self.config.value
+        if "recipe" in extra:
+            return CombinationRecipe.load(extra["recipe"])[0]
+        columns = [{"name": name, "expression": text} for name, text in extra.get("outputs", {}).items()]
+        columns += extra.get("columns", [])
+        if not columns:
+            return None
+        return CombinationRecipe(columns, extra.get("selection"), uncertainties=extra.get("uncertainties"),
+                                 statistics={name: value(f"combine.{name}") for name in ("space", "sigma", "min_count")},
+                                 detail_columns=extra.get("detail_columns", False))
+
+    def _combined_order(self, comparisons):
+        """The reference is catalog number 1 of the expressions."""
+        return [self.config.reference, *comparisons]
+
+    def _empty(self, entry):
+        """The columns and roles of a catalog, without rows."""
+        catalog = self._memory.get(entry.alias)
+        if catalog is None:
+            catalog = next(self._open(entry).source.iter_batches(batch_size=1))
+        return catalog.take(slice(0, 0))
+
+    def _unlinked(self, catalogs):
+        return AssociationSet(catalogs, pd.DataFrame({alias: np.empty(0, np.int64) for alias in catalogs}),
+                              self.config.reference.alias, self.config.value("combine.join"))
+
+    def combine(self, *, overwrite=None, cancel=None):
+        """Combine the reference and the comparisons that completed the earlier steps; return the Outcome.
+
+        The columns are those of [combine]. The table has one row per object of the
+        reference (or as combine.join says), linked by the pairs of combine.link.
+        """
+        self.check(["combine"], overwrite=overwrite)
+        return self._combine_all(overwrite, cancel)
+
+    def _combine_all(self, overwrite, cancel, earlier=()):
+        overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
+        started = time.perf_counter()
+        outcome = Outcome("combined", "combined", "combine", "done")
+        reasons = {e.name: self._failure(e, set(_EARLIER["combine"]) | set(earlier)) for e in self.config.comparisons}
+        missing = {name: reason for name, reason in reasons.items() if reason is not None}
+        entries = self._combined_order([e for e in self.config.comparisons if e.name not in missing])
+        settings, upstream = {p.key: self.config.value(p.key) for p in section("combine")}, {}
+        if self.results is not None:
+            self.results.begin("combine", overwrite=overwrite)
+        with self._performance():
+            try:
+                if cancel is not None and cancel():
+                    raise CancelledError("cancelled before the combination")
+                self._combine_entries(outcome, entries, missing, upstream, cancel)
+            except CancelledError as exc:
+                outcome.status, outcome.message = "cancelled", str(exc)
+            except Exception as exc:  # noqa: BLE001 (recorded, as for the other steps)
+                outcome.status, outcome.message = "failed", str(exc) or type(exc).__name__
+        outcome.seconds = round(time.perf_counter()-started, 3)
+        self.outcomes["combine"] = {outcome.alias: outcome}
+        if self.results is not None:
+            inputs = {}
+            for entry in entries:
+                try:
+                    inputs[entry.name] = self._fingerprint(entry)
+                except OSError:  # the file has disappeared: the outcome already says so
+                    continue
+            self.results.record("combine", outcome.alias, status=outcome.status, message=outcome.message, inputs=inputs,
+                                settings=settings, upstream=upstream, storage=outcome.storage, name=outcome.name,
+                                metrics=outcome.metrics, seconds=outcome.seconds, excluded=missing)
+        return outcome
+
+    def _combine_entries(self, outcome, entries, missing, upstream, cancel):
+        why = "; ".join(f"{name}: {reason}" for name, reason in missing.items())
+        if len(entries) < 2:
+            raise CataPackError(f"no comparison completed the earlier steps ({why})")
+        recipe, reference = self._recipe(), entries[0].alias
+        if missing and _uses_numbers(recipe):
+            raise CataPackError("the expressions name catalogs by number, and the numbers change without the excluded "
+                                f"catalogs ({why}): use their aliases, or remove those catalogs from the job")
+        try:
+            needed = recipe.inspect(self._unlinked({e.alias: self._empty(e) for e in entries}))
+        except CombinationError as exc:
+            raise CataPackError(f"{exc} Excluded catalogs: {why}" if missing else str(exc)) from exc
+        needed = needed["required_columns"]
+        link, join = self.config.value("combine.link"), self.config.value("combine.join")
+        pairs = {}
+        if link != "ids":
+            step = _LINKS[link]
+            for entry in entries[1:]:
+                pairs[entry.alias] = self._pairs(step, entry)
+            if self.results is not None:
+                done = self.results.done(step)
+                upstream[step] = {alias: done[alias]["token"] for alias in pairs}
+        size = 0 if self._memory else sum(estimated_mb(self._open(e), needed[e.alias]) for e in entries)
+        if size > resolve_working_memory():
+            if link == "ids":
+                raise CataPackError("combine.link = 'ids' is not available for catalogs larger than the working memory: "
+                                    f"set performance.working_memory_mb = {math.ceil(size)} or more, or change it.")
+            outcome.storage = "disk"
+            outcome.path = self.results.publish("combine", None, lambda folder: self._combine_on_disk(
+                folder, outcome, recipe, entries, needed, pairs, cancel))
+        else:
+            catalogs = {e.alias: self._memory[e.alias] if self._memory else self._open(e).read(needed[e.alias])
+                        for e in entries}
+            linked = (AssociationSet.from_ids(catalogs, reference=reference, join=join) if link == "ids" else
+                      AssociationSet.from_links(catalogs, pairs, reference=reference, join=join))
+            result = recipe.execute(linked, cancel=cancel)
+            outcome.metrics.update(objects=len(result.catalog), columns=[c["name"] for c in recipe.columns],
+                                   warnings=result.catalog.metadata["warnings"])
+            if self.results is None:
+                outcome.result = result
+            else:
+                def write(folder):
+                    result.write(folder/f"combined.{self._suffix}")
+                    recipe.save(folder/"recipe.json")
+                outcome.path = self.results.publish("combine", None, write)
+        outcome.metrics["catalogs"] = [e.name for e in entries]
+        if missing:
+            outcome.message = f"without {why}"
+
+    def _combine_on_disk(self, folder, outcome, recipe, entries, needed, pairs, cancel):
+        """The combination of columns larger than the working memory: the same table, in parts."""
+        work = folder/"work"
+        stores = {e.alias: DiskCatalog.create(_Selected(self._open(e), needed[e.alias]), work/e.alias, cancel=cancel)
+                  for e in entries}
+        reference = entries[0].alias
+        links = {alias: _SavedLinks(rows, stores[reference], stores[alias]) for alias, rows in pairs.items()}
+        linked = DiskAssociations.from_matches(stores, links, work/"links", reference=reference,
+                                               join=self.config.value("combine.join"), cancel=cancel)
+        (folder/"combined").mkdir()
+        rows, warnings = 0, []
+        for number, block in enumerate(linked.combine(recipe, cancel=cancel)):
+            checkpoint(cancel, folder)
+            write_catalog(block, folder/"combined"/f"part-{number:04d}.{self._suffix}")
+            rows += len(block)
+            warnings = list(dict.fromkeys([*warnings, *block.metadata["warnings"]]))
+        outcome.metrics.update(objects=rows, columns=[c["name"] for c in recipe.columns], warnings=warnings)
+        recipe.save(folder/"recipe.json")
+        _patiently(shutil.rmtree, work)
+
+    def _pairs(self, step, entry):
+        """(N, 2) reference and comparison rows found by a step."""
+        if self.results is not None:
+            self.results.usable(step, entry.alias, self._inputs(entry))
+            return self.results.links(step, entry.alias)
+        result = self.outcomes[step][entry.alias].result
+        table, columns = ((result.matches, ["left_index", "right_index"]) if step == "match" else
+                          (result.result.pairs, ["reference_index", "moving_index"]))
+        return table[columns].to_numpy(np.int64)
+
     def _alignment(self, entry, moving, reference):
         """(PairAlignment, upstream) of a comparison, from this project or from the results folder."""
         if self.results is None:
@@ -766,6 +976,15 @@ def _with_names(text, names, limit=6):
         return text
     more = f" and {len(names)-limit} more" if len(names) > limit else ""
     return f"{text.rstrip('.')}: {', '.join(names[:limit])}{more}"
+
+
+def _uses_numbers(recipe):
+    """True when an expression selects catalogs by position, as in mag_[1,3]."""
+    texts = [recipe.selection or ""]
+    for column in recipe.columns:
+        photometry = column.get("photometry", {})
+        texts += [column.get("expression", ""), *photometry.get("values", []), *(photometry.get("errors") or [])]
+    return any(re.search(r"_\[[0-9,\-]+\]", text) for text in texts)
 
 
 def _with_sky(catalog, sky):

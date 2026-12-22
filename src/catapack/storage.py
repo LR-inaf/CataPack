@@ -1,4 +1,5 @@
 """Selected-row access and combination for catalogs kept as Parquet blocks."""
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 import json
@@ -180,7 +181,7 @@ class DiskAssociations:
         if batch_size is not None and (isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size < 1):
             raise CombinationError("batch_size must be positive.")
         fetch = rows_per_block(MATCH_BYTES_PER_ROW, working_memory_mb=working_memory_mb, rows=batch_size)
-        with sqlite3.connect(self.directory/"links.sqlite") as db:
+        with closing(sqlite3.connect(self.directory/"links.sqlite")) as db:  # an open file cannot be moved on Windows
             cursor = db.execute("SELECT * FROM objects ORDER BY rowid")
             start = 0
             while rows := cursor.fetchmany(fetch):
