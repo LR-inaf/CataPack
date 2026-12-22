@@ -1,6 +1,7 @@
 """Desktop client of the public API, with worker threads and explicit exports."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import queue
@@ -14,7 +15,7 @@ import pandas as pd
 from astropy import units as u
 
 from . import (__version__, Catalog, CancelledError, SkyColumns, align,
-               crossmatch, crossmatch_planar, project_sky, read_catalog, transform, write_catalog)
+               project_sky, read_catalog, transform, write_catalog)
 from .gui_theme import THEMES, apply_theme, read_preferences, write_preferences, normalize_theme
 from .gui_table import Pager
 from .gui_help import hint, field_help, help_tree, COMMON_HELP
@@ -24,7 +25,9 @@ from .gui_layout import InspectorWorkspace
 from .gui_inspection import SelectedPair, display_number
 from .gui_log import log, log_location, install_error_reporting
 from .gui_roles import with_placeholders
-from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, spatial_columns, unique_name
+from .gui_session import CatalogEntry, CatalogList, STATE, catalog_name, copy_roles, unique_name
+from .pairing import (AlignmentSettings, PairAlignment, align_pair, declared_position_errors, match_pair, plane_unit,
+                      probabilistic_options, spatial_columns)
 from .alignment import MAX_DEGREE
 from .tuning import DEFAULT_MAX_DEGREE
 from .parameters import field_text, parameter
@@ -34,6 +37,7 @@ from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awa
                           monitor_work_area, saved_placement, set_frame_rect)
 
 
+MATCH_COORDINATES = {"Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
 MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
 CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")]
 
@@ -1044,96 +1048,14 @@ class CataPackApp:
 
     @staticmethod
     def _probabilistic_options(comparison, alignment=None, *, reference=None, mode="Original sky", transformed=None):
-        """Model inputs from the roles: magnitudes, declared positional errors and, after alignment, a starting σ."""
-        from .gui_roles import ColumnRoles
-        options = {}
-        if reference is not None:
-            options.update(CataPackApp._declared_position_errors(reference, comparison, alignment, mode, transformed))
-            if mode == "Aligned plane" and alignment is not None:
-                options["rounding"] = CataPackApp._aligned_rounding(reference, alignment)
-        roles = ColumnRoles.from_catalog(comparison)
-        if roles.magnitude and roles.magnitude in comparison.table:
-            magnitude = pd.to_numeric(comparison.table[roles.magnitude], errors="coerce").to_numpy(float)
-            if np.isfinite(magnitude).sum() >= 50:
-                options["comparison_mag"] = magnitude
-        if alignment is not None and len(alignment.pairs) >= 6:
-            residual = alignment.pairs[["residual_x", "residual_y"]].to_numpy(float)
-            sigma = 1.4826*np.median(np.abs(residual-np.median(residual, axis=0)), axis=0)
-            if np.isfinite(sigma).all() and sigma.max() > 0:
-                options["sigma"] = float(sigma.max())
-        return options
-
-    @staticmethod
-    def _aligned_rounding(reference, alignment):
-        """Rounding covariance of coordinates stored on a grid (e.g. float32), in the aligned plane.
-
-        Original-sky and native-plane matching detect it themselves; registered arrays cannot,
-        so the reference grid (TAN arcsec or native units) and the comparison grid carried
-        through the alignment model are added here."""
-        from .gui_roles import ColumnRoles
-        from .probabilistic import coordinate_step, rounding_covariance, sky_rounding
-        model = alignment.model
-        if model.reference_plane is not None and reference.sky is not None:
-            total = sky_rounding(np.column_stack(reference.coordinates_deg()))
-        else:
-            roles = ColumnRoles.from_catalog(reference)
-            columns = [c for c in (roles.x, roles.y) if c and c in reference.table]
-            total = (rounding_covariance(*(coordinate_step(reference.table[c].to_numpy(float, na_value=np.nan)) for c in columns))
-                     if len(columns) == 2 else np.zeros(3))
-        if alignment.moving_xy is not None:
-            xy = alignment.moving_xy
-            total = total+rounding_covariance(coordinate_step(xy[:, 0]), coordinate_step(xy[:, 1]), model.apply, xy)
-        return total
+        """Model inputs from the roles of both catalogs (see pairing.probabilistic_options)."""
+        return probabilistic_options(comparison, reference=reference, coordinates=MATCH_COORDINATES[mode],
+                                     aligned=PairAlignment(alignment, transformed, None))
 
     @staticmethod
     def _declared_position_errors(reference, comparison, alignment, mode, transformed=None):
-        """reference_cov / comparison_cov in the matching plane from the positional-uncertainty roles."""
-        from .gui_roles import ColumnRoles
-        from .probabilistic import propagate_covariance
-        ref_roles, cmp_roles = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(comparison)
-        if not ref_roles.pos_err_form and not cmp_roles.pos_err_form:
-            return {}
-        dec = lambda cat: cat.coordinates_deg()[1] if cat.sky is not None else None
-        if mode == "Original sky":
-            return {"reference_cov": ref_roles.position_errors(reference, "arcsec", dec_deg=dec(reference)),
-                    "comparison_cov": cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec(comparison))}
-        if mode == "Native plane":
-            return {"reference_cov": ref_roles.position_errors(reference, ref_roles.unit),
-                    "comparison_cov": cmp_roles.position_errors(comparison, ref_roles.unit)}
-        if alignment is None:
-            raise ValueError("Run automatic or manual alignment first.")
-        model = alignment.model
-        if model.reference_plane is None and model.unit != ref_roles.unit:
-            raise ValueError("Positional uncertainties need a TAN or native X/Y reference plane, not raw RA/Dec degrees.")
-        result = {"reference_cov": ref_roles.position_errors(reference, model.unit, dec_deg=dec(reference))}
-        if cmp_roles.pos_err_form:
-            view = ((transformed.metadata.get("manual_alignment") or {}).get("views", {}).get("right")
-                    if transformed is not None else None)
-            if cmp_roles.spatial == "Sky" and comparison.sky is not None:
-                # Errors are east/north on the sky: go through sky → model input → reference plane,
-                # where the model input is a TAN view (manual) or the raw RA/Dec columns in their units.
-                ra, dec = comparison.coordinates_deg()
-                cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec)
-                scale = np.column_stack([1/(3600*np.cos(np.deg2rad(dec))), np.full(len(dec), 1/3600)])
-                cov = np.column_stack([cov[:, 0]*scale[:, 0]**2, cov[:, 1]*scale[:, 1]**2, cov[:, 2]*scale[:, 0]*scale[:, 1]])
-                if view and view.get("mode") == "TAN" and view.get("plane"):
-                    from .alignment import TangentPlane
-                    plane = TangentPlane(view["plane"]["ra_deg"], view["plane"]["dec_deg"])
-                    to_input = lambda p: plane.project(p[:, 0], p[:, 1])
-                else:
-                    to_ra = (1*u.deg).to_value(u.Unit(comparison.sky.ra_unit))
-                    to_dec = (1*u.deg).to_value(u.Unit(comparison.sky.dec_unit))
-                    to_input = lambda p: np.column_stack([p[:, 0]*to_ra, p[:, 1]*to_dec])
-                result["comparison_cov"] = propagate_covariance(cov, lambda p: model.apply(to_input(p)),
-                                                                np.column_stack([ra, dec]))
-            else:
-                xy = alignment.moving_xy
-                if xy is None:
-                    columns, _, _ = spatial_columns(comparison)
-                    xy = comparison.table[list(columns)].to_numpy(float, na_value=np.nan)
-                cov = cmp_roles.position_errors(comparison, cmp_roles.unit)
-                result["comparison_cov"] = propagate_covariance(cov, model.apply, xy)
-        return result
+        return declared_position_errors(reference, comparison, coordinates=MATCH_COORDINATES[mode],
+                                        aligned=PairAlignment(alignment, transformed, None))
 
     def optimal_matching(self):
         """Fit the probabilistic model in the current frame; set radius and policy; report."""
@@ -1175,32 +1097,26 @@ class CataPackApp:
     def match(self, optimal=False):
         if not self._guard(self.left is not None and self.right is not None,"Load both catalogs first."):return
         self.refresh_match_frame();mode,unit=self.matching_frame()
+        aligned=None;columns={}
         try:
             radius,policy=float(self.fields["radius"].get()),self.fields["policy"].get()
-            extra={}
-            if policy=="probabilistic":
-                extra=dict(alpha=self._false_rate(),probabilistic=self._probabilistic_options(
-                    self.right,self.alignment if mode=="Aligned plane" else None,reference=self.left,mode=mode,
-                    transformed=self.transformed))
+            alpha=self._false_rate() if policy=="probabilistic" else None
             if mode=="Original sky":
                 if not self._guard(self.left.sky is not None and self.right.sky is not None,
                     "Original sky requires RA/Dec on both inputs. Align first and use Auto / Aligned plane, or explicitly select an already common Native plane."):return
-                options=None
             elif mode=="Aligned plane":
                 if not self._guard(self.alignment is not None and self.transformed is not None and self.alignment_reference_xy is not None,
                                    "Run automatic or manual alignment first."):return
-                options=dict(left_xy=self.alignment_reference_xy,
-                             right_xy=self.transformed.table[["x_aligned","y_aligned"]].to_numpy(float,na_value=np.nan),
-                             left_columns=(self.fields["reference_x"].get(),self.fields["reference_y"].get()),
-                             right_columns=(self.fields["moving_x"].get(),self.fields["moving_y"].get()),
-                             context={"frame":"aligned","model":self.alignment.model.to_dict(),
-                                      "manual_alignment":self.transformed.metadata.get("manual_alignment")})
+                aligned=PairAlignment(self.alignment,self.transformed,self.alignment_reference_xy)
+                columns=dict(left_columns=(self.fields["reference_x"].get(),self.fields["reference_y"].get()),
+                             right_columns=(self.fields["moving_x"].get(),self.fields["moving_y"].get()))
             else:
                 from .gui_roles import ColumnRoles
                 a,b=ColumnRoles.from_catalog(self.left),ColumnRoles.from_catalog(self.right)
                 if not a.x or not a.y or not b.x or not b.y:raise ValueError("Assign native X/Y in Catalogs → Column roles.")
                 if a.unit!=b.unit:raise ValueError("Native-plane inputs must have the same declared unit. Register them first if their coordinate systems differ.")
-                options=dict(left_columns=(a.x,a.y),right_columns=(b.x,b.y),context={"frame":"native"})
+            if alpha is not None:  # read here, so that wrong uncertainty roles are reported before the worker starts
+                columns["probabilistic"]=probabilistic_options(self.right,reference=self.left,coordinates=MATCH_COORDINATES[mode],aligned=aligned)
         except (ValueError,KeyError) as exc:self.status.set(str(exc));return  # CatalogError is a ValueError
         def accept(result):
             if optimal:
@@ -1218,12 +1134,8 @@ class CataPackApp:
             if self.tabs.select()==str(self.residual_tab):self.residuals.render()
         comparison=self.right
         def operation():
-            if options is None:
-                result=crossmatch(self.left,comparison,radius=radius*u.arcsec,policy=policy,cancel=self.cancel_event.is_set,
-                                  **(dict(extra,invalid="exclude") if extra else {}))
-            else:
-                result=crossmatch_planar(self.left,comparison,radius=radius,unit=unit,policy=policy,
-                                         invalid="exclude",cancel=self.cancel_event.is_set,**options,**extra)
+            result=match_pair(self.left,comparison,coordinates=MATCH_COORDINATES[mode],radius=radius,unit=unit,policy=policy,
+                              alpha=alpha,aligned=aligned,cancel=self.cancel_event.is_set,**columns)
             if not optimal:return result
             # Duplicates within the search radius create ambiguities: count them in the matching plane.
             duplicates=self.duplicate_report(comparison,xy=result.model._geometry.cmp_plane,
@@ -1300,7 +1212,9 @@ class CataPackApp:
             self.choose_columns(); return
         moving_catalog = self.right
         def operation():
-            return self._align_pair(moving_catalog, columns, moving_priority, settings, auto=auto)
+            pair = align_pair(moving_catalog, settings["reference"], replace(settings["pair"], auto=auto),
+                              columns=columns, priority=moving_priority)
+            return pair.result, pair.catalog, pair.reference_xy
         def accept(value):
             result, catalog, reference = value
             specs = None
@@ -1337,13 +1251,10 @@ class CataPackApp:
 
     def _alignment_settings(self):
         """Snapshot reference-side alignment settings on the Tk thread (ValueError if invalid)."""
-        from .gui_roles import ColumnRoles
         reference_columns = (self.fields["reference_x"].get(), self.fields["reference_y"].get())
         use_tan = self.tan.get()
-        reference_is_sky = self.left.sky is not None and reference_columns == (self.left.sky.ra, self.left.sky.dec)
-        native_unit = (self.left.sky.ra_unit if reference_is_sky and self.left.sky.ra_unit == self.left.sky.dec_unit else "native") if reference_is_sky else ColumnRoles.from_catalog(self.left).unit
         options = dict(tolerance=float(self.fields["tolerance"].get()), degree=int(self.fields["degree"].get()),
-                       max_stars=int(self.fields["sample"].get()), unit="arcsec" if use_tan else native_unit,
+                       max_stars=int(self.fields["sample"].get()), unit=plane_unit(self.left, reference_columns, use_tan),
                        max_trials=3000, cancel=self.cancel_event.is_set,
                        strategy=self.fields["strategy"].get(), rejection=self.fields["rejection"].get())
         initial = self.fields["initial_tolerance"].get().strip()
@@ -1353,45 +1264,11 @@ class CataPackApp:
             seed_radius = self.angular_match_radius()
         except ValueError:
             seed_radius = None
-        return {"reference": self.left, "max_degree": int(self.fields["auto_max_degree"].get()), "reference_columns": reference_columns, "use_tan": use_tan,
-                "reference_is_sky": reference_is_sky, "reference_priority": self.fields["reference_priority"].get(),
-                "seed_radius": seed_radius, "options": options}
-
-    def _align_pair(self, moving, columns, moving_priority, settings, auto=False):
-        """Register one comparison into the reference (worker thread). Returns (result, catalog, reference_xy).
-
-        auto=True runs the two-pass Auto-align: the plane (or initial search) tolerance
-        is the initial radius; the chosen settings are in result.diagnostics["auto_align"]."""
-        from .gui_roles import ColumnRoles
-        from .registration import register_catalogs
-        reference = settings["reference"]
-        reference_columns, use_tan = settings["reference_columns"], settings["use_tan"]
-        moving_is_sky = moving.sky is not None and tuple(columns) == (moving.sky.ra, moving.sky.dec)
-        sky_seeded = moving_is_sky and (use_tan or settings["reference_is_sky"])
-        if sky_seeded and settings["seed_radius"] is None:
-            raise ValueError("Check the Matching radius used for sky seeds.")
-        options = settings["options"]
-        if auto:
-            # Auto-align starts from a generous radius: the explicit initial tolerance, else the plane
-            # tolerance, but never below the radius that found the sky seeds (both in arcsec on TAN).
-            initial = options.get("initial_tolerance", options["tolerance"])
-            if sky_seeded and use_tan and "initial_tolerance" not in options:
-                initial = max(initial, settings["seed_radius"])
-            options = dict(options, tolerance=initial)
-        registered = register_catalogs(moving, reference, moving_columns=columns,
-            reference_columns=reference_columns, reference_sky=use_tan,
-            sky_seed_radius=settings["seed_radius"]*u.arcsec if sky_seeded else None,
-            moving_priority=ColumnRoles.from_catalog(moving).priority_values(moving, moving_priority) if not sky_seeded else None,
-            reference_priority=ColumnRoles.from_catalog(reference).priority_values(reference, settings["reference_priority"]) if not sky_seeded else None,
-            **options, auto_align=auto, max_degree=settings["max_degree"])
-        result, catalog = registered.alignment, registered.catalog
-        reference_xy = project_sky(reference)[0] if use_tan else reference.table[list(reference_columns)].to_numpy(float)
-        if result.model.degree > 1:
-            # Rows outside the fitted pairs' hull: polynomial terms are extrapolated there.
-            points = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
-            catalog.metadata["alignment_extrapolated_rows"] = int(result.model.outside_domain(points).sum())
-        catalog.metadata["alignment_initialization"] = result.initialization
-        return result, catalog, reference_xy
+        pair = AlignmentSettings(reference_columns, use_tan, options, seed_radius,
+                                 max_degree=int(self.fields["auto_max_degree"].get()),
+                                 reference_priority=self.fields["reference_priority"].get())
+        return {"reference": self.left, "reference_columns": reference_columns, "use_tan": use_tan,
+                "options": options, "pair": pair}
 
     def _run_all(self, title, job, accept_entry, finish):
         """Run job(entry) for every comparison in one worker; failures are recorded, not fatal."""
@@ -1445,10 +1322,10 @@ class CataPackApp:
         plot_reference = {"mode": "TAN" if settings["use_tan"] else "Columns",
                           "columns": list(settings["reference_columns"]), "unit": settings["options"]["unit"]}
         def job(entry):
-            columns, priority, roles = spatial_columns(entry.catalog)
-            if roles.spatial == "None" or not all(columns):
+            if ColumnRoles.from_catalog(entry.catalog).spatial == "None":
                 raise ValueError("no spatial reference assigned in Column roles")
-            return self._align_pair(entry.catalog, columns, priority, settings, auto=auto)
+            pair = align_pair(entry.catalog, settings["reference"], replace(settings["pair"], auto=auto))
+            return pair.result, pair.catalog, pair.reference_xy
         def accept_entry(index, entry, value):
             result, catalog, reference_xy = value
             if entry.result is not None and entry.result.config.get("context", {}).get("frame") == "aligned":
@@ -1486,35 +1363,20 @@ class CataPackApp:
             return float(text)
         def job(entry):
             from .gui_roles import ColumnRoles
-            moving = entry.catalog
+            moving, aligned = entry.catalog, None
             mode = requested
+            if entry.alignment is not None and entry.transformed is not None:
+                aligned = PairAlignment(entry.alignment, entry.transformed, entry.alignment_reference_xy)
             if mode == "Auto":
-                mode = "Aligned plane" if entry.alignment is not None and entry.transformed is not None else "Original sky"
-            extra = {} if alpha is None else dict(alpha=alpha, probabilistic=self._probabilistic_options(
-                moving, entry.alignment if mode == "Aligned plane" else None, reference=reference, mode=mode,
-                transformed=entry.transformed))
-            if mode == "Original sky":
-                if reference.sky is None or moving.sky is None:
-                    raise ValueError("needs RA/Dec on both catalogs, or an alignment")
-                return mode, crossmatch(reference, moving, radius=radius_for("arcsec")*u.arcsec, policy=policy,
-                                        cancel=self.cancel_event.is_set, **(dict(extra, invalid="exclude") if extra else {}))
-            if mode == "Aligned plane":
-                if entry.alignment is None or entry.transformed is None or entry.alignment_reference_xy is None:
-                    raise ValueError("not aligned yet")
-                unit = entry.alignment.model.unit
-                columns, _, _ = spatial_columns(moving)
-                return mode, crossmatch_planar(reference, moving, radius=radius_for(unit), unit=unit, policy=policy,
-                    invalid="exclude", cancel=self.cancel_event.is_set, left_xy=entry.alignment_reference_xy,
-                    right_xy=entry.transformed.table[["x_aligned", "y_aligned"]].to_numpy(float, na_value=np.nan),
-                    left_columns=reference_columns, right_columns=columns,
-                    context={"frame": "aligned", "model": entry.alignment.model.to_dict(),
-                             "manual_alignment": entry.transformed.metadata.get("manual_alignment")}, **extra)
-            a, b = ColumnRoles.from_catalog(reference), ColumnRoles.from_catalog(moving)
-            if not a.x or not a.y or not b.x or not b.y: raise ValueError("native X/Y not assigned")
-            if a.unit != b.unit: raise ValueError("native-plane units differ; register first")
-            return mode, crossmatch_planar(reference, moving, radius=radius_for(a.unit), unit=a.unit, policy=policy,
-                invalid="exclude", cancel=self.cancel_event.is_set, left_columns=(a.x, a.y), right_columns=(b.x, b.y),
-                context={"frame": "native"}, **extra)
+                mode = "Aligned plane" if aligned is not None else "Original sky"
+            if mode == "Aligned plane" and (aligned is None or aligned.reference_xy is None):
+                raise ValueError("not aligned yet")
+            unit = ("arcsec" if mode == "Original sky" else aligned.result.model.unit if mode == "Aligned plane"
+                    else ColumnRoles.from_catalog(reference).unit)
+            return mode, match_pair(reference, moving, coordinates=MATCH_COORDINATES[mode], radius=radius_for(unit),
+                                    unit=unit, policy=policy, alpha=alpha, aligned=aligned,
+                                    left_columns=reference_columns if mode == "Aligned plane" else None,
+                                    cancel=self.cancel_event.is_set)
         def accept_entry(index, entry, value):
             entry.result = value[1]
         def finish(summary):

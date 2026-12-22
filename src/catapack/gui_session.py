@@ -17,6 +17,7 @@ from tkinter import ttk
 from .errors import CatalogError
 from .gui_help import hint
 from .gui_roles import ColumnRoles
+from .pairing import spatial_columns  # noqa: F401 (used by the interface modules)
 
 # Per-comparison analysis state mirrored by the app attributes of the same name.
 STATE = ("alignment", "transformed", "alignment_reference_xy", "result", "astrometry")
@@ -71,16 +72,6 @@ def elide_middle(text, width, measure):
 
 def catalog_name(path):
     return Path(str(path)).name or "catalog"
-
-
-def spatial_columns(catalog):
-    """Spatial fit columns and sampling-priority column declared by a catalog's roles."""
-    roles = ColumnRoles.from_catalog(catalog)
-    if roles.spatial == "Sky" and catalog.sky is not None:
-        columns = (catalog.sky.ra, catalog.sky.dec)
-    else:
-        columns = (roles.x, roles.y)
-    return columns, roles.sampling, roles
 
 
 def copy_roles(template, target):
