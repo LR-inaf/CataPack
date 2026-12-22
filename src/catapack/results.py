@@ -179,6 +179,10 @@ class Results:
             return pd.read_csv(folder/"pairs.csv", usecols=["reference_index", "moving_index"])[
                 ["reference_index", "moving_index"]].to_numpy(np.int64)
         columns = ["left_index", "right_index"]
+        if (folder/"results.sqlite").exists():  # matched in blocks
+            from .disk import DiskMatchResult
+            blocks = [b[columns].to_numpy(np.int64) for b in DiskMatchResult(folder).iter_batches()]
+            return np.concatenate(blocks) if blocks else np.empty((0, 2), np.int64)
         if (folder/"matches.txt").exists():
             from .io import read_text_table
             return read_text_table(folder/"matches.txt")[columns].to_numpy(np.int64)

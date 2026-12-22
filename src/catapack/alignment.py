@@ -262,6 +262,11 @@ def domain_of(points):
     return {"bounds": bounds, "hull": hull}
 
 
+def clip_limit(median, mad, extent, sigma=3.0, clip_floor=0.):
+    """Largest residual kept by the robust clipping, in memory and in blocks (extent: largest |reference| value)."""
+    return median + sigma*max(mad, 64*np.finfo(float).eps*max(1., extent), float(clip_floor))
+
+
 def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_iter=10, unit="pixel", clip=True,
                   record_domain=True, clip_floor=0.):
     """Fit known pairs with normalized independent polynomial terms (degree 1–9).
@@ -311,8 +316,7 @@ def fit_transform(moving, reference, *, degree=1, errors=None, sigma=3.0, max_it
             break
         median = np.median(distance[mask])
         mad = 1.4826*np.median(np.abs(distance[mask]-median))
-        floor = max(64*np.finfo(float).eps*max(1., np.max(np.abs(reference))), float(clip_floor))
-        new = mask & (distance <= median + sigma*max(mad, floor))
+        new = mask & (distance <= clip_limit(median, mad, np.max(np.abs(reference)), sigma, clip_floor))
         if np.array_equal(new, mask):
             break
         if new.sum() < nterms:

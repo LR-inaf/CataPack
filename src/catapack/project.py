@@ -8,13 +8,17 @@ others; at any time only the reference and one comparison are in memory.
 """
 from __future__ import annotations
 
+import math
+import shutil
 import time
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from astropy import units as u
 
 from .alignment import PlateTransform, transform
 from .config import (
@@ -29,10 +33,11 @@ from .config import (
     proposed_roles,
 )
 from .config_schema import STEPS, ConfigError, checked_value, suggestion
+from .disk import checkpoint, crossmatch_to_disk
 from .errors import CancelledError, CatalogError, CataPackError
 from .gui_roles import ColumnRoles
 from .io import write_catalog
-from .loading import column_roles, open_entry, sky_columns
+from .loading import column_roles, estimated_mb, open_entry, sky_columns, use_disk
 from .pairing import (
     AlignmentSettings,
     PairAlignment,
@@ -42,7 +47,13 @@ from .pairing import (
     spatial_columns,
 )
 from .parameters import section
-from .results import Results, fingerprint
+from .resources import (
+    resolve_working_memory,
+    set_working_memory,
+    working_memory_settings,
+)
+from .results import Results, _patiently, fingerprint
+from .source_registration import ProjectedSource, register_sources
 
 #: Steps whose failures leave a catalog out of a step.
 _EARLIER = {"align": (), "wcs": (), "match": ("align", "wcs"), "combine": ("align", "wcs", "match")}
@@ -68,6 +79,30 @@ class Outcome:
     path: Path | None = None
     #: PairAlignment or MatchResult, only for a project without an output folder.
     result: object = field(default=None, repr=False)
+
+
+@dataclass
+class _Work:
+    """What a step computed for one catalog; in blocks, write(folder) also does the computing and fills metrics."""
+
+    metrics: dict
+    settings: dict
+    write: object
+    result: object = None
+    upstream: dict = field(default_factory=dict)
+    storage: str = "memory"
+
+
+class _Selected:
+    """A catalog read in blocks with some of its columns (None: all)."""
+
+    def __init__(self, opened, columns=None):
+        self.source, self.columns = opened.source, None if columns is None else opened.columns(columns)
+        self.sky, self.id_column, self.source_id = self.source.sky, self.source.id_column, self.source.source_id
+        self.metadata = self.source.metadata
+
+    def iter_batches(self, *, batch_size=None, columns=None):
+        return self.source.iter_batches(batch_size=batch_size, columns=self.columns)
 
 
 @dataclass
@@ -150,10 +185,29 @@ class Project:
         """The catalog with the columns its roles name, or whole."""
         if entry.alias in self._memory:
             return self._memory[entry.alias]
-        roles = column_roles(entry)
-        named = (roles.x, roles.y, roles.magnitude, roles.error, roles.priority, roles.pos_err_a, roles.pos_err_b,
-                 roles.pos_err_c)
-        return self._open(entry).read(None if whole else [c for c in named if c])
+        return self._open(entry).read(None if whole else _named_columns(entry))
+
+    def _on_disk(self, entry):
+        """True when the reference and this comparison together exceed the working memory."""
+        if self._memory:
+            return False
+        return use_disk(self._open(self.config.reference), self._open(entry), working_memory_mb=resolve_working_memory())
+
+    def _needs_memory(self, entry, problem):
+        needed = math.ceil(estimated_mb(self._open(self.config.reference))+estimated_mb(self._open(entry)))
+        raise CataPackError(f"{problem} is not available for catalogs larger than the working memory, which are "
+                            f"processed in blocks: set performance.working_memory_mb = {needed} or more, or change it.")
+
+    @contextmanager
+    def _performance(self):
+        """Apply performance.* of the job to this process, for the duration of a step."""
+        before = working_memory_settings()
+        values = {name: self.config.value(f"performance.{name}") for name in before}
+        set_working_memory(**{name: before[name] if value is None else value for name, value in values.items()})
+        try:
+            yield
+        finally:
+            set_working_memory(**before)
 
     def _reference(self):
         if self._reference_catalog is None:
@@ -172,6 +226,10 @@ class Project:
 
     def load(self):
         """Read every catalog once: {name: {"rows": count, "notes": missing-value markers found}}."""
+        with self._performance():
+            return self._load()
+
+    def _load(self):
         loaded = {}
         for entry in self.catalogs:
             if entry.alias in self._memory:
@@ -325,6 +383,8 @@ class Project:
 
     def _align_all(self, auto, overwrite, progress, cancel, earlier=()):
         def align(entry):
+            if self._on_disk(entry):
+                return self._align_on_disk(entry, auto, cancel)
             reference = self._reference()
             values = self._values("align", entry)
             use_tan = self._use_tan(entry)
@@ -349,8 +409,46 @@ class Project:
                 pair.result.model.save(folder/"model.json")
                 pair.result.pairs.to_csv(folder/"pairs.csv", index=False)
                 write_catalog(pair.catalog, folder/f"aligned.{self._suffix}")
-            return pair, metrics, values, {}, write
+            return _Work(metrics, values, write, pair)
         return self._each("align", align, overwrite, progress, cancel, earlier)
+
+    def _align_on_disk(self, entry, auto, cancel):
+        """The alignment of catalogs larger than the working memory, by the same rules, in blocks."""
+        values = self._values("align", entry)
+        values["align.auto"] = values["align.auto"] if auto is None else bool(auto)
+        moving, reference = self._open(entry), self._open(self.config.reference)
+        columns, priority, roles = spatial_columns(moving.source)
+        reference_columns, reference_priority, reference_roles = spatial_columns(reference.source)
+        for used, problem in (
+                (values["align.auto"], "align.auto"),
+                (values["align.rejection"] != "clip", f"align.rejection = {values['align.rejection']!r}"),
+                (values["align.initial_tolerance"] is not None, "align.initial_tolerance"),
+                (roles.excluded_priorities() or reference_roles.excluded_priorities(), "roles.priority_exclude"),
+                (roles.spatial == "Sky", "Aligning a comparison from its RA/Dec (roles.spatial = 'sky')")):
+            if used:
+                self._needs_memory(entry, problem)
+        use_tan, metrics = self._use_tan(entry), {}
+
+        def write(folder):
+            work = folder/"work"
+            result = register_sources(
+                _Selected(moving), _Selected(reference, _named_columns(self.config.reference)), work,
+                moving_columns=columns, reference_columns=reference_columns, reference_sky=use_tan,
+                unit=plane_unit(reference.source, reference_columns, use_tan), tolerance=values["align.tolerance"],
+                degree=values["align.degree"], strategy=values["align.strategy"], max_stars=values["align.max_stars"],
+                max_trials=values["align.max_trials"], moving_priority=priority or None,
+                reference_priority=reference_priority or None, workers=self.config.value("performance.workers"),
+                cancel=cancel)
+            metrics.update({key: result.summary()[key] for key in ("pairs", "degree", "unit", "rms_x", "rms_y",
+                                                                   "converged", "initialization")})
+            (folder/"aligned").mkdir()
+            for number, block in enumerate(result.iter_transformed()):
+                checkpoint(cancel, folder)
+                write_catalog(block, folder/"aligned"/f"part-{number:04d}.{self._suffix}")
+            (work/"model.json").rename(folder/"model.json")
+            (work/"fit_pairs.csv").rename(folder/"pairs.csv")
+            _patiently(shutil.rmtree, work)
+        return _Work(metrics, values, write, storage="disk")
 
     def match_all(self, *, overwrite=None, progress=None, cancel=None):
         """Match every comparison to the reference: {name: Outcome}. See align_all for the options."""
@@ -359,6 +457,8 @@ class Project:
 
     def _match_all(self, overwrite, progress, cancel, earlier=()):
         def match(entry):
+            if self._on_disk(entry):
+                return self._match_on_disk(entry, cancel)
             reference, values = self._reference(), self._values("match", entry)
             coordinates = self._coordinates(entry)
             unit = self._match_unit(entry, coordinates)
@@ -374,16 +474,61 @@ class Project:
 
             def write(folder):
                 result.write(folder, format="txt" if self.config.output["format"] == "txt" else "csv")
-            return result, metrics, values, upstream, write
+            return _Work(metrics, values, write, result, upstream)
         return self._each("match", match, overwrite, progress, cancel, earlier)
+
+    def _match_on_disk(self, entry, cancel):
+        """The matching of catalogs larger than the working memory: the same pairs, found in blocks."""
+        values, coordinates = self._values("match", entry), self._coordinates(entry)
+        unit = self._match_unit(entry, coordinates)
+        radius = self._match_radius(entry, unit)
+        if values["match.policy"] == "probabilistic":
+            self._needs_memory(entry, "match.policy = 'probabilistic'")
+        moving, reference = self._open(entry), self._open(self.config.reference)
+        left = _Selected(reference, _named_columns(self.config.reference))
+        right, upstream, options = _Selected(moving, _named_columns(entry)), {}, {}
+        if coordinates == "sky":
+            radius = radius*u.arcsec
+        else:
+            options = {"invalid": "exclude", "_plane_unit": unit}
+            if coordinates == "native":
+                ours, theirs = column_roles(self.config.reference), column_roles(entry)
+                planar = ((ours.x, ours.y), None), ((theirs.x, theirs.y), None)
+            else:
+                model, _, upstream = self._saved_model(entry)
+                columns = spatial_columns(reference.source)[0]
+                if model.reference_plane is not None:
+                    columns = ("_catapack_tan_x", "_catapack_tan_y")
+                    left = ProjectedSource(left, model.reference_plane, columns)
+                planar = (columns, None), (spatial_columns(moving.source)[0], model)
+            options["_planar"] = planar
+        metrics = {}
+
+        def write(folder):
+            work = folder/"work"
+            result = crossmatch_to_disk(left, right, work, radius=radius, policy=values["match.policy"],
+                                        max_candidates=values["match.max_candidates"],
+                                        workers=self.config.value("performance.workers"), cancel=cancel, **options)
+            summary = result.summary()
+            metrics.update({key: summary[key] for key in ("left_rows", "right_rows", "candidate_pairs",
+                                                          "accepted_pairs")}, coordinates=coordinates)
+            result.write_csv(folder/"matches.csv")
+            for file in list(work.iterdir()):
+                _patiently(file.rename, folder/file.name)
+            work.rmdir()
+        return _Work(metrics, values, write, upstream=upstream, storage="disk")
+
+    def _saved_model(self, entry):
+        """(model, folder, upstream) of the alignment of this comparison in the results folder."""
+        record = self.results.usable("align", entry.alias, self._inputs(entry))
+        folder = self.results.folder("align", entry.alias)
+        return PlateTransform.load(folder/"model.json"), folder, {"align": record["token"]}
 
     def _alignment(self, entry, moving, reference):
         """(PairAlignment, upstream) of a comparison, from this project or from the results folder."""
         if self.results is None:
             return self.outcomes["align"][entry.alias].result, {}
-        record = self.results.usable("align", entry.alias, self._inputs(entry))
-        folder = self.results.folder("align", entry.alias)
-        model = PlateTransform.load(folder/"model.json")
+        model, folder, upstream = self._saved_model(entry)
         columns, _, _ = spatial_columns(moving)
         if model.reference_plane is not None:
             reference_xy = model.reference_plane.project(*reference.coordinates_deg())
@@ -391,8 +536,7 @@ class Project:
             reference_xy = reference.table[list(spatial_columns(reference)[0])].to_numpy(float)
         saved = _SavedAlignment(model, pd.read_csv(folder/"pairs.csv"),
                                 moving.table[list(columns)].to_numpy(float, na_value=np.nan))
-        return (PairAlignment(saved, transform(moving, model, columns=columns), reference_xy),
-                {"align": record["token"]})
+        return PairAlignment(saved, transform(moving, model, columns=columns), reference_xy), upstream
 
     # -- the loop over the comparisons -------------------------------------------------------
 
@@ -420,7 +564,21 @@ class Project:
 
     def _each(self, step, job, overwrite, progress, cancel, earlier):
         """Run job(entry) for every comparison; failures are recorded, not fatal."""
-        self._reference()  # a wrong reference stops the job here, before anything is replaced
+        with self._performance():
+            self._check_reference()
+            return self._loop(step, job, overwrite, progress, cancel, earlier)
+
+    def _check_reference(self):
+        """A wrong reference stops the job, before anything is replaced."""
+        if not self._memory:
+            try:
+                if estimated_mb(self._open(self.config.reference)) > resolve_working_memory():
+                    return  # read in blocks, with each comparison
+            except CataPackError as exc:
+                raise ConfigError(f"Reference catalog: {exc}") from exc
+        self._reference()
+
+    def _loop(self, step, job, overwrite, progress, cancel, earlier):
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         if self.results is not None:
             self.results.begin(step, overwrite=overwrite)
@@ -429,7 +587,7 @@ class Project:
         for i, entry in enumerate(entries, 1):
             started = time.perf_counter()
             outcome = Outcome(entry.name, entry.alias, step, "done")
-            settings, upstream = self._values(step, entry), {}
+            settings, upstream, work = self._values(step, entry), {}, None
             reason = self._failure(entry, set(_EARLIER[step]) | set(earlier))
             try:
                 if reason is not None:
@@ -437,12 +595,14 @@ class Project:
                 elif cancel is not None and cancel():
                     raise CancelledError("cancelled before this catalog")
                 else:
-                    result, outcome.metrics, settings, upstream, write = job(entry)
+                    outcome.storage = "disk" if self._on_disk(entry) else "memory"
+                    work = job(entry)
+                    settings, upstream = work.settings, work.upstream
                     if self.results is None:
-                        outcome.result = result
+                        outcome.result = work.result
                     else:
-                        outcome.path = self.results.publish(step, entry.alias, write)
-                    del result, write
+                        outcome.path = self.results.publish(step, entry.alias, work.write)
+                    outcome.metrics = work.metrics
             except CancelledError as exc:
                 outcome.status, outcome.message = "cancelled", str(exc)
             except Exception as exc:  # noqa: BLE001 (recorded for this catalog; the others go on)
@@ -489,6 +649,13 @@ def _with_names(text, names, limit=6):
         return text
     more = f" and {len(names)-limit} more" if len(names) > limit else ""
     return f"{text.rstrip('.')}: {', '.join(names[:limit])}{more}"
+
+
+def _named_columns(entry):
+    """Columns that the roles of a catalog name (the sky columns are always read)."""
+    roles = column_roles(entry)
+    return [c for c in (roles.x, roles.y, roles.magnitude, roles.error, roles.priority, roles.pos_err_a,
+                        roles.pos_err_b, roles.pos_err_c) if c]
 
 
 def _memory_entry(name, catalog, given, is_reference):

@@ -1,8 +1,10 @@
 """Catalog registration shared by GUI, CLI and scientific Python clients."""
 from dataclasses import dataclass, field
+
 import numpy as np
 from astropy import units as u
-from .alignment import align, transform, project_sky, AlignmentError
+
+from .alignment import AlignmentError, align, project_sky, transform
 from .catalog import Catalog, SkyColumns
 from .matching import crossmatch
 from .parameters import DEFAULTS
@@ -25,6 +27,23 @@ class RegistrationResult:
     def summary(self):
         """Return the AlignmentResult fitted-pair summary; this is not held-out WCS validation."""
         return self.alignment.summary()
+
+
+def add_aligned_sky(catalog, plane, reference_sky, epoch=None):
+    """Add ra_aligned/dec_aligned to a transformed catalog, from its TAN plane or from RA/Dec used as a plane."""
+    if {"ra_aligned", "dec_aligned"} & set(catalog.table):
+        raise AlignmentError("Aligned sky output columns already exist. Rename them or reload the original catalog.")
+    xy = catalog.table[["x_aligned", "y_aligned"]].to_numpy(float)
+    if plane:
+        sky = plane.unproject(xy)
+        catalog.metadata["tangent_plane"] = {"ra_deg": plane.ra_deg, "dec_deg": plane.dec_deg}
+    else:
+        sky = np.column_stack(((xy[:, 0]*u.Unit(reference_sky.ra_unit)).to_value(u.deg) % 360,
+                               (xy[:, 1]*u.Unit(reference_sky.dec_unit)).to_value(u.deg)))
+        catalog.metadata["units"].update(x_aligned=reference_sky.ra_unit, y_aligned=reference_sky.dec_unit)
+    catalog.table["ra_aligned"], catalog.table["dec_aligned"] = sky.T
+    catalog.sky = SkyColumns("ra_aligned", "dec_aligned", "icrs", epoch=epoch)
+    catalog.metadata["aligned_sky"] = True
 
 
 def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
@@ -89,19 +108,5 @@ def register_catalogs(moving, reference, *, moving_columns=("x", "y"),
         result.initialization = f"sky matches ({len(seeds):,} seeds, {sky_seed_radius.to_value(u.arcsec):g} arcsec)"
     catalog = transform(moving, result.model, columns=moving_columns)
     if plane or reference_is_sky:
-        if {"ra_aligned", "dec_aligned"} & set(catalog.table):
-            raise AlignmentError("Aligned sky output columns already exist. Rename them or reload the original catalog.")
-        if plane:
-            sky = plane.unproject(catalog.table[["x_aligned", "y_aligned"]].to_numpy(float))
-        else:
-            xy = catalog.table[["x_aligned", "y_aligned"]].to_numpy(float)
-            sky = np.column_stack(((xy[:, 0]*u.Unit(reference.sky.ra_unit)).to_value(u.deg) % 360,
-                                   (xy[:, 1]*u.Unit(reference.sky.dec_unit)).to_value(u.deg)))
-        catalog.table["ra_aligned"], catalog.table["dec_aligned"] = sky.T
-        catalog.sky = SkyColumns("ra_aligned", "dec_aligned", "icrs", epoch=moving.sky.epoch if moving.sky else None)
-        catalog.metadata["aligned_sky"] = True
-        if reference_is_sky and not plane:
-            catalog.metadata["units"].update(x_aligned=reference.sky.ra_unit, y_aligned=reference.sky.dec_unit)
-        if plane:
-            catalog.metadata["tangent_plane"] = {"ra_deg": plane.ra_deg, "dec_deg": plane.dec_deg}
+        add_aligned_sky(catalog, plane, reference.sky, moving.sky.epoch if moving.sky else None)
     return RegistrationResult(result, catalog, moving_columns, reference_columns, advice)
