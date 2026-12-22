@@ -262,6 +262,10 @@ def domain_of(points):
     return {"bounds": bounds, "hull": hull}
 
 
+#: Residual spreads below this fraction of the tolerance are rounding errors, not noise to clip.
+ROUNDING_FRACTION = 1e-6
+
+
 def clip_limit(median, mad, extent, sigma=3.0, clip_floor=0.):
     """Largest residual kept by the robust clipping, in memory and in blocks (extent: largest |reference| value)."""
     return median + sigma*max(mad, 64*np.finfo(float).eps*max(1., extent), float(clip_floor))
@@ -476,7 +480,8 @@ def align(moving, reference, *, tolerance, degree=DEFAULTS["align.degree"], max_
     ransac_threshold (default: tolerance) is the affine RANSAC inlier radius used
     during refinement; keep it wider than tolerance for distorted (degree > 1)
     fields, whose true pairs deviate from any affine model.
-    clip_floor is passed to fit_transform (lower bound of the clipping spread).
+    clip_floor is passed to fit_transform (lower bound of the clipping spread);
+    it is never less than a millionth of the tolerance.
     """
     moving, reference = _points(moving), _points(reference)
     initial_tolerance = tolerance if initial_tolerance is None else initial_tolerance
@@ -492,6 +497,7 @@ def align(moving, reference, *, tolerance, degree=DEFAULTS["align.degree"], max_
         max_trials < 1 or not 3 <= min_matches <= max_stars or max_iter < 1 or
         not np.isfinite(descriptor_tolerance) or descriptor_tolerance <= 0):
         raise AlignmentError("Invalid tolerance, sample/trial limits or minimum matches.")
+    clip_floor = max(clip_floor, ROUNDING_FRACTION*tolerance)
     if min(len(moving), len(reference)) < min_matches:
         raise AlignmentError("Insufficient input points for the requested minimum matches.")
     def checkpoint():

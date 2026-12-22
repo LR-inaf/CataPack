@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
 from scipy.spatial import ConvexHull, QhullError
-from .alignment import MAX_DEGREE, PlateTransform, TangentPlane, align, clip_limit, domain_of, _design, _powers, AlignmentError
+from .alignment import MAX_DEGREE, ROUNDING_FRACTION, PlateTransform, TangentPlane, align, clip_limit, domain_of, _design, _powers, AlignmentError
 from .catalog import Catalog
 from .disk import crossmatch_to_disk, DiskMatchResult, checkpoint, publish
 from .storage import DiskCatalog
@@ -165,7 +165,7 @@ class _Pairs:
         affine = np.linalg.solve(R[:3, :3], B[:3]).tolist() if degree > 1 else None
         return np.linalg.lstsq(R, B, rcond=None)[0], affine
 
-    def clip(self, degree, center, scale, *, sigma=3., max_iter=10):
+    def clip(self, degree, center, scale, *, clip_floor=0., sigma=3., max_iter=10):
         """The iterations of alignment.fit_transform with clip=True; return the final fit."""
         nterms = len(_powers(degree))
         extent = max(float(np.abs(block["y"]).max()) for block in self.blocks())
@@ -180,7 +180,7 @@ class _Pairs:
             count = int(self.keep.sum())
             median = streaming_median(distances, count)
             mad = 1.4826*streaming_median(lambda: (np.abs(d-median) for d in distances()), count)  # noqa: B023
-            limit = clip_limit(median, mad, extent, sigma)
+            limit = clip_limit(median, mad, extent, sigma, clip_floor)
             new = self.keep & np.concatenate([d <= limit for d in distances(kept=False)])
             if np.array_equal(new, self.keep):
                 break
@@ -305,7 +305,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
             pairs = _Pairs(matched,moving_xy,reference_xy,stage/"pairs.bin",working_memory_mb)
             if len(pairs.keep) < max(6,len(_powers(degree))):
                 raise AlignmentError("Too few correspondences to refine the requested model.")
-            coefficients,affine = pairs.clip(degree,center,scale)
+            coefficients,affine = pairs.clip(degree,center,scale,clip_floor=ROUNDING_FRACTION*tolerance)
             domain = pairs.domain()
             if affine is not None: domain["affine"] = affine
             model = PlateTransform(degree,center,scale,coefficients,unit,plane,domain)
