@@ -62,6 +62,14 @@ suggested checks, reporting problems and testing the newest `main` between relea
 
 Use **Help → Manual** in the GUI, **F1** for contextual help, or:
 
+Many catalogs at once, from a job file (`catapack docs configuration`):
+
+```text
+catapack -d job.toml          # write a commented job file to fill in
+catapack config show job.toml # what will be used, and where each value comes from
+catapack run job.toml         # align, match and combine every catalog
+```
+
 ```console
 catapack docs --list
 catapack docs alignment

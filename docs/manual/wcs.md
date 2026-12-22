@@ -45,6 +45,28 @@ Each transformed source has `ra_wcs`, `dec_wcs`, `wcs_valid` and
 positions lie outside the calibration hull and have no certified accuracy there.
 Original columns and row identities remain available.
 
+## Refining an existing WCS
+
+In a job (`steps = ["wcs", "match"]`, see [Configuration files](configuration.md)) the
+`wcs` step also works on catalogs that already have a WCS: the header of the FITS catalog
+(SExtractor's `LDAC_IMHEAD` table included), their RA/Dec columns, or a FITS file named
+by `wcs.initial`. Stars are paired one to one within `wcs.refine_radius_arcsec` of
+their starting positions, a new WCS is fitted to the pixels, and an F test asks whether
+the starting one needs a correction, given the scatter of the residuals:
+
+| `status` | Meaning | Positions used |
+|---|---|---|
+| `consistent` | the correction is not significant (probability of chance 1% or more) | the starting ones |
+| `refined` | the correction is significant and lowers the residuals | the new WCS |
+| `kept` | a correction is needed, but the new WCS fits worse; often a distorted field without `wcs.sip_degree` | the starting ones |
+| `solved` | there was no starting WCS (or `wcs.mode = "solve"`) | the new WCS |
+
+`step.json` and `summary.json` report the probability (`p_value`), the mean correction at
+the stars (`shift_arcsec`), the uncertainty of the fitted WCS there (`uncertainty_arcsec`, per
+axis) and the RMS before and after, on stars left out of the fit. `calibrated.*` holds
+the positions used; `wcs.fits` is always the newly fitted WCS. The Python function is
+`catapack.astrometry.refine_wcs`.
+
 ## Python and output files
 
 ```python

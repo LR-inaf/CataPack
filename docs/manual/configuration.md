@@ -5,11 +5,6 @@ catalogs, how to read them, their column roles, the settings of every step and
 where results go. The same file serves the command line, the Python API and,
 later, the GUI sessions, so a job can be repeated exactly or shared.
 
-```{note}
-In this release a configuration file can be written and checked. Running a whole
-job from it (`catapack run`) arrives in the next release.
-```
-
 ## Start from the default file
 
 ```console
@@ -27,6 +22,92 @@ catalog with its final settings, each value commented with where it came from
 (`defaults`, `profile acs`, `catalog #3`, `proposed`, `file`, `--set`, `default`).
 `--set align.degree=3` changes a value for that command only; `--no-inspect` skips
 opening the catalogs.
+
+## Run the job
+
+```console
+catapack run job.toml
+```
+
+This aligns every comparison catalog to the reference, matches it and combines all of
+them, one catalog at a time, with the same functions as the GUI. Progress goes to
+the screen (stderr) and a JSON summary to standard output. The exit code is 0
+when every catalog completed every step, 1 when some did not, 2 when nothing was
+run because the job has a problem.
+
+| Option | Meaning |
+|---|---|
+| `--steps align,match` | run only these steps, in this order; later steps use the results already in the folder |
+| `--set align.degree=3` | change a parameter for this run (repeatable) |
+| `--output DIR` | another results folder |
+| `--overwrite` | replace the results of the steps already run |
+| `--reference R` | use another catalog of the file as the reference |
+| `--working-memory-mb`, `--rows-per-block` | memory of this run |
+
+A small job needs no file. Quote the wildcards or not, both work:
+
+```console
+catapack run --reference gaia.fits --comparisons "data/*.csv" --set align.tolerance=0.05 --set match.radius_arcsec=0.1
+```
+
+The steps are `align`, `match` and `combine`, unless `[run] steps` lists others:
+`wcs` solves or refines the WCS of every comparison (see
+[Calibrating a WCS](wcs.md)), and the matching that follows it without an `align`
+step uses the corrected positions. `combine` is skipped, with a note, when
+`[combine]` has no outputs.
+
+**Everything is checked first.** Missing settings, unknown columns in the
+expressions and results that would be replaced are reported together, before
+anything is computed or written.
+
+**A catalog that fails does not stop the others.** It is left out of the later
+steps, and the summary says why. Expressions such as `WAVE(@F606W)` use the
+catalogs that remain; an expression that names a missing catalog makes `combine` fail.
+So does one that selects catalogs by number (`mag_[1,3]`), because the
+numbers would change.
+
+### The results folder
+
+| File | Content |
+|---|---|
+| `alignment/<alias>/` | `model.json`, `pairs.csv` and the aligned catalog |
+| `matching/<alias>/` | matches, candidates and unmatched sources |
+| `wcs/<alias>/` | `wcs.fits`, `pairs.csv`, `report.json` and the calibrated catalog |
+| `combination/` | the combined catalog and `recipe.json` |
+| `<step>/step.json` | outcome, settings and input files of every catalog in that step |
+| `summary.json` | the summary of the last run |
+| `catapack-run.toml` | the job as it was run, with every file, role, missing-value marker and setting |
+
+`catapack run results/catapack-run.toml --output again` gives the same numbers,
+even if files are added to the data folder later. A step refuses to use
+results of an earlier one when an input file, or the way it is read, has changed
+since, and names the step to run again.
+
+### Catalogs larger than the memory
+
+When the reference and a comparison together exceed the **working memory**
+(see [Large catalogs](large-catalogs.md)), they are processed in blocks, with the
+data on disk. The rules are the same and so are the pairs and positions; only the
+time and the form of the files change: the aligned and combined catalogs become
+folders of parts, and the matches are `matches.csv` and `results.sqlite`. A few settings need
+the catalogs in memory: `align.auto`, `align.rejection = "ransac"`,
+`align.initial_tolerance`, `roles.priority_exclude`, comparisons aligned from
+RA/Dec, `match.policy = "probabilistic"`, `combine.link = "ids"` and the `wcs` step. The
+message of the catalog that fails gives the `performance.working_memory_mb` that is enough.
+
+### From Python
+
+```python
+from catapack import Project
+summary = Project.from_config("job.toml").run()
+for outcome in summary.outcomes:
+    print(outcome.step, outcome.name, outcome.status, outcome.message)
+```
+
+`Project(reference, {"acs": catalog}, settings={"align.tolerance": 0.05,
+"match.radius_arcsec": 0.1})` does the same with catalogs in memory; without
+`output=` it writes nothing, and the results are in `outcome.result`. `align_all()`,
+`match_all()`, `wcs_all()` and `combine()` run one step.
 
 ## An example
 
@@ -70,8 +151,11 @@ file = "data/ngc6752_acs_f814w_07.fits"
 read.null_values = { m814 = [-99.0] }
 
 [align]
-tolerance = 0.05
+tolerance = 0.05                 # arcsec on the tangent plane of the reference
 degree = 3
+
+[match]
+radius_arcsec = 0.05
 
 [combine]
 outputs = { F606W = "WAVE(@F606W)", F814W = "WAVE(@F814W)" }
