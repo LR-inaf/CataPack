@@ -492,3 +492,15 @@ def test_config_from_options(tmp_path, monkeypatch):
         assert "[[catalog]]" not in str(error.value)
     with pytest.raises(ConfigError, match="comparison"):
         config_from_options("gaia_dr3.csv", [])
+
+
+def test_proposed_roles_belong_together(tmp_path):
+    """The error of another magnitude is never proposed: it would weight averages silently."""
+    write(tmp_path, "x,y,mag,magerr,m814\n1,2,18,0.1,17\n", "two.csv")
+    blocks = "[[catalog]]\nfile = 'ref.csv'\nreference = true\n[[catalog]]\nfile = 'two.csv'\n"
+
+    def roles(extra=""):
+        return load_config(job(tmp_path, catalogs=blocks+extra)).comparisons[0].roles
+    assert roles()["error"] == "magerr" and roles("roles.magnitude = 'mag'\n")["error"] == "magerr"
+    assert "error" not in roles("roles.magnitude = 'm814'\n") and "error" not in roles("roles.magnitude = ''\n")
+    assert "y" not in roles("roles.x = ''\n") and roles("roles.x = ''\n")["spatial"] == "none"

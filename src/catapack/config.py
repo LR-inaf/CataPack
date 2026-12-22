@@ -731,6 +731,12 @@ def _inspect(entry, written):
     if entry.get("id") and entry["id"] not in columns:
         missing("id", entry["id"], "id", lambda: entry.pop("id"))
     proposed = suggest_roles(columns)
+    # Roles that go in pairs: no partner for a role cleared with '', no error of another magnitude.
+    for first, second in (("x", "y"), ("ra", "dec")):
+        if "" in (roles.get(first), roles.get(second)):
+            proposed[first] = proposed[second] = ""
+    if roles.get("magnitude", proposed["magnitude"]) != proposed["magnitude"]:
+        proposed["error"] = ""
     for name in PROPOSED_ROLES:
         if name not in roles and proposed.get(name):
             roles[name] = proposed[name]
