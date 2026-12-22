@@ -20,7 +20,9 @@ import numpy as np
 import pandas as pd
 from astropy import units as u
 
-from .alignment import PlateTransform, transform
+from .alignment import AlignmentError, PlateTransform, transform
+from .astrometry import SIGNIFICANCE, refine_wcs, solve_wcs, starting_wcs
+from .catalog import Catalog, SkyColumns
 from .config import (
     CatalogEntry,
     Config,
@@ -36,7 +38,7 @@ from .config_schema import STEPS, ConfigError, checked_value, suggestion
 from .disk import checkpoint, crossmatch_to_disk
 from .errors import CancelledError, CatalogError, CataPackError
 from .gui_roles import ColumnRoles
-from .io import write_catalog
+from .io import open_catalog, write_catalog
 from .loading import column_roles, estimated_mb, open_entry, sky_columns, use_disk
 from .pairing import (
     AlignmentSettings,
@@ -91,6 +93,7 @@ class _Work:
     result: object = None
     upstream: dict = field(default_factory=dict)
     storage: str = "memory"
+    message: str = ""
 
 
 class _Selected:
@@ -266,9 +269,10 @@ class Project:
         value = self.config.value("match.coordinates", entry)
         if value != "auto":
             return value
-        aligned = "align" in planned or "align" in self.outcomes or (
-            self.results is not None and self.results.done("align") is not None)
-        return "aligned" if aligned else "sky"
+        return "aligned" if "align" in planned or self._was_run("align") else "sky"
+
+    def _was_run(self, step):
+        return step in self.outcomes or (self.results is not None and self.results.done(step) is not None)
 
     def _match_unit(self, entry, coordinates):
         if coordinates == "sky":
@@ -339,9 +343,10 @@ class Project:
         coordinates = self._coordinates(entry, planned)
         reference = self.config.reference
         problems = []
-        if coordinates == "sky" and not (sky_columns(entry) and sky_columns(reference)):
-            problems.append("matching on the sky needs RA/Dec in both catalogs; run the align step first for "
-                            "catalogs in other coordinates")
+        placed = sky_columns(entry) or "wcs" in planned or self._was_run("wcs")
+        if coordinates == "sky" and not (placed and sky_columns(reference)):
+            problems.append("matching on the sky needs RA/Dec in both catalogs; run the align or wcs step first "
+                            "for catalogs in other coordinates")
         elif coordinates == "native":
             ours, theirs = column_roles(reference), column_roles(entry)
             if not (ours.x and ours.y and theirs.x and theirs.y):
@@ -358,10 +363,48 @@ class Project:
                     if key in now and now[key] != before:
                         text = f"the saved alignment was made with {key} = {before} (now {now[key]})"
                         notes.setdefault(text, []).append(entry.name)
+        elif (coordinates == "sky" and self.results is not None and "wcs" not in planned and self._was_run("wcs")
+                and entry.alias not in self.results.failed("wcs")):
+            self.results.usable("wcs", entry.alias, self._inputs(entry))
         if not problems:
             self._match_radius(entry, self._match_unit(entry, coordinates))
         if problems:
             raise _Problems(problems)
+
+    def _check_wcs(self, entry, planned, notes):
+        value, roles = self.config.value, entry.roles
+        problems = []
+        if value("wcs.pixel_origin", entry) is None:
+            problems.append("wcs.pixel_origin is required: 1 for SExtractor and FITS pixels, 0 for numpy and photutils")
+        if not (roles.get("x") and roles.get("y")):
+            problems.append("the wcs step needs pixel positions: set roles.x and roles.y")
+        if sky_columns(self.config.reference) is None:
+            problems.append("the wcs step needs a reference with RA/Dec: set roles.ra and roles.dec")
+        try:
+            start = self._start(entry)
+        except AlignmentError as exc:
+            problems.append(str(exc).rstrip("."))
+        else:
+            if start is None and value("wcs.mode", entry) == "refine":
+                problems.append("wcs.mode = 'refine', but there is no starting WCS: set wcs.initial, or roles.ra and "
+                                "roles.dec")
+            elif start is None and value("wcs.tolerance", entry) is None:
+                problems.append("wcs.tolerance is required (arcsec) to solve a WCS from pixel positions")
+        if problems:
+            raise _Problems(problems)
+
+    def _start(self, entry):
+        """Starting WCS of a comparison: a WCS, "columns", or None to solve it from the pixels."""
+        if self.config.value("wcs.mode", entry) == "solve":
+            return None
+        initial = self.config.value("wcs.initial", entry)
+        start = starting_wcs(entry.path, initial, hdu=entry.read.get("hdu"))
+        if start is None or start == "columns":
+            has_columns = sky_columns(entry) is not None
+            if start == "columns" and not has_columns:
+                raise AlignmentError("wcs.initial = 'columns' needs roles.ra and roles.dec")
+            start = "columns" if has_columns else None
+        return start
 
     def _check_combine(self, entry, planned, notes):
         if self.config.value("match.policy", entry) == "all" and self.config.value("combine.link") == "matching":
@@ -463,6 +506,8 @@ class Project:
             coordinates = self._coordinates(entry)
             unit = self._match_unit(entry, coordinates)
             moving, aligned, upstream = self._read(entry), None, {}
+            if coordinates == "sky":
+                moving, upstream = self._calibrated(entry, moving)
             if coordinates == "aligned":
                 aligned, upstream = self._alignment(entry, moving, reference)
             result = match_pair(reference, moving, coordinates=coordinates, radius=self._match_radius(entry, unit),
@@ -484,6 +529,8 @@ class Project:
         radius = self._match_radius(entry, unit)
         if values["match.policy"] == "probabilistic":
             self._needs_memory(entry, "match.policy = 'probabilistic'")
+        if coordinates == "sky" and self._was_run("wcs"):
+            self._needs_memory(entry, "Matching with the positions of the wcs step")
         moving, reference = self._open(entry), self._open(self.config.reference)
         left = _Selected(reference, _named_columns(self.config.reference))
         right, upstream, options = _Selected(moving, _named_columns(entry)), {}, {}
@@ -523,6 +570,76 @@ class Project:
         record = self.results.usable("align", entry.alias, self._inputs(entry))
         folder = self.results.folder("align", entry.alias)
         return PlateTransform.load(folder/"model.json"), folder, {"align": record["token"]}
+
+    def wcs_all(self, *, overwrite=None, progress=None, cancel=None):
+        """Solve or refine the WCS of every comparison: {name: Outcome}. See align_all for the options.
+
+        A starting WCS is replaced only when its correction is significant and lowers
+        the residuals: metrics["status"] is solved, refined, consistent or kept.
+        """
+        self.check(["wcs"], overwrite=overwrite)
+        return self._wcs_all(overwrite, progress, cancel)
+
+    def _wcs_all(self, overwrite, progress, cancel, earlier=()):
+        def calibrate(entry):
+            if self._on_disk(entry):
+                self._needs_memory(entry, "The wcs step")
+            reference, values, start = self._reference(), self._values("wcs", entry), self._start(entry)
+            moving, roles = self._read(entry, whole=True), column_roles(entry)
+            common = {"pixel_origin": values["wcs.pixel_origin"], "moving_columns": (roles.x, roles.y),
+                      "sip_degree": values["wcs.sip_degree"], "validation_threshold": values["wcs.validation_threshold"],
+                      "workers": self.config.value("performance.workers"), "cancel": cancel}
+            if start is None:
+                if values["wcs.tolerance"] is None:  # the starting WCS disappeared after check()
+                    raise AlignmentError("wcs.tolerance is required (arcsec) to solve a WCS from pixel positions")
+                result = solution = solve_wcs(
+                    moving, reference, tolerance=values["wcs.tolerance"], strategy=values["wcs.strategy"],
+                    max_stars=values["wcs.max_stars"], moving_priority=roles.priority_values(moving),
+                    reference_priority=column_roles(self.config.reference).priority_values(reference), **common)
+                metrics = {"status": "solved", "pairs": len(solution.pairs)}
+                sky = solution.coordinates(moving.table[[roles.x, roles.y]].to_numpy(float, na_value=np.nan))[0]
+            else:
+                result = refine_wcs(moving, reference, initial=start, radius=values["wcs.refine_radius_arcsec"], **common)
+                solution, sky = result.solution, result.sky
+                initial = values["wcs.initial"]
+                metrics = {"status": result.status, "significance": SIGNIFICANCE,
+                           "start": ("columns" if start == "columns" else
+                                     "header" if initial in (None, "header") else Path(initial).name)}
+                metrics.update({key: getattr(result, key) for key in (
+                    "pairs", "p_value", "shift_arcsec", "uncertainty_arcsec", "before_arcsec", "after_arcsec")})
+            metrics.update(sip_degree=values["wcs.sip_degree"], accepted=solution.validation["accepted"],
+                           holdout_rms_arcsec=solution.validation.get("rms_arcsec"))
+            message = "" if metrics["status"] != "kept" else (
+                f"the starting WCS is kept: a new one fits worse ({result.after_arcsec:.3g} against "
+                f"{result.before_arcsec:.3g} arcsec); a distorted field needs wcs.sip_degree")
+
+            def write(folder):
+                solution.write(folder/"solution")
+                for file in list((folder/"solution").iterdir()):
+                    _patiently(file.rename, folder/file.name)
+                (folder/"solution").rmdir()
+                calibrated = _with_sky(moving, sky)
+                calibrated.metadata["wcs_step"] = metrics
+                write_catalog(calibrated, folder/f"calibrated.{self._suffix}")
+            return _Work(metrics, values, write, result, message=message)
+        return self._each("wcs", calibrate, overwrite, progress, cancel, earlier)
+
+    def _calibrated(self, entry, moving):
+        """(catalog, upstream) with the positions of the wcs step, when it was run; else the catalog as it is."""
+        if not self._was_run("wcs"):
+            return moving, {}
+        if self.results is None:
+            result = self.outcomes["wcs"][entry.alias].result
+            sky = getattr(result, "sky", None)
+            if sky is None:
+                roles = column_roles(entry)
+                sky = result.coordinates(moving.table[[roles.x, roles.y]].to_numpy(float, na_value=np.nan))[0]
+            return _with_sky(moving, sky), {}
+        record = self.results.usable("wcs", entry.alias, self._inputs(entry))
+        folder = self.results.folder("wcs", entry.alias)
+        source = open_catalog(next(p for p in sorted(folder.glob("calibrated.*")) if p.suffix != ".json"))
+        table = source.read(columns=list(dict.fromkeys([source.id_column, "ra_wcs", "dec_wcs"]))).table
+        return _with_sky(moving, table[["ra_wcs", "dec_wcs"]].to_numpy(float, na_value=np.nan)), {"wcs": record["token"]}
 
     def _alignment(self, entry, moving, reference):
         """(PairAlignment, upstream) of a comparison, from this project or from the results folder."""
@@ -602,7 +719,7 @@ class Project:
                         outcome.result = work.result
                     else:
                         outcome.path = self.results.publish(step, entry.alias, work.write)
-                    outcome.metrics = work.metrics
+                    outcome.metrics, outcome.message = work.metrics, work.message
             except CancelledError as exc:
                 outcome.status, outcome.message = "cancelled", str(exc)
             except Exception as exc:  # noqa: BLE001 (recorded for this catalog; the others go on)
@@ -649,6 +766,16 @@ def _with_names(text, names, limit=6):
         return text
     more = f" and {len(names)-limit} more" if len(names) > limit else ""
     return f"{text.rstrip('.')}: {', '.join(names[:limit])}{more}"
+
+
+def _with_sky(catalog, sky):
+    """A copy of the catalog with ra_wcs/dec_wcs (degrees, ICRS) as its sky positions."""
+    if {"ra_wcs", "dec_wcs"} & set(catalog.table):
+        raise CatalogError("the catalog already has columns named ra_wcs or dec_wcs: rename them")
+    epoch = catalog.sky.epoch if catalog.sky else None
+    return Catalog(catalog.table.assign(ra_wcs=sky[:, 0], dec_wcs=sky[:, 1]), catalog.id_column,
+                   SkyColumns("ra_wcs", "dec_wcs", "icrs", epoch=epoch), catalog.source_id, catalog.source_rows,
+                   dict(catalog.metadata))
 
 
 def _named_columns(entry):

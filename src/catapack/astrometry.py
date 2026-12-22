@@ -1,19 +1,22 @@
-"""Fitted catalog WCS with independent holdout diagnostics and provenance."""
+"""Catalog WCS: solve it from matched stars, or refine an existing one when the data ask for it."""
 from dataclasses import dataclass
 from pathlib import Path
 import json
 import shutil
 import tempfile
+import warnings
 import numpy as np
 import pandas as pd
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
+from astropy.wcs.utils import fit_wcs_from_points, wcs_to_celestial_frame
 from scipy.spatial import Delaunay, QhullError, ConvexHull
+from scipy.stats import f as f_distribution
 from .alignment import AlignmentError, _design
 from .catalog import Catalog, SkyColumns
+from .matching import crossmatch
 from .parameters import default
 from .registration import register_catalogs
 
@@ -246,3 +249,153 @@ def solve_wcs(moving, reference, *, pixel_origin, moving_columns=("x", "y"),
                   "epoch_propagated": False, "sip_degree": sip_degree, "pixel_origin": pixel_origin,
                   "refit_all": bool(refit_all and available), "discovery": discovery}
     return AstrometricSolution(wcs, pairs, validation, provenance, xy[calibration], pixel_origin, tuple(moving_columns))
+
+
+#: A starting WCS is corrected when the F test gives its residuals less than this probability by chance.
+SIGNIFICANCE = .01
+
+
+@dataclass
+class WcsRefinement:
+    """Outcome of refine_wcs: the positions to use, and why.
+
+    status is "refined" (the correction is significant and lowers the residuals),
+    "consistent" (the starting WCS agrees with the reference within the errors) or
+    "kept" (a correction is needed, but the fitted model is worse than the start,
+    for example a distorted start without wcs.sip_degree). ``sky`` holds RA/Dec in degrees
+    of every row: the new solution's when refined, those of the starting WCS otherwise.
+    ``solution`` is the fitted WCS in every case. before/after are RMS separations from
+    the reference on the same stars, left out of the fit when there are enough.
+    """
+    solution: AstrometricSolution
+    sky: np.ndarray
+    status: str
+    p_value: float
+    #: Mean correction at the stars, and mean uncertainty of the fitted correction there (per axis).
+    shift_arcsec: float
+    uncertainty_arcsec: float
+    before_arcsec: float
+    after_arcsec: float
+    pairs: int
+
+
+def wcs_consistency(xy, residuals_arcsec, *, degree=1):
+    """Do reference-minus-WCS residuals (east, north; arcsec) need a correction of this degree?
+
+    F test between no correction and a polynomial one; the scatter is that of the
+    residuals themselves, so no error estimates are needed. Returns p_value (small: the
+    WCS disagrees with the reference), shift_arcsec (mean correction at the stars) and
+    uncertainty_arcsec (its mean uncertainty at the stars, per axis).
+    """
+    xy, residuals = np.asarray(xy, float), np.asarray(residuals_arcsec, float)
+    design = _design((xy-xy.mean(axis=0))/np.maximum(np.std(xy, axis=0), np.finfo(float).tiny), degree)
+    n, terms = design.shape
+    if n <= terms or np.linalg.matrix_rank(design) < terms:
+        raise AlignmentError(f"Checking a WCS at degree {degree} needs more than {terms} well-spread pairs.")
+    q, _ = np.linalg.qr(design)
+    correction = q@(q.T@residuals)
+    freedom = 2*(n-terms)
+    variance = max(float(((residuals-correction)**2).sum())/freedom, np.finfo(float).tiny)
+    p_value = float(f_distribution.sf(float((correction**2).sum())/(2*terms)/variance, 2*terms, freedom))
+    return {"p_value": p_value, "shift_arcsec": float(np.linalg.norm(correction, axis=1).mean()),
+            "uncertainty_arcsec": float(np.sqrt(variance)*np.sqrt((q**2).sum(axis=1)).mean())}
+
+
+def _celestial(header):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            wcs = WCS(header)
+        except Exception:  # noqa: BLE001 (astropy raises many types on headers without a usable WCS)
+            return None
+        return wcs if wcs.has_celestial and wcs.naxis == 2 else None
+
+
+def _file_wcs(path, hdu=None):
+    """First celestial WCS in the headers of a FITS file, SExtractor's LDAC_IMHEAD tables included."""
+    try:
+        with fits.open(path) as hdus:
+            order = [*([hdus[hdu]] if hdu is not None else []), *hdus]
+            for unit in order:
+                header = unit.header
+                if unit.name == "LDAC_IMHEAD":
+                    cards = "".join(str(card).ljust(80) for card in np.ravel(unit.data[0][0]))
+                    header = fits.Header.fromstring(cards)
+                found = _celestial(header)
+                if found is not None:
+                    return found
+    except (OSError, IndexError, KeyError):
+        return None
+    return None
+
+
+def starting_wcs(catalog_path, initial=None, *, hdu=None):
+    """The WCS that wcs.initial names: a WCS, "columns" (RA/Dec of the catalog), or None when there is none.
+
+    initial is header (of the FITS catalog), columns, a FITS file, or None for the
+    header when it holds a celestial WCS. AlignmentError when a WCS asked for is missing.
+    """
+    if initial == "columns":
+        return "columns"
+    path = catalog_path if initial in (None, "header") else initial
+    found = None if path is None else _file_wcs(path, hdu if path is catalog_path else None)
+    if found is None and initial is not None:
+        raise AlignmentError(f"wcs.initial = {str(initial)!r}: there is no celestial WCS in the FITS headers of {path}.")
+    return found
+
+
+def _starting_positions(moving, initial, columns, pixel_origin):
+    """ICRS degrees (N, 2) of every row from the starting WCS; NaN where it gives none."""
+    if isinstance(initial, str):
+        return np.column_stack(moving.coordinates_deg())
+    xy = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
+    sky, finite = np.full(xy.shape, np.nan), np.isfinite(xy).all(axis=1)
+    if finite.any():
+        first, second = initial.all_pix2world(xy[finite, 0], xy[finite, 1], pixel_origin)
+        if initial.wcs.lng > initial.wcs.lat:  # latitude is the first axis
+            first, second = second, first
+        found = SkyCoord(first*u.deg, second*u.deg, frame=wcs_to_celestial_frame(initial)).icrs
+        sky[finite] = np.column_stack((found.ra.deg, found.dec.deg))
+    return sky
+
+
+def refine_wcs(moving, reference, *, initial, pixel_origin, radius, moving_columns=("x", "y"), sip_degree=None,
+               validation_threshold=None, **options):
+    """Correct the WCS of a catalog on a reference, only if the correction is significant.
+
+    initial is a WCS, or "columns" for the RA/Dec declared by moving. Stars are paired
+    one to one within radius (arcsec) of their starting positions; the new WCS is
+    fitted to the pixel positions (moving_columns) and used when an F test
+    rejects the starting one (SIGNIFICANCE) and its residuals are smaller.
+    options go to crossmatch (workers, cancel, max_candidates).
+    """
+    start = _starting_positions(moving, initial, moving_columns, pixel_origin)
+    pixels = moving.table[list(moving_columns)].to_numpy(float, na_value=np.nan)
+    placed = np.where(np.isfinite(pixels).all(axis=1)[:, None], start, np.nan)
+    positions = Catalog(pd.DataFrame({"ra": placed[:, 0], "dec": placed[:, 1]}), sky=SkyColumns("ra", "dec", "icrs"))
+    matches = crossmatch(reference, positions, radius=radius*u.arcsec, policy="unique", invalid="exclude",
+                         **options).matches
+    required = max(12, 3*((sip_degree+1)*(sip_degree+2)//2) if sip_degree else 0)
+    if len(matches) < required:
+        raise AlignmentError(f"{len(matches)} stars have one counterpart within wcs.refine_radius_arcsec = {radius:g} "
+                             f"of the starting WCS, and {required} are needed: change the radius, or check "
+                             "wcs.pixel_origin and the starting WCS.")
+    links = matches[["right_index", "left_index"]].to_numpy(np.int64)
+    solution = solve_wcs(moving, reference, pixel_origin=pixel_origin, moving_columns=moving_columns,
+                         sip_degree=sip_degree, initial_pairs=links, validation_threshold=validation_threshold)
+    solution.provenance["discovery"] = {"initialization": "starting WCS", "radius_arcsec": float(radius)}
+    first = SkyCoord(*(start[links[:, 0]].T*u.deg))
+    true = SkyCoord(*(np.column_stack(reference.coordinates_deg())[links[:, 1]].T*u.deg))
+    used = solution.pairs["final_calibration"].to_numpy(bool)
+    offsets = np.column_stack([part.to_value(u.arcsec) for part in first[used].spherical_offsets_to(true[used])])
+    test = wcs_consistency(pixels[links[used, 0]], offsets, degree=sip_degree or 1)
+    distance = first.separation(true).to_value(u.arcsec)
+    if solution.validation["available"]:
+        held = solution.pairs["validation_holdout"].to_numpy(bool)
+        before, after = distance[held], solution.validation["rms_arcsec"]
+    else:
+        before, after = distance, float(np.sqrt(np.mean(solution.pairs["final_residual_arcsec"]**2)))
+    before = float(np.sqrt(np.mean(before**2)))
+    status = "consistent" if test["p_value"] >= SIGNIFICANCE else "refined" if after < before else "kept"
+    sky = solution.coordinates(pixels)[0] if status == "refined" else start
+    return WcsRefinement(solution, sky, status, **test, before_arcsec=before, after_arcsec=after, pairs=len(links))
