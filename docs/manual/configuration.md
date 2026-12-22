@@ -30,10 +30,37 @@ catapack run job.toml
 ```
 
 This aligns every comparison catalog to the reference, matches it and combines all of
-them, one catalog at a time, with the same functions as the GUI. Progress goes to
-the screen (stderr) and a JSON summary to standard output. The exit code is 0
+them, one catalog at a time, with the same functions as the GUI. The exit code is 0
 when every catalog completed every step, 1 when some did not, 2 when nothing was
 run because the job has a problem.
+
+The screen shows a table for each step, with one row for each catalog as soon as it is
+done, and then the totals as **median (min; max)**:
+
+```text
+ALIGN                    pairs     degree        rms       time
+1/8  jf7919rbq_flc       1,554          2     3.4 mas      4.3 s
+...
+8 of 8 aligned in 28 s
+median (min; max): pairs 1,576 (1,554; 1,692), degree 2 (2; 2), rms 3.7 (3.4; 4.7) mas, ...
+```
+
+`rms` combines both axes; `of reference` is the part of the reference catalog that was
+matched; `median sep.` is the median separation of the pairs. A catalog that fails gives
+the reason in its row and, whole, at the end.
+
+| Level | Option | What is shown |
+|---|---|---|
+| 0 | `-q` | what did not complete and the final outcome |
+| 1 | | tables, totals and short notes |
+| 2 | `-v` | also the choices of Auto-align, warnings and whole notes |
+| 3 | `-vv` | also the degree study, the attempts and the folders written |
+
+`--verbosity 2` gives the level as a number. `verbosity = 2` under `[run]` sets it in the
+job file; the command line wins, and the level never changes the results. For scripts,
+`--json` prints the content of `summary.json` on standard output and moves the report to
+standard error. In Python, `print(summary)` shows the same report, and
+`summary.report(2)` another level.
 
 | Option | Meaning |
 |---|---|

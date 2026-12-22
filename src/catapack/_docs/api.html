@@ -283,6 +283,18 @@ written and results are in Outcome.result.</p>
 <dd><p>Every catalog (config.CatalogEntry), the reference included.</p>
 </dd></dl>
 
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.Project.planned">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">planned</span></span><a class="headerlink" href="#catapack.Project.planned" title="Link to this definition">¶</a></dt>
+<dd><p>Steps of the current run before and after the one being run.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="catapack.Project.reference_rows">
+<em class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">reference_rows</span></span><a class="headerlink" href="#catapack.Project.reference_rows" title="Link to this definition">¶</a></dt>
+<dd><p>Rows of the reference catalog, or None before it is read (or when it is read in blocks).</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="catapack.Project.load">
 <span class="sig-name descname"><span class="pre">load</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Project.load" title="Link to this definition">¶</a></dt>
@@ -470,6 +482,12 @@ results when run again) are written there. See align_all for the other options.<
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="catapack.RunSummary.report">
+<span class="sig-name descname"><span class="pre">report</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">verbosity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.RunSummary.report" title="Link to this definition">¶</a></dt>
+<dd><p>The text that catapack run shows: 0 the outcome, 1 tables, 2 with choices and warnings, 3 everything.</p>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="catapack.RunSummary.to_dict">
 <span class="sig-name descname"><span class="pre">to_dict</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#catapack.RunSummary.to_dict" title="Link to this definition">¶</a></dt>
 <dd><p>The summary as JSON values, as in summary.json; paths are relative to the results folder.</p>
@@ -482,7 +500,7 @@ results when run again) are written there. See align_all for the other options.<
 <h2>Config<a class="headerlink" href="#config" title="Link to this heading">¶</a></h2>
 <dl class="py class">
 <dt class="sig sig-object py" id="catapack.Config">
-<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps_given</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">catapack.</span></span><span class="sig-name descname"><span class="pre">Config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">combine</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">catalogs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">notes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps_given</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">verbosity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#catapack.Config" title="Link to this definition">¶</a></dt>
 <dd><p>A checked configuration file.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -496,6 +514,7 @@ results when run again) are written there. See align_all for the other options.<
 <li><p><strong>catalogs</strong> (<em>tuple</em>)</p></li>
 <li><p><strong>notes</strong> (<em>tuple</em>)</p></li>
 <li><p><strong>steps_given</strong> (<em>bool</em>)</p></li>
+<li><p><strong>verbosity</strong> (<em>int</em>)</p></li>
 </ul>
 </dd>
 </dl>
@@ -561,6 +580,12 @@ detail_columns, or recipe (a Path).</p>
 <dt class="sig sig-object py" id="catapack.Config.steps_given">
 <span class="sig-name descname"><span class="pre">steps_given</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></em><a class="headerlink" href="#catapack.Config.steps_given" title="Link to this definition">¶</a></dt>
 <dd><p>False when the steps are the default ones, not written in the file.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="catapack.Config.verbosity">
+<span class="sig-name descname"><span class="pre">verbosity</span></span><em class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></em><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1</span></em><a class="headerlink" href="#catapack.Config.verbosity" title="Link to this definition">¶</a></dt>
+<dd><p>How much catapack run shows, 0 to 3; it does not change the results.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -3071,6 +3096,8 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.Project"><code class="docutils literal notranslate"><span class="pre">Project</span></code></a><ul>
 <li><a class="reference internal" href="#catapack.Project.from_config"><code class="docutils literal notranslate"><span class="pre">Project.from_config()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Project.catalogs"><code class="docutils literal notranslate"><span class="pre">Project.catalogs</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.planned"><code class="docutils literal notranslate"><span class="pre">Project.planned</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Project.reference_rows"><code class="docutils literal notranslate"><span class="pre">Project.reference_rows</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Project.load"><code class="docutils literal notranslate"><span class="pre">Project.load()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Project.planned_steps"><code class="docutils literal notranslate"><span class="pre">Project.planned_steps()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Project.check"><code class="docutils literal notranslate"><span class="pre">Project.check()</span></code></a></li>
@@ -3106,6 +3133,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.RunSummary.notes"><code class="docutils literal notranslate"><span class="pre">RunSummary.notes</span></code></a></li>
 <li><a class="reference internal" href="#catapack.RunSummary.directory"><code class="docutils literal notranslate"><span class="pre">RunSummary.directory</span></code></a></li>
 <li><a class="reference internal" href="#catapack.RunSummary.ok"><code class="docutils literal notranslate"><span class="pre">RunSummary.ok</span></code></a></li>
+<li><a class="reference internal" href="#catapack.RunSummary.report"><code class="docutils literal notranslate"><span class="pre">RunSummary.report()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.RunSummary.to_dict"><code class="docutils literal notranslate"><span class="pre">RunSummary.to_dict()</span></code></a></li>
 </ul>
 </li>
@@ -3122,6 +3150,7 @@ Internal generated row identifiers are skipped.</p>
 <li><a class="reference internal" href="#catapack.Config.catalogs"><code class="docutils literal notranslate"><span class="pre">Config.catalogs</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.notes"><code class="docutils literal notranslate"><span class="pre">Config.notes</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.steps_given"><code class="docutils literal notranslate"><span class="pre">Config.steps_given</span></code></a></li>
+<li><a class="reference internal" href="#catapack.Config.verbosity"><code class="docutils literal notranslate"><span class="pre">Config.verbosity</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.value"><code class="docutils literal notranslate"><span class="pre">Config.value()</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.reference"><code class="docutils literal notranslate"><span class="pre">Config.reference</span></code></a></li>
 <li><a class="reference internal" href="#catapack.Config.comparisons"><code class="docutils literal notranslate"><span class="pre">Config.comparisons</span></code></a></li>

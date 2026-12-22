@@ -397,8 +397,9 @@ options:
 ```text
 usage: catapack run [-h] [--steps STEP[,STEP...]] [--set SECTION.NAME=VALUE]
                     [--reference REFERENCE] [--comparisons PATH [PATH ...]]
-                    [--output OUTPUT] [--overwrite] [--working-memory-mb X]
-                    [--rows-per-block N]
+                    [--output OUTPUT] [--overwrite]
+                    [-q | -v | --verbosity {0,1,2,3}] [--json]
+                    [--working-memory-mb X] [--rows-per-block N]
                     [file]
 
 Run the job of a configuration file (catapack -d writes one), or one given by
@@ -425,6 +426,14 @@ options:
   --output OUTPUT       Results folder (default: that of the job file, or
                         results)
   --overwrite           Replace the results of the steps already run
+  -q, --quiet           Show only what did not complete and the final outcome
+  -v, --verbose         Also show the choices of Auto-align, warnings and
+                        whole notes; -vv everything
+  --verbosity {0,1,2,3}
+                        Level of detail: 0 is -q, 1 the default, 2 is -v, 3 is
+                        -vv (default: that of the job file)
+  --json                Print the summary as JSON on standard output, and the
+                        report on standard error
   --working-memory-mb X
                         Working memory for blocks, buffers and caches; empty
                         for automatic: one eighth of the RAM (or of the job's

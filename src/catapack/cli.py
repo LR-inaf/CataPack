@@ -200,6 +200,15 @@ def build_parser():
     job.add_argument("--comparisons", nargs="+", metavar="PATH", help="Comparison catalogs, without a job file; wildcards are allowed")
     job.add_argument("--output", help="Results folder (default: that of the job file, or results)")
     job.add_argument("--overwrite", action="store_true", help="Replace the results of the steps already run")
+    level = job.add_mutually_exclusive_group()
+    level.add_argument("-q", "--quiet", action="store_const", const=0, dest="verbosity",
+                       help="Show only what did not complete and the final outcome")
+    level.add_argument("-v", "--verbose", action="count", dest="verbose",
+                       help="Also show the choices of Auto-align, warnings and whole notes; -vv everything")
+    level.add_argument("--verbosity", type=int, choices=range(4), dest="verbosity",
+                       help="Level of detail: 0 is -q, 1 the default, 2 is -v, 3 is -vv (default: that of the job file)")
+    job.add_argument("--json", action="store_true",
+                     help="Print the summary as JSON on standard output, and the report on standard error")
     add_options(job, ["performance.working_memory_mb", "performance.rows_per_block"])
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
@@ -224,9 +233,10 @@ def main(argv=None):
 
 
 def _run_job(args):
-    """catapack run: progress and notes on stderr, the summary as JSON on stdout."""
+    """catapack run: the report on stdout; with --json the summary on stdout and the report on stderr."""
     from .config import config_from_options, load_config, parse_overrides
     from .project import Project
+    from .report import RunReport
     overrides = parse_overrides(args.overrides)
     for name in ("working_memory_mb", "rows_per_block"):
         if getattr(args, name) is not None:
@@ -239,15 +249,21 @@ def _run_job(args):
         raise CataPackError("--comparisons is for jobs without a job file: list the catalogs in the file.")
     else:
         config = load_config(args.file, overrides=overrides, reference=args.reference, output=args.output)
+    level = config.verbosity if args.verbosity is None else args.verbosity
+    if args.verbose:
+        level = min(1+args.verbose, 3)
+    stream = sys.stderr if args.json else sys.stdout
 
-    def progress(outcome, done, total):
-        message = f" ({outcome.message})" if outcome.message else ""
-        print(f"{outcome.step} {done}/{total} {outcome.name}: {outcome.status}{message}", file=sys.stderr, flush=True)
+    def write(line):
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        print(line.encode(encoding, "replace").decode(encoding), file=stream, flush=True)
+    project = Project.from_config(config)
+    report = RunReport(write, level, project=project)
     steps = None if args.steps is None else [step.strip() for step in args.steps.split(",")]
-    summary = Project.from_config(config).run(steps, overwrite=True if args.overwrite else None, progress=progress)
-    for note in summary.notes:
-        print(f"note: {note}", file=sys.stderr)
-    print(json.dumps(summary.to_dict(), indent=2))
+    summary = project.run(steps, overwrite=True if args.overwrite else None, progress=report)
+    report.finish(summary)
+    if args.json:
+        print(json.dumps(summary.to_dict(), indent=2))
     return 0 if summary.ok else 1
 
 
