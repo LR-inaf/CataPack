@@ -1,0 +1,527 @@
+"""One reference and many comparison catalogs, aligned and matched as one job.
+
+``Project`` is what the command line runs (catapack run) and what a notebook can
+use: from a configuration file, or from catalogs in memory. Every comparison goes
+through the same functions as a pair in the desktop interface (pairing.py). A
+catalog that fails a step is left out of the later ones and does not stop the
+others; at any time only the reference and one comparison are in memory.
+"""
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .alignment import PlateTransform, transform
+from .config import (
+    CatalogEntry,
+    Config,
+    _alias,
+    _combine,
+    _output,
+    _roles,
+    default_spatial,
+    load_config,
+    proposed_roles,
+)
+from .config_schema import STEPS, ConfigError, checked_value, suggestion
+from .errors import CancelledError, CatalogError, CataPackError
+from .gui_roles import ColumnRoles
+from .io import write_catalog
+from .loading import column_roles, open_entry, sky_columns
+from .pairing import (
+    AlignmentSettings,
+    PairAlignment,
+    align_pair,
+    match_pair,
+    plane_unit,
+    spatial_columns,
+)
+from .parameters import section
+from .results import Results, fingerprint
+
+#: Steps whose failures leave a catalog out of a step.
+_EARLIER = {"align": (), "wcs": (), "match": ("align", "wcs"), "combine": ("align", "wcs", "match")}
+_NOUNS = {"align": "alignment", "match": "matching", "wcs": "WCS step", "combine": "combination"}
+_SUFFIX = {"hdf5": "h5"}
+
+
+@dataclass
+class Outcome:
+    """What a step did for one catalog."""
+
+    name: str
+    alias: str
+    step: str
+    #: done, failed, excluded (an earlier step failed) or cancelled.
+    status: str
+    message: str = ""
+    #: memory, or disk when the catalogs did not fit the working memory.
+    storage: str = "memory"
+    metrics: dict = field(default_factory=dict)
+    seconds: float = 0.
+    #: Folder of the files written, for a project with an output folder.
+    path: Path | None = None
+    #: PairAlignment or MatchResult, only for a project without an output folder.
+    result: object = field(default=None, repr=False)
+
+
+@dataclass
+class _SavedAlignment:
+    """The parts of an AlignmentResult that matching needs, read back from the results folder."""
+
+    model: object
+    pairs: object
+    moving_xy: object
+
+
+class Project:
+    """One reference catalog and its comparisons, processed together.
+
+    comparisons is {name: Catalog}. settings are parameters such as
+    {"align.tolerance": 0.05, "match.radius_arcsec": 0.3}; roles are
+    {name: {role: value}} with the role names of configuration files (the
+    reference is named "reference"); roles not given come from the catalog, or are
+    proposed from its column names. combine holds the keys of [combine]. output is
+    a folder, or {"directory", "format", "overwrite"}; without it nothing is
+    written and results are in Outcome.result.
+    """
+
+    def __init__(self, reference, comparisons, *, settings=None, roles=None, combine=None, output=None):
+        given = {"reference": reference, **comparisons}
+        if len(given) != len(comparisons)+1:
+            raise ConfigError("The name 'reference' is taken by the reference catalog.")
+        unknown = next((name for name in roles or {} if name not in given), None)
+        if unknown is not None:
+            raise ConfigError(f"roles: no catalog is named {unknown!r}" + suggestion(unknown, given))
+        entries, memory = [], {}
+        for name, catalog in given.items():
+            entry, prepared = _memory_entry(name, catalog, (roles or {}).get(name, {}), name == "reference")
+            if entry.alias in memory:
+                raise ConfigError(f"Two catalogs have the alias {entry.alias!r}: choose names that differ in more than "
+                                  "punctuation.")
+            memory[entry.alias] = prepared
+            entries.append(entry)
+        checked = {key: checked_value(key, value, "settings") for key, value in (settings or {}).items()}
+        extra, more = _combine(dict(combine or {}), Path.cwd())
+        table = output if isinstance(output, Mapping) else {} if output is None else {"directory": str(output)}
+        self._setup(Config(Path.cwd()/"project", ("align", "match", "combine"), _output(table, Path.cwd()),
+                           {**more, **checked}, {}, extra, tuple(entries), steps_given=False),
+                    memory, None if output is None else "write")
+
+    @classmethod
+    def from_config(cls, config, *, overrides=None, reference=None, output=None):
+        """A project from a configuration file (path) or a loaded Config; the options are those of load_config."""
+        if not isinstance(config, Config):
+            config = load_config(config, overrides=overrides, reference=reference, output=output)
+        elif overrides or reference or output:
+            raise ConfigError("Give overrides, reference and output to load_config.")
+        project = cls.__new__(cls)
+        project._setup(config, {}, "write")
+        return project
+
+    def _setup(self, config, memory, write):
+        self.config = config
+        #: Results folder (results.Results), or None when nothing is written.
+        self.results = Results(config.output["directory"]) if write else None
+        #: {step: {alias: Outcome}} of the steps run by this object.
+        self.outcomes = {}
+        self._memory = memory
+        self._opened = {}
+        self._reference_catalog = None
+
+    @property
+    def catalogs(self):
+        """Every catalog (config.CatalogEntry), the reference included."""
+        return self.config.catalogs
+
+    # -- reading -----------------------------------------------------------------------------
+
+    def _open(self, entry):
+        if entry.alias not in self._opened:
+            self._opened[entry.alias] = open_entry(entry)
+        return self._opened[entry.alias]
+
+    def _read(self, entry, *, whole=False):
+        """The catalog with the columns its roles name, or whole."""
+        if entry.alias in self._memory:
+            return self._memory[entry.alias]
+        roles = column_roles(entry)
+        named = (roles.x, roles.y, roles.magnitude, roles.error, roles.priority, roles.pos_err_a, roles.pos_err_b,
+                 roles.pos_err_c)
+        return self._open(entry).read(None if whole else [c for c in named if c])
+
+    def _reference(self):
+        if self._reference_catalog is None:
+            try:
+                self._reference_catalog = self._read(self.config.reference)
+            except CataPackError as exc:
+                raise ConfigError(f"Reference catalog: {exc}") from exc
+        return self._reference_catalog
+
+    def _fingerprint(self, entry):
+        return fingerprint(entry, self._memory.get(entry.alias))
+
+    def _inputs(self, entry):
+        reference = self.config.reference
+        return {reference.name: self._fingerprint(reference), entry.name: self._fingerprint(entry)}
+
+    def load(self):
+        """Read every catalog once: {name: {"rows": count, "notes": missing-value markers found}}."""
+        loaded = {}
+        for entry in self.catalogs:
+            if entry.alias in self._memory:
+                loaded[entry.name] = {"rows": len(self._memory[entry.alias]), "notes": []}
+                continue
+            opened = self._open(entry)
+            rows = getattr(opened.source, "nrows", None)
+            if rows is None:
+                rows = sum(len(batch) for batch in opened.source.iter_batches(columns=opened.columns([])))
+            loaded[entry.name] = {"rows": rows, "notes": opened.notes}
+        return loaded
+
+    # -- settings ----------------------------------------------------------------------------
+
+    def _values(self, step, entry):
+        return {p.key: self.config.value(p.key, entry) for p in section(step)}
+
+    def _use_tan(self, entry):
+        return (self.config.value("align.tangent_plane", entry)
+                and self.config.reference.roles.get("spatial") == "sky")
+
+    def _plane_unit(self, entry):
+        """Unit of the plane in which this comparison is aligned."""
+        reference, roles = self.config.reference, column_roles(self.config.reference)
+        if self._use_tan(entry):
+            return "arcsec"
+        if roles.spatial == "Sky":
+            sky = sky_columns(reference)
+            return sky.ra_unit if sky.ra_unit == sky.dec_unit else "native"
+        return roles.unit
+
+    def _coordinates(self, entry, planned=()):
+        """Coordinates compared by the matching: auto is the aligned plane once an alignment exists, else the sky."""
+        value = self.config.value("match.coordinates", entry)
+        if value != "auto":
+            return value
+        aligned = "align" in planned or "align" in self.outcomes or (
+            self.results is not None and self.results.done("align") is not None)
+        return "aligned" if aligned else "sky"
+
+    def _match_unit(self, entry, coordinates):
+        if coordinates == "sky":
+            return "arcsec"
+        return self._plane_unit(entry) if coordinates == "aligned" else column_roles(self.config.reference).unit
+
+    def _match_radius(self, entry, unit):
+        """Radius in this unit; ConfigError when it is not set, or set in another unit."""
+        value = self.config.value
+        if unit == "arcsec":
+            if value("match.radius_arcsec", entry) is None:
+                raise ConfigError("match.radius_arcsec is required")
+            return value("match.radius_arcsec", entry)
+        if value("match.unit", entry) != unit:
+            raise ConfigError(f"match.unit = {value('match.unit', entry)!r}, but the positions compared are in {unit}")
+        if value("match.radius", entry) is None:
+            raise ConfigError(f"match.radius is required, in {unit}")
+        return value("match.radius", entry)
+
+    # -- checks before running ---------------------------------------------------------------
+
+    def check(self, steps=None, *, overwrite=None):
+        """Check that these steps can run, before computing or writing anything; return notes.
+
+        Every problem is reported at once, in one ConfigError.
+        """
+        steps = tuple(steps or self.config.steps)
+        overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
+        for step in steps:
+            if step not in STEPS:
+                raise ConfigError(f"Unknown step {step!r}" + suggestion(step, STEPS))
+        problems, notes = {}, {}
+        if not self.config.comparisons:
+            problems["there is no comparison catalog, only the reference"] = []
+        for i, step in enumerate(steps):
+            if self.results is not None:
+                _collect(problems, None, self.results.protect, step, overwrite=overwrite)
+            for entry in self.config.comparisons:
+                checker = getattr(self, f"_check_{step}", None)
+                if checker is not None:
+                    _collect(problems, entry.name, checker, entry, steps[:i], notes)
+        if problems:
+            lines = [_with_names(text, names) for text, names in problems.items()]
+            raise ConfigError(lines[0] if len(lines) == 1 else
+                              f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
+        return [_with_names(text, names) for text, names in notes.items()]
+
+    def _check_align(self, entry, planned, notes):
+        value = self.config.value
+        problems = []
+        if value("align.tolerance", entry) is None:
+            problems.append("align.tolerance is required, in the unit of the reference plane "
+                            f"({self._plane_unit(entry)})")
+        if value("align.strategy", entry) == "icp":
+            problems.append("align.strategy = 'icp' needs an initial model, which a job cannot give yet")
+        if self.config.reference.roles.get("spatial", "none") == "none":
+            problems.append("the reference has no positions: set roles.ra and roles.dec, or roles.x and roles.y")
+        spatial = entry.roles.get("spatial", "none")
+        if spatial == "none":
+            problems.append("no positions to align: set roles.x and roles.y, or roles.ra and roles.dec")
+        if (spatial == "sky" and self.config.reference.roles.get("spatial") == "sky"
+                and value("match.radius_arcsec", entry) is None):
+            problems.append("match.radius_arcsec is required: it finds the starting pairs of two sky catalogs")
+        if problems:
+            raise _Problems(problems)
+
+    def _check_match(self, entry, planned, notes):
+        coordinates = self._coordinates(entry, planned)
+        reference = self.config.reference
+        problems = []
+        if coordinates == "sky" and not (sky_columns(entry) and sky_columns(reference)):
+            problems.append("matching on the sky needs RA/Dec in both catalogs; run the align step first for "
+                            "catalogs in other coordinates")
+        elif coordinates == "native":
+            ours, theirs = column_roles(reference), column_roles(entry)
+            if not (ours.x and ours.y and theirs.x and theirs.y):
+                problems.append("match.coordinates = 'native' needs roles.x and roles.y in both catalogs")
+            elif ours.unit != theirs.unit:
+                problems.append("match.coordinates = 'native' needs the same roles.unit in both catalogs")
+        elif coordinates == "aligned" and "align" not in planned and "align" not in self.outcomes:
+            if self.results is None or self.results.done("align") is None:
+                problems.append("match.coordinates = 'aligned' needs the align step")
+            elif entry.alias not in self.results.failed("align"):
+                record = self.results.usable("align", entry.alias, self._inputs(entry))
+                now = self._values("align", entry)
+                for key, before in record["settings"].items():
+                    if key in now and now[key] != before:
+                        text = f"the saved alignment was made with {key} = {before} (now {now[key]})"
+                        notes.setdefault(text, []).append(entry.name)
+        if not problems:
+            self._match_radius(entry, self._match_unit(entry, coordinates))
+        if problems:
+            raise _Problems(problems)
+
+    def _check_combine(self, entry, planned, notes):
+        if self.config.value("match.policy", entry) == "all" and self.config.value("combine.link") == "matching":
+            raise ConfigError("match.policy = 'all' gives several counterparts per star, which cannot be combined: "
+                              "use unique, greedy or probabilistic")
+
+    # -- steps -------------------------------------------------------------------------------
+
+    def align_all(self, *, auto=None, overwrite=None, progress=None, cancel=None):
+        """Align every comparison to the reference: {name: Outcome}.
+
+        auto replaces align.auto for every catalog. progress is called as
+        progress(outcome, done, total) after each catalog; cancel is a function
+        returning True to stop. Raises ConfigError, before any calculation, for
+        missing settings or existing results.
+        """
+        self.check(["align"], overwrite=overwrite)
+        return self._align_all(auto, overwrite, progress, cancel)
+
+    def _align_all(self, auto, overwrite, progress, cancel, earlier=()):
+        def align(entry):
+            reference = self._reference()
+            values = self._values("align", entry)
+            use_tan = self._use_tan(entry)
+            columns, _, _ = spatial_columns(reference)
+            options = {"tolerance": values["align.tolerance"], "unit": plane_unit(reference, columns, use_tan),
+                       "workers": self.config.value("performance.workers"), "cancel": cancel}
+            options.update({name: values[f"align.{name}"] for name in ("degree", "max_stars", "max_trials", "strategy",
+                                                                       "rejection")})
+            if values["align.initial_tolerance"] is not None:
+                options["initial_tolerance"] = values["align.initial_tolerance"]
+            values["align.auto"] = values["align.auto"] if auto is None else bool(auto)
+            settings = AlignmentSettings(columns, use_tan, options, self.config.value("match.radius_arcsec", entry),
+                                         auto=values["align.auto"], max_degree=values["align.max_degree"])
+            pair = align_pair(self._read(entry, whole=True), reference, settings)
+            summary = pair.result.summary()
+            metrics = {key: summary[key] for key in ("pairs", "degree", "unit", "rms_x", "rms_y", "converged",
+                                                     "initialization")}
+            if "auto_align" in pair.result.diagnostics:
+                metrics["auto_align"] = pair.result.diagnostics["auto_align"]
+
+            def write(folder):
+                pair.result.model.save(folder/"model.json")
+                pair.result.pairs.to_csv(folder/"pairs.csv", index=False)
+                write_catalog(pair.catalog, folder/f"aligned.{self._suffix}")
+            return pair, metrics, values, {}, write
+        return self._each("align", align, overwrite, progress, cancel, earlier)
+
+    def match_all(self, *, overwrite=None, progress=None, cancel=None):
+        """Match every comparison to the reference: {name: Outcome}. See align_all for the options."""
+        self.check(["match"], overwrite=overwrite)
+        return self._match_all(overwrite, progress, cancel)
+
+    def _match_all(self, overwrite, progress, cancel, earlier=()):
+        def match(entry):
+            reference, values = self._reference(), self._values("match", entry)
+            coordinates = self._coordinates(entry)
+            unit = self._match_unit(entry, coordinates)
+            moving, aligned, upstream = self._read(entry), None, {}
+            if coordinates == "aligned":
+                aligned, upstream = self._alignment(entry, moving, reference)
+            result = match_pair(reference, moving, coordinates=coordinates, radius=self._match_radius(entry, unit),
+                                unit=unit, policy=values["match.policy"], alpha=values["match.false_matches"]/100,
+                                aligned=aligned, max_candidates=values["match.max_candidates"],
+                                workers=self.config.value("performance.workers"), cancel=cancel)
+            metrics = {key: value for key, value in result.summary().items() if key != "config"}
+            metrics["coordinates"] = coordinates
+
+            def write(folder):
+                result.write(folder, format="txt" if self.config.output["format"] == "txt" else "csv")
+            return result, metrics, values, upstream, write
+        return self._each("match", match, overwrite, progress, cancel, earlier)
+
+    def _alignment(self, entry, moving, reference):
+        """(PairAlignment, upstream) of a comparison, from this project or from the results folder."""
+        if self.results is None:
+            return self.outcomes["align"][entry.alias].result, {}
+        record = self.results.usable("align", entry.alias, self._inputs(entry))
+        folder = self.results.folder("align", entry.alias)
+        model = PlateTransform.load(folder/"model.json")
+        columns, _, _ = spatial_columns(moving)
+        if model.reference_plane is not None:
+            reference_xy = model.reference_plane.project(*reference.coordinates_deg())
+        else:
+            reference_xy = reference.table[list(spatial_columns(reference)[0])].to_numpy(float)
+        saved = _SavedAlignment(model, pd.read_csv(folder/"pairs.csv"),
+                                moving.table[list(columns)].to_numpy(float, na_value=np.nan))
+        return (PairAlignment(saved, transform(moving, model, columns=columns), reference_xy),
+                {"align": record["token"]})
+
+    # -- the loop over the comparisons -------------------------------------------------------
+
+    @property
+    def _suffix(self):
+        fmt = self.config.output["format"]
+        return _SUFFIX.get(fmt, fmt)
+
+    def _failure(self, entry, steps):
+        """Why this catalog is left out: the first of these steps that did not complete, or None."""
+        for step in STEPS:
+            if step not in steps:
+                continue
+            if step in self.outcomes:
+                outcome = self.outcomes[step].get(entry.alias)
+                status, message = (outcome.status, outcome.message) if outcome else ("done", "")
+            else:
+                record = (self.results.done(step) or {}).get(entry.alias) if self.results is not None else None
+                status, message = (record["status"], record["message"]) if record else ("done", "")
+            if status == "excluded":  # its message already names the step that failed
+                return message
+            if status != "done":
+                return f"{_NOUNS[step]} {status}: {message}"
+        return None
+
+    def _each(self, step, job, overwrite, progress, cancel, earlier):
+        """Run job(entry) for every comparison; failures are recorded, not fatal."""
+        self._reference()  # a wrong reference stops the job here, before anything is replaced
+        overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
+        if self.results is not None:
+            self.results.begin(step, overwrite=overwrite)
+        outcomes = self.outcomes[step] = {}
+        entries = self.config.comparisons
+        for i, entry in enumerate(entries, 1):
+            started = time.perf_counter()
+            outcome = Outcome(entry.name, entry.alias, step, "done")
+            settings, upstream = self._values(step, entry), {}
+            reason = self._failure(entry, set(_EARLIER[step]) | set(earlier))
+            try:
+                if reason is not None:
+                    outcome.status, outcome.message = "excluded", reason
+                elif cancel is not None and cancel():
+                    raise CancelledError("cancelled before this catalog")
+                else:
+                    result, outcome.metrics, settings, upstream, write = job(entry)
+                    if self.results is None:
+                        outcome.result = result
+                    else:
+                        outcome.path = self.results.publish(step, entry.alias, write)
+                    del result, write
+            except CancelledError as exc:
+                outcome.status, outcome.message = "cancelled", str(exc)
+            except Exception as exc:  # noqa: BLE001 (recorded for this catalog; the others go on)
+                outcome.status, outcome.message = "failed", str(exc) or type(exc).__name__
+            outcome.seconds = round(time.perf_counter()-started, 3)
+            outcomes[entry.alias] = outcome
+            if self.results is not None:
+                self._record(outcome, entry, settings, upstream)
+            if progress is not None:
+                progress(outcome, i, len(entries))
+        return {outcome.name: outcome for outcome in outcomes.values()}
+
+    def _record(self, outcome, entry, settings, upstream):
+        try:
+            inputs = self._inputs(entry)
+        except OSError:  # the file has disappeared: the outcome already says so
+            inputs = {}
+        self.results.record(outcome.step, outcome.alias, status=outcome.status, message=outcome.message,
+                            inputs=inputs, settings=settings, upstream=upstream, storage=outcome.storage,
+                            name=outcome.name, metrics=outcome.metrics, seconds=outcome.seconds)
+
+
+class _Problems(ConfigError):
+    """Several problems of one catalog."""
+
+    def __init__(self, problems):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def _collect(problems, name, check, *args, **options):
+    """Run one check; add its problems to {text: [catalog names]}."""
+    try:
+        check(*args, **options)
+    except ConfigError as exc:
+        for text in getattr(exc, "problems", [str(exc)]):
+            names = problems.setdefault(text, [])
+            if name is not None:
+                names.append(name)
+
+
+def _with_names(text, names, limit=6):
+    if not names or all(name in text for name in names):
+        return text
+    more = f" and {len(names)-limit} more" if len(names) > limit else ""
+    return f"{text.rstrip('.')}: {', '.join(names[:limit])}{more}"
+
+
+def _memory_entry(name, catalog, given, is_reference):
+    """(CatalogEntry, copy of the catalog carrying its roles) for a catalog given from code."""
+    given = _roles(dict(given), f"roles of {name!r}")
+    saved = catalog.metadata.get("gui_column_roles")
+    roles = {}
+    if saved is not None:
+        for key, value in saved.items():
+            if value and key.startswith("pos_err_"):
+                roles.setdefault("pos_err", {})[key[8:]] = value
+            elif value:
+                roles[key] = value.lower() if key == "spatial" else value
+        if not saved.get("pos_err_form"):
+            roles.pop("pos_err", None)
+    sky = catalog.sky
+    if sky is not None:
+        roles.update(ra=sky.ra, dec=sky.dec, ra_unit=sky.ra_unit, dec_unit=sky.dec_unit)
+        if sky.epoch:
+            roles["epoch"] = sky.epoch
+    columns = [c for c in catalog.table if not str(c).startswith("_catapack") and c != catalog.id_column]
+    roles.update(given)
+    if saved is None:
+        proposed = proposed_roles(columns, roles)
+        roles.update({k: v for k, v in proposed.items() if sky is not None or k not in ("ra", "dec")})
+    if "spatial" not in given and (saved is None or {"x", "y", "ra", "dec"} & set(given)):
+        roles["spatial"] = default_spatial(roles)
+    entry = CatalogEntry(name, _alias(name), None, is_reference,
+                         None if catalog.metadata.get("generated_id") else catalog.id_column, {}, roles, {}, {})
+    try:
+        prepared = catalog.with_columns(sky=sky_columns(entry))
+        assigned: ColumnRoles = column_roles(entry).validate(prepared)
+    except CatalogError as exc:
+        raise CatalogError(f"{name}: {exc}") from exc
+    prepared.metadata["gui_column_roles"] = asdict(assigned)
+    return replace(entry, find_null_values=False), prepared

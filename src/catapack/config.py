@@ -693,7 +693,6 @@ def _role(roles, name):
 def _inspect(entry, written):
     """Check the roles against the file's columns and propose the missing ones (decision 2 of the design)."""
     from .errors import CatalogError
-    from .gui_roles import suggest_roles
     from .io import open_catalog
     options = {k: v for k, v in entry["read"].items() if k != "find_null_values"}
     try:
@@ -730,6 +729,14 @@ def _inspect(entry, written):
                     lambda column=column: entry["read"]["null_values"].pop(column))
     if entry.get("id") and entry["id"] not in columns:
         missing("id", entry["id"], "id", lambda: entry.pop("id"))
+    for name, column in proposed_roles(columns, roles).items():
+        roles[name] = column
+        origins[f"roles.{name}"] = "proposed"
+
+
+def proposed_roles(columns, roles):
+    """{role: column} proposed from the column names for the roles that are not set ('' counts as set)."""
+    from .gui_roles import suggest_roles
     proposed = suggest_roles(columns)
     # Roles that go in pairs: no partner for a role cleared with '', no error of another magnitude.
     for first, second in (("x", "y"), ("ra", "dec")):
@@ -737,17 +744,18 @@ def _inspect(entry, written):
             proposed[first] = proposed[second] = ""
     if roles.get("magnitude", proposed["magnitude"]) != proposed["magnitude"]:
         proposed["error"] = ""
-    for name in PROPOSED_ROLES:
-        if name not in roles and proposed.get(name):
-            roles[name] = proposed[name]
-            origins[f"roles.{name}"] = "proposed"
+    return {name: proposed[name] for name in PROPOSED_ROLES if name not in roles and proposed.get(name)}
+
+
+def default_spatial(roles):
+    """Positions used for alignment when roles.spatial is not set."""
+    return ("sky" if roles.get("ra") and roles.get("dec") else "xy" if roles.get("x") and roles.get("y") else "none")
 
 
 def _finish(entry):
     roles = entry["roles"]
     if "spatial" not in roles:
-        roles["spatial"] = ("sky" if roles.get("ra") and roles.get("dec") else
-                            "xy" if roles.get("x") and roles.get("y") else "none")
+        roles["spatial"] = default_spatial(roles)
         entry["origins"]["roles.spatial"] = "proposed"
     roles = {k: v for k, v in roles.items() if v != {}}
     read = dict(entry["read"])

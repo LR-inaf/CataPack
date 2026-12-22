@@ -16,23 +16,30 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
+import numpy as np
+import pandas as pd
+
 from .config_schema import STEP_FOLDERS, ConfigError
 from .loading import column_roles, sky_columns
 
 RECORD = "step.json"
 
 
-def fingerprint(entry):
-    """What decides rows, IDs and positions of a configured catalog: the file and how it is read."""
+def fingerprint(entry, catalog=None):
+    """What decides rows, IDs and positions of a catalog: its file (or table, for one in memory) and how it is read."""
     roles, sky = column_roles(entry), sky_columns(entry)
     positions = {"spatial": roles.spatial, "x": roles.x, "y": roles.y, "unit": roles.unit,
                  "sky": asdict(sky) if sky else None}
     columns = {roles.x, roles.y} | ({sky.ra, sky.dec} if sky else set())
     reading = {k: v for k, v in entry.read.items() if k != "null_values" and v is not None}
     nulls = {c: v for c, v in (entry.read.get("null_values") or {}).items() if c in columns}
-    stat = entry.path.stat()
+    if catalog is not None:
+        digest = _table_digest(catalog)
+    else:
+        stat = entry.path.stat()
+        digest = _digest(str(entry.path), stat.st_size, stat.st_mtime_ns)
     # Through JSON, so that it compares equal to a fingerprint read back from step.json.
-    return json.loads(json.dumps({"sha256": _digest(str(entry.path), stat.st_size, stat.st_mtime_ns),
+    return json.loads(json.dumps({"sha256": digest,
                                   "reading": {**reading, "null_values": nulls}, "positions": positions}))
 
 
@@ -40,6 +47,12 @@ def fingerprint(entry):
 def _digest(path, size, mtime_ns):
     with open(path, "rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _table_digest(catalog):
+    digest = hashlib.sha256(json.dumps([str(c) for c in catalog.table]).encode())
+    digest.update(pd.util.hash_pandas_object(catalog.table, index=False).to_numpy().tobytes())
+    return digest.hexdigest()
 
 
 def _patiently(action, *args):
@@ -158,6 +171,18 @@ class Results:
         """{alias: record} of every catalog of a step, or None when it was never run."""
         state = self._load(step)
         return None if state is None else state["catalogs"]
+
+    def links(self, step, alias):
+        """(N, 2) row numbers of the pairs saved for one catalog: reference row, comparison row."""
+        folder = self.folder(step, alias)
+        if step == "align":
+            return pd.read_csv(folder/"pairs.csv", usecols=["reference_index", "moving_index"])[
+                ["reference_index", "moving_index"]].to_numpy(np.int64)
+        columns = ["left_index", "right_index"]
+        if (folder/"matches.txt").exists():
+            from .io import read_text_table
+            return read_text_table(folder/"matches.txt")[columns].to_numpy(np.int64)
+        return pd.read_csv(folder/"matches.csv", usecols=columns)[columns].to_numpy(np.int64)
 
     def failed(self, step):
         """{alias: message} of the catalogs that did not complete a step."""
