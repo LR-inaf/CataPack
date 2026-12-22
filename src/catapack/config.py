@@ -273,8 +273,10 @@ def _steps(table):
     steps = table["steps"]
     if (not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s in STEPS for s in steps)
             or len(set(steps)) != len(steps)):
+        unknown = next((s for s in steps if isinstance(s, str) and s not in STEPS), None) if isinstance(steps, list) else None
         raise ConfigError(f"[run] steps must list each of {', '.join(STEPS)} at most once, e.g. "
-                          "['align', 'match', 'combine'].")
+                          "['align', 'match', 'combine']"
+                          + ("." if unknown is None else f"; {unknown!r} is not a step"+suggestion(unknown, STEPS)))
     return tuple(steps)
 
 

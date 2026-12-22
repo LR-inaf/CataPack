@@ -8,10 +8,13 @@ others; at any time only the reference and one comparison are in memory.
 """
 from __future__ import annotations
 
+import json
 import math
+import os
 import re
 import shutil
 import time
+import tomllib
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -33,11 +36,13 @@ from .config import (
     _combine,
     _output,
     _roles,
+    _steps,
     default_spatial,
     load_config,
     proposed_roles,
 )
 from .config_schema import STEPS, ConfigError, checked_value, suggestion
+from .config_text import _relative, format_config
 from .disk import checkpoint, crossmatch_to_disk
 from .errors import CancelledError, CatalogError, CataPackError
 from .gui_roles import ColumnRoles
@@ -61,6 +66,9 @@ from .results import Results, _patiently, fingerprint
 from .source_registration import ProjectedSource, register_sources
 from .storage import DiskAssociations, DiskCatalog
 
+#: Files describing the whole job, in the results folder.
+RECORD_FILE, SUMMARY_FILE = "catapack-run.toml", "summary.json"
+_RECORD_START = "# Effective configuration of "
 #: Step whose pairs link the catalogs, for each value of combine.link.
 _LINKS = {"matching": "match", "alignment": "align"}
 #: Steps whose failures leave a catalog out of a step.
@@ -87,6 +95,30 @@ class Outcome:
     path: Path | None = None
     #: PairAlignment or MatchResult, only for a project without an output folder.
     result: object = field(default=None, repr=False)
+
+
+@dataclass
+class RunSummary:
+    """What Project.run did: one Outcome per step and catalog, in the order they were run."""
+
+    outcomes: list
+    notes: list
+    #: Results folder, or None for a project that writes nothing.
+    directory: Path | None = None
+
+    @property
+    def ok(self):
+        """True when every catalog completed every step."""
+        return all(outcome.status == "done" for outcome in self.outcomes)
+
+    def to_dict(self):
+        """The summary as JSON values, as in summary.json; paths are relative to the results folder."""
+        return {"ok": self.ok, "directory": None if self.directory is None else str(self.directory),
+                "notes": list(self.notes),
+                "outcomes": [{"step": o.step, "name": o.name, "alias": o.alias, "status": o.status,
+                              "message": o.message, "storage": o.storage, "seconds": o.seconds,
+                              "path": None if o.path is None else _relative(o.path, self.directory),
+                              "metrics": o.metrics} for o in self.outcomes]}
 
 
 @dataclass
@@ -865,6 +897,106 @@ class Project:
                                 moving.table[list(columns)].to_numpy(float, na_value=np.nan))
         return PairAlignment(saved, transform(moving, model, columns=columns), reference_xy), upstream
 
+    # -- whole job ---------------------------------------------------------------------------
+
+    def run(self, steps=None, *, overwrite=None, progress=None, cancel=None):
+        """Run steps (default: those of the configuration) and return a RunSummary.
+
+        Everything is checked before the first step. A catalog that fails a step is left
+        out of the later ones. With an output folder, summary.json and
+        catapack-run.toml (the job with every value spelled out, which gives the same
+        results when run again) are written there. See align_all for the other options.
+        """
+        if steps is None:
+            steps, _ = self.planned_steps()
+            notes = self.check(overwrite=overwrite)
+        else:
+            steps = _steps({"steps": list(steps)})
+            notes = self.check(steps, overwrite=overwrite)
+        previous = self._previous_record()
+        run = {"align": lambda *options: self._align_all(None, *options), "match": self._match_all,
+               "wcs": self._wcs_all, "combine": self._run_combine}
+        outcomes = []
+        with self._performance():
+            for i, step in enumerate(steps):
+                outcomes += run[step](overwrite, progress, cancel, steps[:i]).values()
+        for entry in self.config.catalogs:
+            opened = self._opened.get(entry.alias)
+            notes += [f"{entry.name}: {note}" for note in (opened.notes if opened else ())]
+        directory = None if self.results is None else self.results.directory
+        if directory is not None:
+            notes += self._write_record(previous, steps)
+        summary = RunSummary(outcomes, notes, directory)
+        if directory is not None:
+            text = json.dumps(summary.to_dict(), indent=2, ensure_ascii=False)
+            _replace_text(directory/SUMMARY_FILE, text+"\n")
+        return summary
+
+    def _run_combine(self, overwrite, progress, cancel, earlier):
+        outcome = self._combine_all(overwrite, cancel, earlier)
+        if progress is not None:
+            progress(outcome, 1, 1)
+        return {outcome.name: outcome}
+
+    def write_config(self, path):
+        """Write the job as a configuration file that needs no more proposals: every role and marker is in it."""
+        path = Path(path)
+        if path.exists():
+            raise FileExistsError(path)
+        _replace_text(path, self._record_text(path.parent.resolve(), self.config.steps))
+
+    def _record_text(self, base, steps):
+        if self._memory:
+            raise ConfigError("Catalogs given from code have no file to name in a configuration.")
+        catalogs = []
+        with self._performance():
+            notes = [f"Working memory: {resolve_working_memory():.0f} MiB."]
+        for entry in self.config.catalogs:
+            opened = self._opened.get(entry.alias)
+            read, origins = dict(entry.read), dict(entry.origins)
+            if opened is not None and opened.null_values:
+                before = read.get("null_values") or {}
+                read["null_values"] = opened.null_values
+                origins.update({f"read.null_values.{column}": "found in the data"
+                                for column, values in opened.null_values.items() if values != before.get(column)})
+            blocks = [step for step, found in self.outcomes.items()
+                      if entry.alias in found and found[entry.alias].storage == "disk"]
+            extra = (f"processed in blocks, with the data on disk ({', '.join(blocks)})",) if blocks else ()
+            catalogs.append(replace(entry, read=read, origins=origins, notes=(*entry.notes, *extra)))
+        config = replace(self.config, catalogs=tuple(catalogs), steps=tuple(steps), steps_given=True,
+                         notes=(*self.config.notes, *notes))
+        return format_config(config, base=base, record=True)
+
+    def _previous_record(self):
+        """The record left by an earlier run in the results folder, as (steps, files), or None."""
+        if self.results is None:
+            return None
+        path = self.results.directory/RECORD_FILE
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+            return raw["run"]["steps"], {(path.parent/c["file"]).resolve() for c in raw["catalog"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _write_record(self, previous, steps):
+        """Write catapack-run.toml in the results folder; return notes."""
+        if self._memory:
+            return []
+        path, notes = self.results.directory/RECORD_FILE, []
+        if previous is not None:
+            before, now = previous[1], {entry.path.resolve() for entry in self.config.catalogs}
+            changes = [f"{word} {_relative(file, self.config.path.parent)}" for word, files in (
+                ("added", now-before), ("removed", before-now)) for file in sorted(files)]
+            if changes:
+                notes.append(f"The catalogs differ from those of the previous run in this folder: {', '.join(changes)}.")
+            steps = [*(s for s in previous[0] if s not in steps and self.results.done(s) is not None), *steps]
+        if path.resolve() == self.config.path:
+            return notes  # the job run is this record
+        if path.exists() and not path.read_text(encoding="utf-8", errors="replace").startswith(_RECORD_START):
+            return [*notes, f"{path} was not written by CataPack: it is kept, and this run has no {RECORD_FILE}."]
+        _replace_text(path, self._record_text(path.parent, steps))
+        return notes
+
     # -- the loop over the comparisons -------------------------------------------------------
 
     @property
@@ -950,6 +1082,16 @@ class Project:
         self.results.record(outcome.step, outcome.alias, status=outcome.status, message=outcome.message,
                             inputs=inputs, settings=settings, upstream=upstream, storage=outcome.storage,
                             name=outcome.name, metrics=outcome.metrics, seconds=outcome.seconds)
+
+
+def _replace_text(path, text):
+    """Write a text file at once: an interruption leaves the earlier one."""
+    temporary = path.with_name(f".{path.name}.writing")
+    try:
+        temporary.write_bytes(text.encode())
+        _patiently(os.replace, temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class _Problems(ConfigError):
