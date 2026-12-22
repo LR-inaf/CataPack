@@ -38,12 +38,17 @@ class CatalogEntry:
     last_fit_specs: object = None
     alignment_reference_spec: object = None
     error: str | None = None
+    #: Why the last alignment failed: the catalog is then left out of every later step.
+    align_error: str | None = None
+    #: Values of the parameters of the last alignment and matching.
+    used: dict = field(default_factory=dict)
 
     def clear_results(self):
         for name in STATE:
             setattr(self, name, None)
         self.last_fit_specs = self.alignment_reference_spec = None
-        self.error = None
+        self.error = self.align_error = None
+        self.used = {}
 
     def status(self):
         if self.error:

@@ -257,7 +257,7 @@ def test_gui_optimal_parameters_then_probabilistic_match(tk_root, tmp_path):
         residuals.plot_kind.set(residuals.PLOTS[6]); residuals.render()
         assert "accepted at 0.5% false matches" in residuals.info.get()
         app.fields["false_rate"].set("150"); app.match()
-        assert "between 0 and 100" in app.status.get()
+        assert "from 0 to 100" in app.status.get()
         app.reset_matching_fields()
         assert app.fields["policy"].get() == "unique" and app.fields["false_rate"].get() == "1"
     finally:

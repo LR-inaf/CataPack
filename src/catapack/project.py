@@ -101,6 +101,8 @@ class Outcome:
     result: object = field(default=None, repr=False)
     #: Values of the parameters that were used.
     settings: dict = field(default_factory=dict, repr=False)
+    #: The exception of a catalog that failed or was cancelled in this run.
+    error: Exception | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -574,6 +576,8 @@ class Project:
                 problems.append("match.coordinates = 'aligned' needs the align step")
             elif entry.alias not in self.results.failed("align"):
                 self.results.usable("align", entry.alias, self._inputs(entry))
+        elif coordinates == "aligned" and "align" not in planned and entry.alias not in self.outcomes["align"]:
+            problems.append("not aligned yet")
         elif (coordinates == "sky" and self.results is not None and "wcs" not in planned and self._was_run("wcs")
                 and entry.alias not in self.results.failed("wcs")):
             self.results.usable("wcs", entry.alias, self._inputs(entry))
@@ -1343,9 +1347,9 @@ class Project:
                         outcome.path = self.results.publish(step, entry.alias, work.write)
                     outcome.metrics, outcome.message = work.metrics, work.message
             except CancelledError as exc:
-                outcome.status, outcome.message = "cancelled", str(exc)
+                outcome.status, outcome.message, outcome.error = "cancelled", str(exc), exc
             except Exception as exc:  # noqa: BLE001 (recorded for this catalog; the others go on)
-                outcome.status, outcome.message = "failed", str(exc) or type(exc).__name__
+                outcome.status, outcome.message, outcome.error = "failed", str(exc) or type(exc).__name__, exc
             outcome.seconds = round(time.perf_counter()-started, 3)
             outcomes[entry.alias] = outcome
             outcome.settings = settings
@@ -1450,10 +1454,8 @@ def _named_columns(entry):
                         roles.pos_err_b, roles.pos_err_c) if c]
 
 
-def _memory_entry(name, catalog, given, is_reference):
-    """(CatalogEntry, copy of the catalog carrying its roles) for a catalog given from code."""
-    given = _roles(dict(given), f"roles of {name!r}")
-    saved = catalog.metadata.get("gui_column_roles")
+def catalog_roles(catalog, saved):
+    """The roles of a loaded catalog as in a configuration file; saved is the dictionary of its ColumnRoles, or None."""
     roles = {}
     if saved is not None:
         for key, value in saved.items():
@@ -1468,6 +1470,14 @@ def _memory_entry(name, catalog, given, is_reference):
         roles.update(ra=sky.ra, dec=sky.dec, ra_unit=sky.ra_unit, dec_unit=sky.dec_unit)
         if sky.epoch:
             roles["epoch"] = sky.epoch
+    return roles
+
+
+def _memory_entry(name, catalog, given, is_reference):
+    """(CatalogEntry, copy of the catalog carrying its roles) for a catalog given from code."""
+    given = _roles(dict(given), f"roles of {name!r}")
+    saved, sky = catalog.metadata.get("gui_column_roles"), catalog.sky
+    roles = catalog_roles(catalog, saved)
     columns = [c for c in catalog.table if not str(c).startswith("_catapack") and c != catalog.id_column]
     roles.update(given)
     if saved is None:

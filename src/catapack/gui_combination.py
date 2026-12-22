@@ -468,10 +468,12 @@ class CombinationWorkspace:
             raise CombinationError("Add catalogs first, or open a complete recipe.")
         mode, join = self.link_mode.get(), self.join.get()
         session = self.session_aliases()
-        cats, links, skipped = {"a": self.app.left}, {}, []
+        cats, links, skipped, failed = {"a": self.app.left}, {}, [], []
         for alias, (name, entry, cat) in session.items():
             if alias == "a":
                 continue
+            if entry is not None and entry.align_error:  # left out of every step after the alignment, whatever the link
+                failed.append(name); continue
             # Star topology: every comparison links to the reference through its own result.
             alignment = entry.alignment if entry is not None else self.app.alignment
             match = entry.result if entry is not None else self.app.result
@@ -481,9 +483,11 @@ class CombinationWorkspace:
             cats[alias] = cat
             if link is not None:
                 links[alias] = link
+        if len(cats) < 2 and len(failed) == len(session)-1:
+            raise CombinationError(f"Every comparison is left out, because its alignment failed: {', '.join(failed)}.")
         if len(cats) < 2:
             raise CombinationError("Align the current catalogs first." if mode == "Alignment" else "Match the current catalogs first.")
-        self.skipped = skipped
+        self.skipped, self.failed = skipped, failed
         cats.update(self.extra_catalogs)
         radius, policy = float(self.app.fields["radius"].get()), self.app.fields["policy"].get()
         extra = {"alpha": self.app._false_rate()} if policy == "probabilistic" else {}
@@ -509,7 +513,7 @@ class CombinationWorkspace:
         if preview:
             options["limit"] = 500
         signature = (recipe.to_dict(), self.join.get(), self.link_mode.get(), self.bound)
-        skipped = list(getattr(self, "skipped", [])) if self.bound is None else []
+        skipped, failed = (list(self.skipped), list(self.failed)) if self.bound is None else ([], [])
         def operation():
             associations = build()
             return recipe.execute(associations, **options), associations
@@ -531,6 +535,7 @@ class CombinationWorkspace:
                           f"{len(associations.catalogs)} catalogs · join {associations.join}. "
                           f"{'Preview cannot be exported as a complete result.' if preview else 'Recipe and provenance are included in the export.'}"
                           + (f" Skipped (no {self.link_mode.get().lower()} result): {', '.join(skipped[:5])}{' …' if len(skipped) > 5 else ''}." if skipped else "")
+                          + (f" Left out (alignment failed): {', '.join(failed[:5])}{' …' if len(failed) > 5 else ''}." if failed else "")
                           + (" Note: "+" ".join(result.catalog.metadata.get("warnings", [])) if result.catalog.metadata.get("warnings") else ""))
         self.app._start("Combining catalogs…", operation, accept)
 
