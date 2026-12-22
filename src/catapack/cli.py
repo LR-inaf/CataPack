@@ -83,6 +83,32 @@ def _write_text(text):
     stream.write(text if fits else text.encode(encoding, "replace").decode(encoding))
 
 
+def _add_levels(parser):
+    """-q, -v, -vv and --verbosity."""
+    level = parser.add_mutually_exclusive_group()
+    level.add_argument("-q", "--quiet", action="store_const", const=0, dest="verbosity",
+                       help="Show only what did not complete and the final outcome")
+    level.add_argument("-v", "--verbose", action="count", dest="verbose",
+                       help="Also show the choices of Auto-align, warnings and whole notes; -vv everything")
+    level.add_argument("--verbosity", type=int, choices=range(4), dest="verbosity",
+                       help="Level of detail: 0 is -q, 1 the default, 2 is -v, 3 is -vv (default: that of the job file)")
+
+
+def _level(args, default):
+    """The level of detail asked for on the command line, or the default."""
+    if args.verbose:
+        return min(1+args.verbose, 3)
+    return default if args.verbosity is None else args.verbosity
+
+
+def _writer(stream):
+    """Write lines at once; characters that the console cannot show are replaced."""
+    def write(line):
+        encoding = getattr(stream, "encoding", None) or "utf-8"
+        print(line.encode(encoding, "replace").decode(encoding), file=stream, flush=True)
+    return write
+
+
 def build_parser():
     """Command-line parser; processing options come from the parameter list (parameters.py)."""
     parser = argparse.ArgumentParser(prog="catapack", description="CataPack: sky or common-plane catalog matching (no epoch propagation)")
@@ -200,7 +226,16 @@ def build_parser():
     job.add_argument("--comparisons", nargs="+", metavar="PATH", help="Comparison catalogs, without a job file; wildcards are allowed")
     job.add_argument("--output", help="Results folder (default: that of the job file, or results)")
     job.add_argument("--overwrite", action="store_true", help="Replace the results of the steps already run")
+    _add_levels(job)
+    job.add_argument("--json", action="store_true",
+                     help="Print the summary as JSON on standard output, and the report on standard error")
     add_options(job, ["performance.working_memory_mb", "performance.rows_per_block"])
+    shown = commands.add_parser("summary", help="Show again the report of the last run in a results folder",
+                                description="Show again the report of the last run in a results folder, as catapack run "
+                                            "printed it.")
+    shown.add_argument("path", nargs="?", default="results",
+                       help="Results folder, or the job file that names it (default: results)")
+    _add_levels(shown)
     from .documentation import TOPICS
     docs = commands.add_parser("docs", help="Open the versioned offline manual")
     docs.add_argument("topic", nargs="?", default="index", choices=sorted(TOPICS))
@@ -223,10 +258,28 @@ def main(argv=None):
         set_working_memory(previous["working_memory_mb"], rows_per_block=previous["rows_per_block"])
 
 
+def _show_summary(args):
+    """catapack summary: the report of the last run in a results folder."""
+    from .config import output_of
+    from .project import RunSummary
+    from .results import Results
+    path, level = Path(args.path), 1
+    if path.suffix.lower() == ".toml":
+        path, level = output_of(path)
+    summary = RunSummary.load(path)
+    write = _writer(sys.stdout)
+    for line in summary.report(_level(args, level)).split("\n"):
+        write(line)
+    if summary.job and Results(summary.directory).changed_after(summary.job["finished"]):
+        print("Note: the results in this folder changed after this summary was written.", file=sys.stderr)
+    return 0
+
+
 def _run_job(args):
-    """catapack run: progress and notes on stderr, the summary as JSON on stdout."""
+    """catapack run: the report on stdout; with --json the summary on stdout and the report on stderr."""
     from .config import config_from_options, load_config, parse_overrides
     from .project import Project
+    from .report import RunReport
     overrides = parse_overrides(args.overrides)
     for name in ("working_memory_mb", "rows_per_block"):
         if getattr(args, name) is not None:
@@ -239,15 +292,13 @@ def _run_job(args):
         raise CataPackError("--comparisons is for jobs without a job file: list the catalogs in the file.")
     else:
         config = load_config(args.file, overrides=overrides, reference=args.reference, output=args.output)
-
-    def progress(outcome, done, total):
-        message = f" ({outcome.message})" if outcome.message else ""
-        print(f"{outcome.step} {done}/{total} {outcome.name}: {outcome.status}{message}", file=sys.stderr, flush=True)
+    project = Project.from_config(config)
+    report = RunReport(_writer(sys.stderr if args.json else sys.stdout), _level(args, config.verbosity), project=project)
     steps = None if args.steps is None else [step.strip() for step in args.steps.split(",")]
-    summary = Project.from_config(config).run(steps, overwrite=True if args.overwrite else None, progress=progress)
-    for note in summary.notes:
-        print(f"note: {note}", file=sys.stderr)
-    print(json.dumps(summary.to_dict(), indent=2))
+    summary = project.run(steps, overwrite=True if args.overwrite else None, progress=report)
+    report.finish(summary)
+    if args.json:
+        print(json.dumps(summary.to_dict(), indent=2))
     return 0 if summary.ok else 1
 
 
@@ -283,6 +334,8 @@ def _run(args):
             return 0
         if args.command == "run":
             return _run_job(args)
+        if args.command == "summary":
+            return _show_summary(args)
         if args.command == "solve-wcs":
             from . import solve_wcs
             moving = read_catalog(args.moving, profile=args.moving_profile)

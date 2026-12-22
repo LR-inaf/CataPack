@@ -283,10 +283,64 @@ opening the catalogs.</p>
 </pre></div>
 </div>
 <p>This aligns every comparison catalog to the reference, matches it and combines all of
-them, one catalog at a time, with the same functions as the GUI. Progress goes to
-the screen (stderr) and a JSON summary to standard output. The exit code is 0
+them, one catalog at a time, with the same functions as the GUI. The exit code is 0
 when every catalog completed every step, 1 when some did not, 2 when nothing was
 run because the job has a problem.</p>
+<p>The screen shows a table for each step, with one row for each catalog as soon as it is
+done, and then the totals as <strong>median (min; max)</strong>:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>ALIGN                    pairs     degree        rms       time
+1/8  jf7919rbq_flc       1,554          2     3.4 mas      4.3 s
+...
+8 of 8 aligned in 28 s
+median (min; max): pairs 1,576 (1,554; 1,692), degree 2 (2; 2), rms 3.7 (3.4; 4.7) mas, ...
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">rms</span></code> combines both axes; <code class="docutils literal notranslate"><span class="pre">of</span> <span class="pre">reference</span></code> is the part of the reference catalog that was
+matched; <code class="docutils literal notranslate"><span class="pre">median</span> <span class="pre">sep.</span></code> is the median separation of the pairs. A catalog that fails gives
+the reason in its row and, whole, at the end.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Level</p></th>
+<th class="head"><p>Option</p></th>
+<th class="head"><p>What is shown</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>0</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">-q</span></code></p></td>
+<td><p>what did not complete and the final outcome</p></td>
+</tr>
+<tr class="row-odd"><td><p>1</p></td>
+<td><p></p></td>
+<td><p>tables, totals and short notes</p></td>
+</tr>
+<tr class="row-even"><td><p>2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">-v</span></code></p></td>
+<td><p>also the choices of Auto-align, warnings and whole notes</p></td>
+</tr>
+<tr class="row-odd"><td><p>3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">-vv</span></code></p></td>
+<td><p>also the degree study, the attempts and the folders written</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--verbosity</span> <span class="pre">2</span></code> gives the level as a number. <code class="docutils literal notranslate"><span class="pre">verbosity</span> <span class="pre">=</span> <span class="pre">2</span></code> under <code class="docutils literal notranslate"><span class="pre">[run]</span></code> sets it in the
+job file; the command line wins, and the level never changes the results. For scripts,
+<code class="docutils literal notranslate"><span class="pre">--json</span></code> prints the content of <code class="docutils literal notranslate"><span class="pre">summary.json</span></code> on standard output and moves the report to
+standard error. In Python, <code class="docutils literal notranslate"><span class="pre">print(summary)</span></code> shows the same report, and
+<code class="docutils literal notranslate"><span class="pre">summary.report(2)</span></code> another level.</p>
+<p>To see the report of a finished run again, give its results folder, or the job file that
+names it:</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="go">catapack summary results</span>
+<span class="go">catapack summary job.toml -v</span>
+</pre></div>
+</div>
+<p>The text is the same as during the run, at any level, whatever level the run had. It is
+that of the <strong>last</strong> run in the folder: after <code class="docutils literal notranslate"><span class="pre">--steps</span> <span class="pre">combine</span></code> it shows only the
+combination. A note warns if the results changed afterwards, for example because a later
+run was interrupted. In Python: <code class="docutils literal notranslate"><span class="pre">RunSummary.load(&quot;results&quot;)</span></code>.</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>

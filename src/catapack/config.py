@@ -93,6 +93,8 @@ class Config:
     notes: tuple = field(default=())
     #: False when the steps are the default ones, not written in the file.
     steps_given: bool = True
+    #: How much catapack run shows, 0 to 3; it does not change the results.
+    verbosity: int = 1
 
     def value(self, key, catalog=None):
         """Effective value: command line, then the catalog's own layers, then the file, then the default."""
@@ -195,7 +197,7 @@ def _build(raw, path, overrides, inspect, reference, output_directory):
     checked = {key: checked_value(key, value, "command line") for key, value in (overrides or {}).items()}
     checked = _resolve_initial(checked, Path.cwd())
     return Config(path, steps, output, settings, checked, combine, catalogs, tuple(notes),
-                  steps_given="steps" in raw.get("run", {}))
+                  steps_given="steps" in raw.get("run", {}), verbosity=_verbosity(raw.get("run", {})))
 
 
 # -- file, format and includes ----------------------------------------------------------------
@@ -278,6 +280,22 @@ def _steps(table):
                           "['align', 'match', 'combine']"
                           + ("." if unknown is None else f"; {unknown!r} is not a step"+suggestion(unknown, STEPS)))
     return tuple(steps)
+
+
+def output_of(path):
+    """(results folder, verbosity) of a job file, without looking at its catalogs."""
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise ConfigError(f"Configuration file not found: {path}.")
+    raw = _read_toml(path)
+    return _output(raw.get("output", {}), path.parent)["directory"], _verbosity(raw.get("run", {}))
+
+
+def _verbosity(table):
+    value = table.get("verbosity", 1)
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 3:
+        raise ConfigError("[run] verbosity must be 0, 1, 2 or 3.")
+    return value
 
 
 def _output(table, base):

@@ -56,6 +56,7 @@ from .pairing import (
     spatial_columns,
 )
 from .parameters import parameter, section
+from .report import report_text
 from .resources import (
     resolve_working_memory,
     set_working_memory,
@@ -104,16 +105,38 @@ class RunSummary:
     notes: list
     #: Results folder, or None for a project that writes nothing.
     directory: Path | None = None
+    #: What was run (Project.job): file, reference, reference_rows, comparisons {alias: name}, steps.
+    job: dict | None = None
+
+    @classmethod
+    def load(cls, path):
+        """The summary of the last run in this results folder (or of this summary.json)."""
+        path = Path(path)
+        path = path/SUMMARY_FILE if path.is_dir() else path
+        if not path.is_file():
+            raise ConfigError(f"No summary of a run here: {path} does not exist.")
+        if not _is_summary(path):
+            raise ConfigError(f"{path} was not written by CataPack.")
+        data, folder = json.loads(path.read_text(encoding="utf-8")), path.parent
+        outcomes = [Outcome(**{**o, "path": None if o["path"] is None else folder/o["path"]}) for o in data["outcomes"]]
+        return cls(outcomes, data["notes"], folder, data.get("job"))
 
     @property
     def ok(self):
         """True when every catalog completed every step."""
         return all(outcome.status == "done" for outcome in self.outcomes)
 
+    def report(self, verbosity=1):
+        """The text that catapack run shows: 0 the outcome, 1 tables, 2 with choices and warnings, 3 everything."""
+        return report_text(self, verbosity)
+
+    def __str__(self):
+        return self.report()
+
     def to_dict(self):
         """The summary as JSON values, as in summary.json; paths are relative to the results folder."""
         return {"ok": self.ok, "directory": None if self.directory is None else str(self.directory),
-                "notes": list(self.notes),
+                "job": self.job, "notes": list(self.notes),
                 "outcomes": [{"step": o.step, "name": o.name, "alias": o.alias, "status": o.status,
                               "message": o.message, "storage": o.storage, "seconds": o.seconds,
                               "path": None if o.path is None else _relative(o.path, self.directory),
@@ -223,6 +246,8 @@ class Project:
         self.outcomes = {}
         #: Steps of the current run before and after the one being checked or run.
         self._plan = (), ()
+        #: Steps of the current run.
+        self._running = ()
         #: align.auto for every catalog, when align_all was given one.
         self._auto = None
         self._memory = memory
@@ -268,6 +293,14 @@ class Project:
             yield
         finally:
             set_working_memory(**before)
+
+    def job(self):
+        """What is being run, for the head of the report; the rows are None before the reference is read, or in blocks."""
+        path, reference = self.config.path, self._reference_catalog
+        return {"file": path.name if path.suffix else None, "reference": self.config.reference.name,
+                "reference_rows": None if reference is None else len(reference.table),
+                "comparisons": {entry.alias: entry.name for entry in self.config.comparisons},
+                "steps": list(self._running)}
 
     def _reference(self):
         if self._reference_catalog is None:
@@ -683,7 +716,7 @@ class Project:
                                 aligned=aligned, max_candidates=values["match.max_candidates"],
                                 workers=self.config.value("performance.workers"), cancel=cancel)
             metrics = {key: value for key, value in result.summary().items() if key != "config"}
-            metrics["coordinates"] = coordinates
+            metrics.update(coordinates=coordinates, unit=unit)
             metrics["without_position"] = [int((side["reason"] == "invalid_coordinates").sum())
                                            for side in (result.unmatched_left, result.unmatched_right)]
 
@@ -728,7 +761,7 @@ class Project:
                                         workers=self.config.value("performance.workers"), cancel=cancel, **options)
             summary = result.summary()
             metrics.update({key: summary[key] for key in ("left_rows", "right_rows", "candidate_pairs",
-                                                          "accepted_pairs")}, coordinates=coordinates,
+                                                          "accepted_pairs")}, coordinates=coordinates, unit=unit,
                            without_position=[summary["left_without_position"], summary["right_without_position"]])
             result.write_csv(folder/"matches.csv")
             for file in list(work.iterdir()):
@@ -1007,6 +1040,7 @@ class Project:
         else:
             steps = _steps({"steps": list(steps)})
             notes = self.check(steps, overwrite=overwrite)
+        self._running = steps
         previous = self._previous_record()
         run = {"align": lambda *options: self._align_all(None, *options), "match": self._match_all,
                "wcs": self._wcs_all, "combine": self._run_combine}
@@ -1034,13 +1068,14 @@ class Project:
             if not _is_summary(directory/SUMMARY_FILE):
                 notes.append(f"{directory/SUMMARY_FILE} was not written by CataPack: it is kept, and this run has no "
                              f"{SUMMARY_FILE}.")
-        summary = RunSummary(outcomes, notes, directory)
+        summary = RunSummary(outcomes, notes, directory, {**self.job(), "finished": time.time()})
         if directory is not None and _is_summary(directory/SUMMARY_FILE):
             text = json.dumps(summary.to_dict(), indent=2, ensure_ascii=False)
             _replace_text(directory/SUMMARY_FILE, text+"\n")
         return summary
 
     def _run_combine(self, overwrite, progress, cancel, earlier):
+        _started(progress, "combine", 1)
         outcome = self._combine_all(overwrite, cancel, earlier)
         if progress is not None:
             progress(outcome, 1, 1)
@@ -1166,7 +1201,9 @@ class Project:
             changes = [f"{word} {_relative(file, self.config.path.parent)}" for word, files in (
                 ("added", now-before), ("removed", before-now)) for file in sorted(files)]
             if changes:
-                notes.append(f"The catalogs differ from those of the previous run in this folder: {', '.join(changes)}.")
+                counts = ", ".join(f"{len(files)} {word}" for word, files in (("added", now-before),
+                                                                              ("removed", before-now)) if files)
+                notes.append(f"The catalogs changed since the previous run in this folder: {counts}. Files: {', '.join(changes)}.")
         steps, stale = self._saved_steps()
         if stale:
             notes.append(f"The results of {', '.join(stale)} in this folder are out of date (they come from earlier "
@@ -1228,6 +1265,7 @@ class Project:
         self.outcomes.pop(step, None)  # the steps are kept in the order they were run
         outcomes = self.outcomes[step] = {}
         entries = self.config.comparisons
+        _started(progress, step, len(entries))
         for i, entry in enumerate(entries, 1):
             started = time.perf_counter()
             outcome = Outcome(entry.name, entry.alias, step, "done")
@@ -1267,6 +1305,12 @@ class Project:
         self.results.record(outcome.step, outcome.alias, status=outcome.status, message=outcome.message,
                             inputs=inputs, settings=settings, upstream=upstream, storage=outcome.storage,
                             name=outcome.name, metrics=outcome.metrics, seconds=outcome.seconds)
+
+
+def _started(progress, step, total):
+    """A progress object may also have started(step, total), called before the first catalog of a step."""
+    if hasattr(progress, "started"):
+        progress.started(step, total)
 
 
 def _missing(*positions):

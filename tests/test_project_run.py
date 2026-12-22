@@ -147,10 +147,10 @@ def test_working_memory_is_restored(tmp_path):
 
 def test_cli_run_exit_codes(tmp_path, capsys):
     path = job(tmp_path, noise=("three",))
-    assert main(["run", str(path)]) == 1
+    assert main(["run", str(path), "--json"]) == 1
     captured = capsys.readouterr()
     assert json.loads(captured.out)["ok"] is False
-    assert "align 1/3 one.csv: done" in captured.err and "match 2/3 three.csv: excluded" in captured.err
+    assert "1/3  one" in captured.err and "2/3  three     excluded" in captured.err
     assert main(["run", str(path)]) == 2  # already run
     assert "--overwrite" in capsys.readouterr().err
     (tmp_path/"data"/"three.csv").unlink()
@@ -165,7 +165,7 @@ def test_cli_run_without_a_file(tmp_path, capsys, monkeypatch):
     job(tmp_path)
     monkeypatch.chdir(tmp_path)
     command = ["run", "--reference", "ref.csv", "--comparisons", "data/one.csv", "data/two.csv", "--output", "out",
-               "--set", "align.tolerance=0.1", "--set", "match.radius_arcsec=0.2", "--working-memory-mb", "500"]
+               "--set", "align.tolerance=0.1", "--set", "match.radius_arcsec=0.2", "--working-memory-mb", "500", "--json"]
     assert main(command) == 0
     summary = json.loads(capsys.readouterr().out)
     assert {o["name"] for o in summary["outcomes"]} == {"one.csv", "two.csv"}
@@ -178,7 +178,7 @@ def test_cli_quoted_wildcards(tmp_path, capsys, monkeypatch):
     path = job(tmp_path)
     monkeypatch.chdir(tmp_path)
     options = ["--set", "align.tolerance=0.1", "--steps", "align", "--output", "out"]
-    assert main(["run", "--reference", "ref.csv", "--comparisons", "data/*.csv", *options]) == 0
+    assert main(["run", "--reference", "ref.csv", "--comparisons", "data/*.csv", "--json", *options]) == 0
     assert len(json.loads(capsys.readouterr().out)["outcomes"]) == 3
     assert main(["run", str(path), "--comparisons", "data/*.csv"]) == 2
     assert "job file" in capsys.readouterr().err
@@ -187,7 +187,7 @@ def test_cli_quoted_wildcards(tmp_path, capsys, monkeypatch):
 def test_cli_reference_replaces_that_of_the_file(tmp_path, capsys):
     path = job(tmp_path, SETTINGS)
     assert main(["run", str(path), "--reference", "one.csv", "--output", str(tmp_path/"o"), "--steps", "align",
-                 "--set", "align.tolerance=2"]) in (0, 1)
+                 "--set", "align.tolerance=2", "--json"]) in (0, 1)
     names = [o["name"] for o in json.loads(capsys.readouterr().out)["outcomes"]]
     assert "one.csv" not in names and "ref.csv" in names
 

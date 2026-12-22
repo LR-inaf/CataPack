@@ -67,6 +67,7 @@ One job file describes the catalogs, their columns and the settings of every ste
 catapack -d job.toml          # write a commented job file to fill in
 catapack config show job.toml # what will be used, and where each value comes from
 catapack run job.toml         # align, match and combine every catalog
+catapack summary job.toml     # show the report of the last run again
 ```
 
 ## Manual and reproducible examples

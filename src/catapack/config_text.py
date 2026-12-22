@@ -83,6 +83,7 @@ def default_config_text():
         "[run]",
         _line("# steps = ['align', 'match', 'combine']", "in order; any of " + ", ".join(STEPS)),
         "#   By default combine runs only when [combine] has outputs or a recipe.",
+        _line("verbosity = 1", "text shown: 0 outcome, 1 tables, 2 with choices and warnings, 3 everything"),
         "",
         "[output]",
         _line("directory = 'results'", "results folder, relative to this file"),
@@ -161,7 +162,8 @@ def format_config(config, *, base=None, record=False, origins=None):
         lines += [line for note in notes for line in _comment(note, "  ")]
     lines += ["", "format = 1", f"catapack_version = {toml_value(__version__)}", "",
               "[run]", (f"steps = {toml_value(list(config.steps))}" if config.steps_given else
-                        _line(f"# steps = {toml_value(list(config.steps))}", "default")), "",
+                        _line(f"# steps = {toml_value(list(config.steps))}", "default")),
+              *([] if record else [f"verbosity = {config.verbosity}"]), "",
               "[output]", f"directory = {toml_value(_relative(config.output['directory'], base))}",
               f"format = {toml_value(config.output['format'])}",
               f"overwrite = {toml_value(config.output['overwrite'])}"]

@@ -28,7 +28,7 @@ CATALOG_KEYS = {"file", "files", "exclude", "name", "alias", "reference", "profi
                 *CATALOG_SECTIONS}
 PROFILE_KEYS = {"id", "read", "roles", *CATALOG_SECTIONS}
 DEFAULTS_KEYS = {"id", "read", "roles"}
-RUN_KEYS = {"steps"}
+RUN_KEYS = {"steps", "verbosity"}
 OUTPUT_KEYS = {"directory", "format", "overwrite"}
 COMBINE_EXTRA = {"recipe", "outputs", "columns", "selection", "uncertainties", "detail_columns"}
 
