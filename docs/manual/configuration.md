@@ -101,7 +101,9 @@ expressions and results that would be replaced are reported together, before
 anything is computed or written.
 
 **A catalog that fails does not stop the others.** It is left out of the later
-steps, and the summary says why. Expressions such as `WAVE(@F606W)` use the
+steps, and the summary says why. A catalog whose alignment failed is left out of every
+later step, also of a matching on the sky, a calibration or a combination by ID run
+afterwards, until it is aligned (or the results are written to another folder). Expressions such as `WAVE(@F606W)` use the
 catalogs that remain; an expression that names a missing catalog makes `combine` fail.
 So does one that uses catalog numbers (`mag_2`, `mag_[1,3]`, `NS`), because the
 numbers would change.

@@ -165,13 +165,17 @@ def test_wcs_of_this_run_wins_over_an_older_alignment(tmp_path):
     assert run(path, "wcs", "align", "match").outcomes[-1].metrics["coordinates"] == "aligned"
 
 
-def test_an_old_failure_does_not_exclude_from_steps_that_do_not_use_it(tmp_path):
+def test_a_failed_alignment_excludes_until_it_is_done_again(tmp_path):
+    """Also from steps run later, that do not use the alignment."""
     path = make_wcs_job(tmp_path, {"good": (0., 0.)}, body=WCS+"[align]\ntolerance = 0.1\n")
     failed = run(path, "align", align__tolerance=1e-7)
     assert failed.outcomes[0].status == "failed"
     summary = run(path, "wcs", "match")
+    assert [o.status for o in summary.outcomes] == ["excluded", "excluded"]
+    assert all(o.message.startswith("alignment failed: ") for o in summary.outcomes)
+    assert run(path, "align").ok
+    summary = run(path, "wcs", "match")
     assert summary.ok, summary.outcomes
-    assert record_of(summary)["run"]["steps"] == ["wcs", "match"]
     same_again(summary, tmp_path)
 
 

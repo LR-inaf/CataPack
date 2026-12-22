@@ -2,6 +2,7 @@
 import json
 from itertools import pairwise
 
+import pandas as pd
 import pytest
 from test_config import job as config_job
 from test_project import SETTINGS, make_job
@@ -9,7 +10,7 @@ from test_project import SETTINGS, make_job
 from catapack import ConfigError, Project, load_config
 from catapack.cli import main
 from catapack.project import Outcome, RunSummary
-from catapack.report import RunReport, merged, spread
+from catapack.report import RunReport, merged, position_notes, spread, totals
 
 WARNING = "{}% of the initial candidate pairs were rejected; clipping is used."
 
@@ -230,3 +231,20 @@ def test_summary_that_is_missing_wrong_or_old(tmp_path, capsys):
     assert main(["summary", str(path)]) == 0
     shown = capsys.readouterr()
     assert "ALIGN" in shown.out and "MATCH" not in shown.out and "changed after this summary" in shown.err
+
+
+def test_totals_and_notes_are_those_of_the_report(tmp_path):
+    path, _ = make_job(tmp_path)
+    frame = pd.read_csv(tmp_path/"data"/"one.csv")
+    frame.loc[:2, "x"] = float("nan")
+    frame.to_csv(tmp_path/"data"/"one.csv", index=False)
+    summary = Project.from_config(path).run(["align", "match"])
+    lines = str(summary).splitlines()
+    for step in ("align", "match"):
+        found = totals([o for o in summary.outcomes if o.step == step])
+        assert found[0].startswith("3 of 3 ") and found[1].startswith("median (min; max): pairs " if step == "align"
+                                                                      else "median (min; max): matched ")
+        assert set(found) <= set(lines)
+    notes = position_notes("ref.csv", summary.outcomes)
+    assert notes == ["one.csv: 3 rows have no position: left out of the pairs, kept in the results"]
+    assert notes[0] in summary.notes

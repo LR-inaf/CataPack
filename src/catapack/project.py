@@ -60,7 +60,7 @@ from .pairing import (
     spatial_columns,
 )
 from .parameters import parameter, section
-from .report import report_text
+from .report import position_notes, report_text
 from .resources import (
     resolve_working_memory,
     set_working_memory,
@@ -99,6 +99,8 @@ class Outcome:
     path: Path | None = None
     #: PairAlignment or MatchResult, only for a project without an output folder.
     result: object = field(default=None, repr=False)
+    #: Values of the parameters that were used.
+    settings: dict = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -240,6 +242,22 @@ class Project:
             raise ConfigError("Give overrides, reference and output to load_config.")
         project = cls.__new__(cls)
         project._setup(config, {}, "write")
+        return project
+
+    @classmethod
+    def from_loaded(cls, config, catalogs, *, aligned=None):
+        """A project on catalogs already in memory, {alias: Catalog with its roles}, that writes nothing.
+
+        aligned gives the alignments already made: {alias: PairAlignment, or the text of
+        why it failed}. A catalog whose alignment failed is left out of the other steps.
+        """
+        project = cls.__new__(cls)
+        project._setup(config, catalogs, None)
+        if aligned:
+            names = {entry.alias: entry.name for entry in config.comparisons}
+            project.outcomes["align"] = {
+                alias: Outcome(names[alias], alias, "align", "failed", found) if isinstance(found, str) else
+                Outcome(names[alias], alias, "align", "done", result=found) for alias, found in aligned.items()}
         return project
 
     def _setup(self, config, memory, write):
@@ -437,7 +455,25 @@ class Project:
         Every problem is reported at once, in one ConfigError.
         """
         steps, general = (tuple(steps), []) if steps else self.planned_steps()
-        overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
+        problems, notes = self._find_problems(steps, self.config.output["overwrite"] if overwrite is None else overwrite)
+        if problems:
+            lines = [_with_names(text, names) for text, names in problems.items()]
+            raise ConfigError(lines[0] if len(lines) == 1 else
+                              f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
+        return general+[_with_names(text, names) for text, names in notes.items()]
+
+    def problems(self, steps):
+        """What prevents these steps, as check finds it: ([texts on the whole job], {alias: [texts on that catalog]})."""
+        found, _ = self._find_problems(tuple(steps), self.config.output["overwrite"])
+        aliases = {entry.name: entry.alias for entry in self.config.comparisons}
+        single = {}
+        for text, names in found.items():
+            for name in names:
+                single.setdefault(aliases[name], []).append(text)
+        return [text for text, names in found.items() if not names], single
+
+    def _find_problems(self, steps, overwrite):
+        """({problem: [catalog names]}, {note: [catalog names]}) of these steps; no names for the whole job."""
         for step in steps:
             if step not in STEPS:
                 raise ConfigError(f"Unknown step {step!r}" + suggestion(step, STEPS))
@@ -459,11 +495,7 @@ class Project:
         self._plan = (), ()
         if "combine" in steps and not problems:
             _collect(problems, None, self._check_combination)
-        if problems:
-            lines = [_with_names(text, names) for text, names in problems.items()]
-            raise ConfigError(lines[0] if len(lines) == 1 else
-                              f"{len(lines)} problems:" + "".join(f"\n- {line}" for line in lines))
-        return general+[_with_names(text, names) for text, names in notes.items()]
+        return problems, notes
 
     def _check_inputs(self, step):
         """Replacing the results of a step must not remove a file that the job reads."""
@@ -911,7 +943,7 @@ class Project:
         overwrite = self.config.output["overwrite"] if overwrite is None else overwrite
         started = time.perf_counter()
         outcome = Outcome("combined", "combined", "combine", "done")
-        reasons = {e.name: self._failure(e, {*self._used("combine", e), *earlier}) for e in self.config.comparisons}
+        reasons = {e.name: self._failure("combine", e, earlier) for e in self.config.comparisons}
         missing = {name: reason for name, reason in reasons.items() if reason is not None}
         entries = self._combined_order([e for e in self.config.comparisons if e.name not in missing])
         settings, upstream = {p.key: self.config.value(p.key) for p in section("combine")}, {}
@@ -1077,13 +1109,7 @@ class Project:
         for entry in self.config.catalogs:
             opened = self._opened.get(entry.alias)
             notes += [f"{entry.name}: {note}" for note in (opened.notes if opened else ())]
-        missing = {}
-        for outcome in outcomes:
-            for name, count in zip((self.config.reference.name, outcome.name),
-                                   outcome.metrics.get("without_position", ())):
-                missing[name] = max(count, missing.get(name, 0))
-        notes += [f"{name}: {count} row{'s have' if count > 1 else ' has'} no position: left out of the pairs, kept in "
-                  "the results" for name, count in missing.items() if count]
+        notes += position_notes(self.config.reference.name, outcomes)
         directory = None if self.results is None else self.results.directory
         if directory is not None:
             notes += self._write_record(previous)
@@ -1247,21 +1273,30 @@ class Project:
         fmt = self.config.output["format"]
         return _SUFFIX.get(fmt, fmt)
 
-    def _failure(self, entry, steps):
-        """Why this catalog is left out: the first of these steps that did not complete, or None."""
-        for step in STEPS:
-            if step not in steps:
+    def _status(self, step, entry):
+        """(status, message) of a step for one catalog, from this object or from the results folder."""
+        if step in self.outcomes:
+            outcome = self.outcomes[step].get(entry.alias)
+            return (outcome.status, outcome.message) if outcome else ("done", "")
+        record = (self.results.done(step) or {}).get(entry.alias) if self.results is not None else None
+        return (record["status"], record["message"]) if record else ("done", "")
+
+    def _failure(self, step, entry, earlier):
+        """Why this catalog is left out of a step, or None: an earlier step that it needs did not complete.
+
+        A failed alignment counts always, also when this step does not use its positions.
+        """
+        steps = {*self._used(step, entry), *earlier}
+        if step != "align" and self._was_run("align") and self._status("align", entry)[0] == "failed":
+            steps.add("align")
+        for name in STEPS:
+            if name not in steps:
                 continue
-            if step in self.outcomes:
-                outcome = self.outcomes[step].get(entry.alias)
-                status, message = (outcome.status, outcome.message) if outcome else ("done", "")
-            else:
-                record = (self.results.done(step) or {}).get(entry.alias) if self.results is not None else None
-                status, message = (record["status"], record["message"]) if record else ("done", "")
+            status, message = self._status(name, entry)
             if status == "excluded":  # its message already names the step that failed
                 return message
             if status != "done":
-                return f"{_NOUNS[step]} {status}: {message}"
+                return f"{_NOUNS[name]} {status}: {message}"
         return None
 
     def _each(self, step, job, overwrite, progress, cancel, earlier):
@@ -1292,7 +1327,7 @@ class Project:
             started = time.perf_counter()
             outcome = Outcome(entry.name, entry.alias, step, "done")
             settings, upstream, work = self._values(step, entry), {}, None
-            reason = self._failure(entry, {*self._used(step, entry), *earlier})
+            reason = self._failure(step, entry, earlier)
             try:
                 if reason is not None:
                     outcome.status, outcome.message = "excluded", reason
@@ -1313,6 +1348,7 @@ class Project:
                 outcome.status, outcome.message = "failed", str(exc) or type(exc).__name__
             outcome.seconds = round(time.perf_counter()-started, 3)
             outcomes[entry.alias] = outcome
+            outcome.settings = settings
             if self.results is not None:
                 self._record(outcome, entry, settings, upstream)
             if progress is not None:

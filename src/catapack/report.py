@@ -141,6 +141,45 @@ def _short_path(path):
         return str(path)
 
 
+def totals(outcomes):
+    """Lines on a whole step: how many catalogs, how long, and the values of those done as median (min; max)."""
+    step, lines = outcomes[0].step, []
+    done = [o for o in outcomes if o.status == "done"]
+    if step != "combine":
+        lines.append(f"{len(done)} of {len(outcomes)} {_DONE[step]} in {duration(sum(o.seconds for o in outcomes))}")
+    if len(done) > 1:
+        parts = []
+        for i, label in enumerate((*_COLUMNS[step], "time")):
+            units = {}
+            for outcome in done:
+                value, unit = (*_values(outcome), (outcome.seconds, "s"))[i]
+                if value is not None and unit is not None:
+                    units.setdefault(unit, []).append(value)
+            parts += [f"{label} {spread(values, unit)}" for unit, values in units.items()]
+        line = f"median (min; max): {parts[0]}"
+        for part in parts[1:]:  # a value stays on one line
+            if len(line)+len(part)+3 > WIDTH:
+                lines.append(line+",")
+                line = f"  {part}"
+            else:
+                line += f", {part}"
+        lines.append(line)
+    disk = sum(o.storage == "disk" for o in done)
+    if disk:
+        lines.append(f"In blocks, with the data on disk: {disk} of {len(done)}")
+    return lines
+
+
+def position_notes(reference, outcomes):
+    """Notes on the rows without a position found by these outcomes; reference is the name of that catalog."""
+    missing = {}
+    for outcome in outcomes:
+        for name, count in zip((reference, outcome.name), outcome.metrics.get("without_position", ())):
+            missing[name] = max(count, missing.get(name, 0))
+    return [f"{name}: {count} row{'s have' if count > 1 else ' has'} no position: left out of the pairs, kept in "
+            "the results" for name, count in missing.items() if count]
+
+
 def _clip(text, width):
     text = " ".join(text.split())
     return text if len(text) <= width else text[:max(width-3, 0)].rstrip()+"..."
@@ -203,7 +242,7 @@ class RunReport:
             text = outcome.message.split(":")[0] if excluded else outcome.message
             self.write(_clip_end(f"{start}  {word}  {text}"))
         if done == total:
-            self._total(outcome.step, total)
+            self._total(outcome.step)
 
     def finish(self, summary):
         """The notes, what did not complete and the final outcome."""
@@ -256,30 +295,10 @@ class RunReport:
         self.write(f"Comparisons  {count} catalog{'s' if count != 1 else ''}")
         self.write(f"Steps        {', '.join(self.job['steps'])}")
 
-    def _total(self, step, total):
+    def _total(self, step):
         done = [o for o in self._step if o.status == "done"]
-        if step != "combine":
-            self.write(f"{len(done)} of {total} {_DONE[step]} in {duration(sum(o.seconds for o in self._step))}")
-        if len(done) > 1:
-            parts = []
-            for i, label in enumerate((*_COLUMNS[step], "time")):
-                units = {}
-                for outcome in done:
-                    value, unit = (*_values(outcome), (outcome.seconds, "s"))[i]
-                    if value is not None and unit is not None:
-                        units.setdefault(unit, []).append(value)
-                parts += [f"{label} {spread(values, unit)}" for unit, values in units.items()]
-            line = f"median (min; max): {parts[0]}"
-            for part in parts[1:]:  # a value stays on one line
-                if len(line)+len(part)+3 > WIDTH:
-                    self.write(line+",")
-                    line = f"  {part}"
-                else:
-                    line += f", {part}"
+        for line in totals(self._step):
             self.write(line)
-        disk = sum(o.storage == "disk" for o in done)
-        if disk:
-            self.write(f"In blocks, with the data on disk: {disk} of {len(done)}")
         if self.level > 1 or step == "combine":
             for names, text in merged([(o.alias, w) for o in done for w in _warnings(o)]):
                 where = "" if step == "combine" else f" ({_names(list(dict.fromkeys(names)), len(done))})"
