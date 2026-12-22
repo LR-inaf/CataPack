@@ -686,7 +686,8 @@ class CatalogWorkspace:
                                   degree=degree, refine=refine, tolerance=tolerance,
                                   cancel=self.app.cancel_event.is_set)
         def accept(pair):
-            self.app.accept_alignment(pair.result, pair.catalog, pair.reference_xy, specs=specification)
+            self.app.accept_alignment(pair.result, pair.catalog, pair.reference_xy, specs=specification,
+                                      used={"align.degree": degree, "align.refine": refine, "align.tolerance": tolerance})
             self.last_fit_specs = specification
             self.overlay.set(True)
             self.render()

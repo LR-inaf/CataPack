@@ -36,6 +36,7 @@ from .gui_scaling import (UiScale, DEFAULT_TEXT_SIZE, TEXT_SIZES, enable_dpi_awa
                           monitor_work_area, saved_placement, set_frame_rect)
 
 
+TITLE = f"CataPack {__version__} · Astronomical catalogs"
 MATCH_COORDINATES = {"Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
 MATCH_RADII = {"arcsec": "0.3", "pixel": "1.0"}  # default search radius per distance unit
 CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.hd5 *.txt *.dat *.cat* *.v1"), ("All files", "*.*")]
@@ -44,7 +45,7 @@ CATALOG_TYPES = [("Catalogs", "*.csv *.tsv *.fits *.fit *.parquet *.h5 *.hdf5 *.
 class CataPackApp:
     def __init__(self, root, *, paths=None, settings_path=None):
         self.root = root
-        root.title(f"CataPack {__version__} · Astronomical catalogs")
+        root.title(TITLE)
         self.settings_path = settings_path
         self.preferences = read_preferences(settings_path)
         # Reopen where the window was last closed, on that monitor and at its DPI.
@@ -62,8 +63,8 @@ class CataPackApp:
         # Session: one reference (left) and N comparisons; right is the selected one.
         self.reference_name, self.reference_source, self.comparisons, self.active = "", {}, [], 0
         self.pending_comparisons = []
-        #: Values of an opened job file that have no field on a page (align.auto, wcs.*, ...).
-        self.session_settings = {}
+        #: The job file opened or saved, with the values it has that no field shows.
+        self.session = gui_project.Session()
         self.transformed = None
         self.alignment_reference_xy = None
         self.selected_pair = None
@@ -645,6 +646,8 @@ class CataPackApp:
         taken = set()
         def name_for(i):
             value = unique_name(names[i], taken); taken.add(value); return value
+        self.session = gui_project.Session()
+        self.update_title()
         self.reference_name, self.reference_source = name_for(0), sources[0]
         self.comparisons = [CatalogEntry(name_for(i), cat, sources[i]) for i, cat in enumerate(catalogs[1:], start=1)]
         self.active = 0
@@ -944,7 +947,7 @@ class CataPackApp:
             self.fields[prefix+"_x"].set(columns[0]); self.fields[prefix+"_y"].set(columns[1])
             self.fields[prefix+"_priority"].set(roles.sampling)
             descriptions.append(("Reference: " if side=="left" else "Comparison: ")+roles.description(cat))
-            if side=="left": self.tan.set(roles.spatial=="Sky" and self.session_settings.get("align.tangent_plane",True))
+            if side=="left": self.tan.set(roles.spatial=="Sky" and self.session.settings.get("align.tangent_plane",True))
         self.role_info.set("\n".join(descriptions))
 
     ALIGNMENT_FIELDS = ("tolerance", "initial_tolerance", "degree", "sample", "strategy", "rejection", "auto_max_degree")
@@ -1404,6 +1407,9 @@ class CataPackApp:
         file.add_command(label="Add catalogs…", accelerator="Ctrl+O", command=self.open_import)
         file.add_command(label="Large catalogs / disk workflow…", command=self.open_large_catalogs)
         file.add_separator()
+        file.add_command(label="Save session", accelerator="Ctrl+S", command=lambda: gui_project.save_session(self))
+        file.add_command(label="Save session as…", command=lambda: gui_project.save_session(self, ask=True))
+        file.add_separator()
         file.add_command(label="Open combination recipe…", command=lambda: self.combinations.open_recipe())
         file.add_command(label="Save combination recipe…", command=lambda: self.combinations.save_recipe())
         file.add_separator()
@@ -1450,6 +1456,7 @@ class CataPackApp:
         bar.add_cascade(label="Help", menu=help_menu, underline=0)
         self.root.configure(menu=bar)
         self.root.bind("<Control-o>", lambda _: self.open_import())
+        self.root.bind("<Control-s>", lambda _: gui_project.save_session(self))
         self.menu_bar = bar
         self.menus = {"file": file, "export": export, "view": view, "help": help_menu}
 
@@ -1766,7 +1773,7 @@ class CataPackApp:
         if not self._guard(self.result is not None, "Run matching first."): return
         if rows is None:
             return self._matched_rows_dialog()
-        suffix = "_"+self.combinations.alias(self.active+1)
+        suffix = "_"+list(self.combinations.session_aliases())[self.active+1]
         path = self._save_path("Export matched catalog")
         if path:
             result = self.result
@@ -1829,11 +1836,20 @@ class CataPackApp:
 
     def request_close(self):
         """Window X, Alt+F4 and File → Exit: ask before closing (a running step asks its own question)."""
+        if not self.busy and self.left is not None and gui_project.changed(self) is not None:
+            if gui_project.may_leave(self, "Close CataPack"):
+                self._close()
+            return
         if not self.busy and not messagebox.askokcancel(
                 "Close CataPack", "Are you sure you want to close CataPack?\n\nResults that were not exported or "
                 "saved are lost.", icon="warning", parent=self.root):
             return
         self._close()
+
+    def update_title(self):
+        """The window is named after its session file."""
+        path = self.session.path
+        self.root.title(f"{path.name} · {TITLE}" if path else TITLE)
 
     def _close(self):
         if self.busy and not messagebox.askyesno("CataPack", f"{self.active_operation} is still running. "

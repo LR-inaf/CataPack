@@ -364,7 +364,7 @@ class CombinationWorkspace:
             chosen = {a: c for a, c in selected.items() if c}
             if not chosen:
                 summary.set("Select at least one column."); return
-            specs = input_column_specs(chosen, catalogs, reference="a", taken={s["name"] for s in self.specs})
+            specs = input_column_specs(chosen, catalogs, reference=next(iter(catalogs)), taken={s["name"] for s in self.specs})
             try:
                 CombinationRecipe(self.specs+specs)
             except (ValueError, TypeError) as exc:
@@ -419,7 +419,17 @@ class CombinationWorkspace:
     def session_aliases(self):
         """{alias: (name, session entry or None, catalog)} for the reference and every comparison."""
         rows = self.app.session_catalogs() if self.app.left is not None else [("Reference", None, None), ("Comparison", None, self.app.right)]
-        return {self.alias(i): row for i, row in enumerate(rows)}
+        # The aliases of an opened job follow their catalogs; the others are named by position.
+        sources = [self.app.reference_source, *(row[1].source if row[1] is not None else {} for row in rows[1:])]
+        given = [source.get("alias") for source in sources]
+        taken, result = {alias.casefold() for alias in given if alias}, {}
+        for i, row in enumerate(rows):
+            alias, position = given[i], i
+            while not alias or alias in result:
+                alias = self.alias(position)
+                alias, position = None if alias in taken else alias, position+len(rows)
+            result[alias] = row
+        return result
 
     def describe_aliases(self):
         names = [f"{a} = {name}" for a, (name, _, _) in self.session_aliases().items()]
@@ -468,9 +478,10 @@ class CombinationWorkspace:
             raise CombinationError("Add catalogs first, or open a complete recipe.")
         mode, join = self.link_mode.get(), self.join.get()
         session = self.session_aliases()
-        cats, links, skipped, failed = {"a": self.app.left}, {}, [], []
+        reference = next(iter(session))
+        cats, links, skipped, failed = {reference: self.app.left}, {}, [], []
         for alias, (name, entry, cat) in session.items():
-            if alias == "a":
+            if alias == reference:
                 continue
             if entry is not None and entry.align_error:  # left out of every step after the alignment, whatever the link
                 failed.append(name); continue
@@ -491,18 +502,18 @@ class CombinationWorkspace:
         cats.update(self.extra_catalogs)
         radius, policy = float(self.app.fields["radius"].get()), self.app.fields["policy"].get()
         extra = {"alpha": self.app._false_rate()} if policy == "probabilistic" else {}
-        angular_radius=self.app.angular_match_radius() if self.extra_catalogs and cats["a"].sky is not None else None
+        angular_radius=self.app.angular_match_radius() if self.extra_catalogs and self.app.left.sky is not None else None
         def build():
             if mode == "Explicit IDs":
-                return AssociationSet.from_ids(cats, reference="a", join=join)
+                return AssociationSet.from_ids(cats, reference=reference, join=join)
             for alias, cat in cats.items():
-                if alias == "a" or alias in links:
+                if alias == reference or alias in links:
                     continue
-                if cats["a"].sky is None or cat.sky is None:
+                if cats[reference].sky is None or cat.sky is None:
                     raise CombinationError(f"Additional catalog {alias} needs a common sky frame or explicit positional links through the Python API; pixel coordinates cannot be treated as RA/Dec.")
-                links[alias] = crossmatch(cats["a"], cat, radius=angular_radius*u.arcsec, policy=policy,
+                links[alias] = crossmatch(cats[reference], cat, radius=angular_radius*u.arcsec, policy=policy,
                                          cancel=self.app.cancel_event.is_set, **extra)
-            return AssociationSet.from_links(cats, links, reference="a", join=join)
+            return AssociationSet.from_links(cats, links, reference=reference, join=join)
         return recipe, build, options
 
     def run(self, *, preview=False):

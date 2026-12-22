@@ -5,29 +5,33 @@ values (CatalogEntry.source["settings"], from an opened job file), which win ove
 """
 from __future__ import annotations
 
+import io
 import re
 import tkinter as tk
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, messagebox, ttk
 
 from astropy import units as u
 
 from .config import CatalogEntry as JobCatalog
-from .config import Config, _output
+from .config import Config, _alias, _output
 from .config_schema import ConfigError
+from .config_text import SESSION_START, format_session
 from .errors import CancelledError
 from .gui_log import log
 from .gui_roles import ColumnRoles
-from .pairing import PairAlignment, plane_unit, spatial_columns
-from .parameters import parameter
-from .project import Outcome, Project, catalog_roles
+from .manual import ControlPairs
+from .pairing import PairAlignment, plane_unit, spatial_columns, write_pairs
+from .parameters import default, parameter, section
+from .project import Outcome, Project, _replace_text, catalog_roles
 from .report import position_notes, totals
 
 #: Parameters of the fields of the Alignment and Matching pages (the two radii are read by match_values).
 FIELDS = {"align.tolerance": "tolerance", "align.initial_tolerance": "initial_tolerance", "align.degree": "degree",
           "align.max_stars": "sample", "align.strategy": "strategy", "align.rejection": "rejection",
           "align.max_degree": "auto_max_degree", "match.policy": "policy", "match.false_matches": "false_rate"}
+LINKS = {"Matching": "matching", "Alignment": "alignment", "Explicit IDs": "ids"}
 COORDINATES = {"Auto": "auto", "Original sky": "sky", "Aligned plane": "aligned", "Native plane": "native"}
 _CAPTIONS = {"align.pairs": "control pairs", "align.tolerance": "fit tolerance", "align.max_stars": "sample stars",
              "align.strategy": "initialization", "align.rejection": "outlier rejection",
@@ -84,10 +88,32 @@ def field_values(app):
     return values
 
 
+@dataclass
+class Session:
+    """The job file behind the window, and what it says that no field shows."""
+
+    #: File opened or saved last.
+    path: Path | None = None
+    #: The file of control pairs that it names.
+    pairs: Path | None = None
+    #: What was in it (saved_state), to know when something has changed.
+    state: tuple | None = None
+    #: Values without a field: align.auto, align.max_trials, wcs.*, performance.*, ...
+    settings: dict = field(default_factory=dict)
+    steps: tuple = ()
+    output: dict | None = None
+    verbosity: int = 1
+    #: (path, content) of the recipe that [combine] names.
+    recipe: tuple | None = None
+
+
 def _job_catalog(name, alias, source, catalog, reference):
     path = source.get("path")
+    read = {k: v for k, v in source.get("options", {}).items() if k not in ("id_column", "sky")}
+    if markers := catalog.metadata.get("null_values"):
+        read["null_values"] = {c: [v if isinstance(v, str) else float(v) for v in values] for c, values in markers.items()}
     return JobCatalog(name, alias, Path(path) if path else None, reference,
-                      None if catalog.metadata.get("generated_id") else catalog.id_column, dict(source.get("options", {})),
+                      None if catalog.metadata.get("generated_id") else catalog.id_column, read,
                       catalog_roles(catalog, asdict(ColumnRoles.from_catalog(catalog))),
                       {} if reference else dict(source.get("settings", {})), {}, find_null_values=False)
 
@@ -99,7 +125,7 @@ def session_config(app, path=None):
         source = app.reference_source if i == 0 else entry.source if entry is not None else {}
         catalogs.append(_job_catalog(name, alias, source, catalog, i == 0))
     path = Path.cwd()/"session" if path is None else Path(path)
-    return Config(path, ("align", "match"), _output({}, path.parent), {**app.session_settings, **field_values(app)}, {}, {},
+    return Config(path, ("align", "match"), _output({}, path.parent), {**app.session.settings, **field_values(app)}, {}, {},
                   tuple(catalogs), steps_given=False)
 
 
@@ -313,3 +339,219 @@ class OwnValues:
         self.refresh()
         self.app.status.set(f"{entry.name} now uses the values of the fields. "
                             f"{'Align' if self.step == 'align' else 'Match'} it again to apply them.")
+
+
+# -- saving ------------------------------------------------------------------------------------------
+
+def _used_pairs(entry, reference):
+    """The control pairs behind the alignment of a catalog, those of its file if not aligned yet, or None."""
+    if entry.alignment is None:
+        given = "align.pairs" in entry.source.get("settings", {}) and entry.controls is not None
+        return entry.controls if given and entry.controls.pairs else None
+    manual = entry.transformed.metadata.get("manual_alignment")
+    if not manual:
+        return None
+    rows = [{int(row): i for i, row in enumerate(catalog.source_rows)} for catalog in (reference, entry.catalog)]
+    return ControlPairs([(rows[0][p["reference_row"]], rows[1][p["moving_row"]]) for p in manual["control_pairs"]["pairs"]])
+
+
+def _values_used(app, config):
+    """(general settings, {alias: own settings}): what the results were made with, else the fields and own values.
+
+    A value that all the comparisons share becomes the general one.
+    """
+    rows = app.combinations.session_aliases()
+    entries = {alias: row[1] for alias, row in list(rows.items())[1:]}
+    after = "aligned" if any(e.alignment is not None for e in entries.values()) else "sky"
+    general, own = dict(config.settings), {}
+    keys = [p.key for step in ("align", "match") for p in section(step) if p.key != "align.pairs"]
+    for alias, entry in entries.items():
+        given = entry.source.get("settings", {})
+        values = {**{key: config.value(key) for key in keys}, **given, **entry.used}
+        asked = given.get("match.coordinates", config.value("match.coordinates"))
+        if values["match.coordinates"] != asked and values["match.coordinates"] == after:
+            values["match.coordinates"] = "auto"
+        own[alias] = values
+    for key in keys:
+        found = [values[key] for values in own.values()]
+        if found and all(value == found[0] for value in found):
+            general[key] = found[0]
+    return general, {alias: {k: v for k, v in values.items() if k not in keys or v != general.get(k, default(k))}
+                     for alias, values in own.items()}
+
+
+def _combination(app):
+    """({[combine] keys}, {combine.* parameters}, notes) of the Combination page."""
+    page, notes = app.combinations, []
+    if page.bound is not None:
+        return {}, {}, ["the combination uses the associations of a recipe: save it with Save recipe"]
+    if page.extra_catalogs:
+        notes.append(f"catalogs added only in Combination are not in the session: {', '.join(page.extra_catalogs)}")
+    settings = {"combine.join": page.join.get(), "combine.link": LINKS[page.link_mode.get()]}
+    if not page.specs:
+        return {}, settings, notes
+    recipe = page.recipe()
+    if app.session.recipe is not None and recipe.to_dict() == app.session.recipe[1]:
+        return {"recipe": app.session.recipe[0]}, settings, notes
+    def plain(options):
+        return {k: v for k, v in options.items() if v is not None}
+    columns = []
+    for column in recipe.columns:
+        column = dict(column)
+        if "photometry" in column:
+            column["photometry"] = plain(column["photometry"])
+        else:
+            column["statistics"] = plain({**recipe.statistics, **column.get("statistics", {})})
+        columns.append(column)
+    table = {"columns": columns, "selection": recipe.selection, "uncertainties": recipe.uncertainties,
+             "detail_columns": recipe.detail_columns}
+    return {k: v for k, v in table.items() if v}, settings, notes
+
+
+def _job_aliases(app, letters):
+    """{alias in the window: alias in the file}: the letters only when expressions use them, else from the file names."""
+    rows = app.combinations.session_aliases()
+    sources = [app.reference_source, *(row[1].source for row in list(rows.values())[1:])]
+    found = [alias if letters else source.get("alias") or _alias(Path(source["path"]).stem)
+             for alias, source in zip(rows, sources)]
+    return dict(zip(rows, rows if len({a.casefold() for a in found}) < len(found) else found))
+
+
+def session_files(app, path, *, view=True):
+    """(text of the session file, text of its control pairs or "", notes); ConfigError when it cannot be saved."""
+    app._stash_active()
+    path = Path(path)
+    config = session_config(app, path)
+    if not app.comparisons:
+        raise ConfigError("Add a reference and at least one comparison catalog first.")
+    missing = [c.name for c in config.catalogs if c.path is None]
+    if missing:
+        raise ConfigError(f"{', '.join(missing)} was not read from a file: export it (File → Export) and add the file first.")
+    general, own = _values_used(app, config)
+    combine, more, notes = _combination(app)
+    aliases = _job_aliases(app, letters="columns" in combine or "recipe" in combine)
+    entries = {alias: row[1] for alias, row in list(app.combinations.session_aliases().items())[1:]}
+    pairs, pairs_path = {}, pairs_file(app, path)
+    for alias, entry in entries.items():
+        used, drawn = _used_pairs(entry, app.left), entry.controls
+        if used is not None:
+            pairs[aliases[alias]] = used
+            own[alias]["align.pairs"] = str(pairs_path)
+        else:
+            own[alias].pop("align.pairs", None)
+            if drawn is not None and drawn.pairs:
+                pairs[aliases[alias]] = drawn
+    text = ""
+    if pairs:
+        with io.StringIO() as buffer:
+            write_pairs(buffer, pairs, app.left, {aliases[alias]: entry.catalog for alias, entry in entries.items()})
+            text = buffer.getvalue()
+    done = [step for step, ran in (("align", any(e.alignment is not None or e.align_error for e in entries.values())),
+                                   ("match", any(e.result is not None for e in entries.values())),
+                                   ("combine", bool(combine))) if ran]
+    if not app.session.steps and not {"align", "match"} & set(done):
+        done = ["align", "match", *done]
+    steps = [step for step in app.session.steps if step != "combine" or combine]
+    steps += [step for step in done if step not in steps]
+    if "combine" in steps:  # after what it links
+        steps = [*(step for step in steps if step != "combine"), "combine"]
+    catalogs = tuple(replace(c, alias=aliases[c.alias], settings=own.get(c.alias, {})) for c in config.catalogs)
+    settings = {k: v for k, v in general.items() if not k.startswith("combine.")}
+    config = replace(config, steps=tuple(steps), output=app.session.output or config.output, settings={**settings, **more},
+                     combine=combine, catalogs=catalogs, verbosity=app.session.verbosity)
+    shown = {"catalog": app.comparisons[app.active].name, "page": app.tabs.tab(app.tabs.select(), "text").strip()}
+    if pairs:
+        shown["pairs"] = pairs_path.name
+    return format_session(config, view=shown if view else None), text, notes
+
+
+def written_here(path):
+    """True for a file saved by the window, which can be replaced without asking."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            return file.readline().startswith(SESSION_START)
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def pairs_file(app, path):
+    """The file of the control pairs of a session: beside it, never one that belongs to something else."""
+    if app.session.pairs is not None and app.session.path == path:
+        return app.session.pairs
+    number, file = 2, path.with_name(f"{path.stem}.pairs.csv")
+    while file.exists() and not written_here(path):
+        file, number = path.with_name(f"{path.stem}.pairs-{number}.csv"), number+1
+    return file
+
+
+def saved_state(app):
+    """What decides whether the session changed: its files, without the page and the catalog shown."""
+    return session_files(app, app.session.path or Path.cwd()/"session.toml", view=False)[:2]
+
+
+def changed(app):
+    """True when saving would write something new; None when the session cannot be saved."""
+    try:
+        return saved_state(app) != app.session.state
+    except (ValueError, KeyError):
+        return None
+
+
+def save_session(app, path=None, *, ask=False):
+    """Save the session, asking for the file when it has none, or with ask=True; the path, or None if it was not saved.
+
+    A file that the window did not write is never replaced.
+    """
+    if app.busy:
+        app.status.set("Wait for the running step, or cancel it, before saving the session.")
+        return None
+    known = app.session.path
+    try:
+        session_files(app, known or Path.cwd()/"session.toml")  # what is wrong is said before asking for a name
+        if path is None and (ask or known is None or not written_here(known)):
+            path = _ask_name(app, known)
+            if path is None:
+                return None
+        path = Path(path or known).resolve()
+        if path.exists() and not written_here(path):
+            raise ConfigError(f"{path.name} was not saved by this window, so it is not replaced: choose another name.")
+        text, pairs, notes = session_files(app, path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        file = pairs_file(app, path) if pairs else None
+        if pairs:
+            _replace_text(file, pairs)
+        _replace_text(path, text)
+    except (ValueError, KeyError, OSError) as exc:
+        app.last_error = str(exc)
+        app.status.set(f"Session not saved: {exc}")
+        return None
+    app.session.path, app.session.pairs = path, file
+    app.session.state = saved_state(app)
+    app.update_title()
+    app.status.set(f"Session saved: {path}. It opens here, and runs with: catapack run {path.name}"
+                   + "".join(f" · Note: {note}" for note in notes))
+    return path
+
+
+def _ask_name(app, known):
+    folder = known.parent if known else Path.cwd()
+    name = "session.toml" if known is None else known.name if written_here(known) else f"{known.stem}-session.toml"
+    while True:
+        path = filedialog.asksaveasfilename(parent=app.root, title="Save session", initialdir=str(folder), initialfile=name,
+                                            defaultextension=".toml", filetypes=[("CataPack job", "*.toml")])
+        if not path:
+            return None
+        if not Path(path).exists() or written_here(path):
+            return path
+        messagebox.showwarning("Save session", f"{Path(path).name} was not saved by this window, so it is not replaced.\n\n"
+                               "Choose another name.", parent=app.root)
+
+
+def may_leave(app, title):
+    """Offer to save a changed session before it is closed or replaced; False to stay."""
+    if not changed(app):
+        return True
+    answer = messagebox.askyesnocancel(title, "Save the session first?\n\nIt keeps the catalogs, their roles, the settings and "
+                                       "the control pairs. Results that were not exported are lost: Align all and Match all "
+                                       "compute them again.", parent=app.root)
+    return False if answer is None else save_session(app) is not None if answer else True
