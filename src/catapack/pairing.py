@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from astropy import units as u
 
-from .alignment import TangentPlane, project_sky
+from .alignment import TangentPlane, reference_plane
 from .gui_roles import ColumnRoles
 from .matching import crossmatch, crossmatch_planar
 from .parameters import DEFAULTS
@@ -101,8 +101,8 @@ def align_pair(moving, reference, settings, *, columns=None, priority=None):
         reference_priority=None if sky_seeded else reference_roles.priority_values(reference, reference_priority),
         **options, auto_align=settings.auto, max_degree=settings.max_degree)
     result, catalog = registered.alignment, registered.catalog
-    reference_xy = (project_sky(reference)[0] if use_tan
-                    else reference.table[list(reference_columns)].to_numpy(float))
+    reference_xy = (reference_plane(reference)[0] if use_tan
+                    else reference.table[list(reference_columns)].to_numpy(float, na_value=np.nan))
     if result.model.degree > 1:
         # Rows outside the fitted pairs' hull: polynomial terms are extrapolated there.
         points = moving.table[list(columns)].to_numpy(float, na_value=np.nan)
@@ -126,9 +126,7 @@ def match_pair(reference, moving, *, coordinates, radius, unit, policy, alpha=No
     if coordinates == "sky":
         if reference.sky is None or moving.sky is None:
             raise ValueError("needs RA/Dec on both catalogs, or an alignment")
-        if policy == "probabilistic":
-            options["invalid"] = "exclude"
-        return crossmatch(reference, moving, radius=radius*u.arcsec, policy=policy, **options)
+        return crossmatch(reference, moving, radius=radius*u.arcsec, policy=policy, invalid="exclude", **options)
     if coordinates == "aligned":
         if aligned is None or aligned.catalog is None or aligned.reference_xy is None:
             raise ValueError("not aligned yet")
@@ -191,6 +189,9 @@ def aligned_rounding(reference, alignment):
                  if len(columns) == 2 else np.zeros(3))
     if alignment.moving_xy is not None:
         xy = alignment.moving_xy
+        if model.moving_plane is not None:  # the steps of RA/Dec, in arcsec on the plane
+            degrees = np.column_stack([(xy[:, i]*u.Unit(unit)).to_value(u.deg) for i, unit in enumerate(model.moving_units)])
+            return total+sky_rounding(degrees)
         total = total+rounding_covariance(coordinate_step(xy[:, 0]), coordinate_step(xy[:, 1]), model.apply, xy)
     return total
 
@@ -225,6 +226,10 @@ def declared_position_errors(reference, comparison, *, coordinates, aligned=None
             # where the model input is a TAN view (manual) or the raw RA/Dec columns in their units.
             ra, dec = comparison.coordinates_deg()
             cov = cmp_roles.position_errors(comparison, "arcsec", dec_deg=dec)
+            if model.moving_plane is not None:
+                xy = comparison.table[[comparison.sky.ra, comparison.sky.dec]].to_numpy(float, na_value=np.nan)
+                result["comparison_cov"] = propagate_covariance(cov, model.apply_fitted, model.fitted_input(xy))
+                return result
             scale = np.column_stack([1/(3600*np.cos(np.deg2rad(dec))), np.full(len(dec), 1/3600)])
             cov = np.column_stack([cov[:, 0]*scale[:, 0]**2, cov[:, 1]*scale[:, 1]**2,
                                    cov[:, 2]*scale[:, 0]*scale[:, 1]])

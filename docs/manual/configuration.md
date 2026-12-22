@@ -63,8 +63,11 @@ anything is computed or written.
 **A catalog that fails does not stop the others.** It is left out of the later
 steps, and the summary says why. Expressions such as `WAVE(@F606W)` use the
 catalogs that remain; an expression that names a missing catalog makes `combine` fail.
-So does one that selects catalogs by number (`mag_[1,3]`), because the
+So does one that uses catalog numbers (`mag_2`, `mag_[1,3]`, `NS`), because the
 numbers would change.
+
+**Rows without a position** are left out of the pairs and kept in the results; a note
+gives their number.
 
 ### The results folder
 
@@ -75,13 +78,15 @@ numbers would change.
 | `wcs/<alias>/` | `wcs.fits`, `pairs.csv`, `report.json` and the calibrated catalog |
 | `combination/` | the combined catalog and `recipe.json` |
 | `<step>/step.json` | outcome, settings and input files of every catalog in that step |
-| `summary.json` | the summary of the last run |
-| `catapack-run.toml` | the job as it was run, with every file, role, missing-value marker and setting |
+| `summary.json` | the summary of the last run (a file of yours with this name is kept) |
+| `catapack-run.toml` | the job that gives the results in the folder: every file, role, missing-value marker and setting |
 
 `catapack run results/catapack-run.toml --output again` gives the same numbers,
 even if files are added to the data folder later. A step refuses to use
 results of an earlier one when an input file, or the way it is read, has changed
-since, and names the step to run again.
+since, and names the step to run again. When only a setting has changed, the saved
+results are used with a note, and `catapack-run.toml` keeps the settings they were
+made with. Results made out of date by running an earlier step again are left out of it.
 
 ### Catalogs larger than the memory
 

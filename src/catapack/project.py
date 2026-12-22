@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from astropy import units as u
 
-from .alignment import AlignmentError, PlateTransform, transform
+from .alignment import AlignmentError, PlateTransform, reference_plane, transform
 from .associations import AssociationSet, CombinationError
 from .astrometry import SIGNIFICANCE, refine_wcs, solve_wcs, starting_wcs
 from .catalog import Catalog, SkyColumns
@@ -589,6 +589,7 @@ class Project:
                                                      "initialization")}
             if "auto_align" in pair.result.diagnostics:
                 metrics["auto_align"] = pair.result.diagnostics["auto_align"]
+            metrics["without_position"] = _missing(pair.reference_xy, pair.result.moving_xy)
 
             def write(folder):
                 pair.result.model.save(folder/"model.json")
@@ -626,6 +627,8 @@ class Project:
                 cancel=cancel)
             metrics.update({key: result.summary()[key] for key in ("pairs", "degree", "unit", "rms_x", "rms_y",
                                                                    "converged", "initialization")})
+            counts = result.matches.summary()
+            metrics["without_position"] = [counts["right_without_position"], counts["left_without_position"]]
             (folder/"aligned").mkdir()
             for number, block in enumerate(result.iter_transformed()):
                 checkpoint(cancel, folder)
@@ -658,6 +661,8 @@ class Project:
                                 workers=self.config.value("performance.workers"), cancel=cancel)
             metrics = {key: value for key, value in result.summary().items() if key != "config"}
             metrics["coordinates"] = coordinates
+            metrics["without_position"] = [int((side["reason"] == "invalid_coordinates").sum())
+                                           for side in (result.unmatched_left, result.unmatched_right)]
 
             def write(folder):
                 result.write(folder, format="txt" if self.config.output["format"] == "txt" else "csv")
@@ -677,7 +682,7 @@ class Project:
         left = _Selected(reference, _named_columns(self.config.reference))
         right, upstream, options = _Selected(moving, _named_columns(entry)), {}, {}
         if coordinates == "sky":
-            radius = radius*u.arcsec
+            radius, options = radius*u.arcsec, {"invalid": "exclude"}
         else:
             options = {"invalid": "exclude", "_plane_unit": unit}
             if coordinates == "native":
@@ -700,7 +705,8 @@ class Project:
                                         workers=self.config.value("performance.workers"), cancel=cancel, **options)
             summary = result.summary()
             metrics.update({key: summary[key] for key in ("left_rows", "right_rows", "candidate_pairs",
-                                                          "accepted_pairs")}, coordinates=coordinates)
+                                                          "accepted_pairs")}, coordinates=coordinates,
+                           without_position=[summary["left_without_position"], summary["right_without_position"]])
             result.write_csv(folder/"matches.csv")
             for file in list(work.iterdir()):
                 _patiently(file.rename, folder/file.name)
@@ -751,6 +757,7 @@ class Project:
                     "pairs", "p_value", "shift_arcsec", "uncertainty_arcsec", "before_arcsec", "after_arcsec")})
             metrics.update(sip_degree=values["wcs.sip_degree"], accepted=solution.validation["accepted"],
                            holdout_rms_arcsec=solution.validation.get("rms_arcsec"))
+            metrics["without_position"] = _missing(np.column_stack(reference.coordinates_deg()), sky)
             message = "" if metrics["status"] != "kept" else (
                 f"the starting WCS is kept: a new one fits worse ({result.after_arcsec:.3g} against "
                 f"{result.before_arcsec:.3g} arcsec); a distorted field needs wcs.sip_degree")
@@ -954,9 +961,9 @@ class Project:
         model, folder, upstream = self._saved_model(entry)
         columns, _, _ = spatial_columns(moving)
         if model.reference_plane is not None:
-            reference_xy = model.reference_plane.project(*reference.coordinates_deg())
+            reference_xy = reference_plane(reference)[0]
         else:
-            reference_xy = reference.table[list(spatial_columns(reference)[0])].to_numpy(float)
+            reference_xy = reference.table[list(spatial_columns(reference)[0])].to_numpy(float, na_value=np.nan)
         saved = _SavedAlignment(model, pd.read_csv(folder/"pairs.csv"),
                                 moving.table[list(columns)].to_numpy(float, na_value=np.nan))
         return PairAlignment(saved, transform(moving, model, columns=columns), reference_xy), upstream
@@ -991,6 +998,13 @@ class Project:
         for entry in self.config.catalogs:
             opened = self._opened.get(entry.alias)
             notes += [f"{entry.name}: {note}" for note in (opened.notes if opened else ())]
+        missing = {}
+        for outcome in outcomes:
+            for name, count in zip((self.config.reference.name, outcome.name),
+                                   outcome.metrics.get("without_position", ())):
+                missing[name] = max(count, missing.get(name, 0))
+        notes += [f"{name}: {count} row{'s have' if count > 1 else ' has'} no position: left out of the pairs, kept in "
+                  "the results" for name, count in missing.items() if count]
         directory = None if self.results is None else self.results.directory
         if directory is not None:
             notes += self._write_record(previous)
@@ -1230,6 +1244,11 @@ class Project:
         self.results.record(outcome.step, outcome.alias, status=outcome.status, message=outcome.message,
                             inputs=inputs, settings=settings, upstream=upstream, storage=outcome.storage,
                             name=outcome.name, metrics=outcome.metrics, seconds=outcome.seconds)
+
+
+def _missing(*positions):
+    """Number of rows without a position in each array."""
+    return [int((~np.isfinite(xy).all(axis=1)).sum()) for xy in positions]
 
 
 def _is_summary(path):

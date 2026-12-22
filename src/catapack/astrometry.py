@@ -14,6 +14,7 @@ from astropy.wcs import WCS
 from astropy.wcs.utils import fit_wcs_from_points, wcs_to_celestial_frame
 from scipy.spatial import Delaunay, QhullError, ConvexHull
 from scipy.stats import f as f_distribution
+from scipy.stats import kstest
 from .alignment import AlignmentError, _design
 from .catalog import Catalog, SkyColumns
 from .matching import crossmatch
@@ -255,6 +256,24 @@ def solve_wcs(moving, reference, *, pixel_origin, moving_columns=("x", "y"),
 SIGNIFICANCE = .01
 
 
+#: Pairs look like chance ones when their separations have at least this probability of being random.
+_CHANCE = .001
+
+
+def chance_pairs(before, after, radius, *, terms):
+    """True when pairs with one counterpart within radius look like chance coincidences.
+
+    A random counterpart is anywhere in the search circle, so that (separation/radius)²
+    is uniform, whatever the density. The separations of true pairs concentrate:
+    at one value from the start (before), or near zero once the WCS is fitted
+    (after, with terms coefficients per axis).
+    """
+    freedom = len(after)/max(len(after)-terms, 1)
+    fitted = np.minimum((np.asarray(after)/radius)**2*freedom, 1.)
+    return bool(kstest((np.asarray(before)/radius)**2, "uniform").pvalue > _CHANCE
+                and kstest(fitted, "uniform", alternative="greater").pvalue > _CHANCE)
+
+
 @dataclass
 class WcsRefinement:
     """Outcome of refine_wcs: the positions to use, and why.
@@ -390,6 +409,11 @@ def refine_wcs(moving, reference, *, initial, pixel_origin, radius, moving_colum
     offsets = np.column_stack([part.to_value(u.arcsec) for part in first[used].spherical_offsets_to(true[used])])
     test = wcs_consistency(pixels[links[used, 0]], offsets, degree=sip_degree or 1)
     distance = first.separation(true).to_value(u.arcsec)
+    degree = sip_degree or 1
+    if chance_pairs(distance, solution.pairs["final_residual_arcsec"], radius, terms=(degree+1)*(degree+2)//2):
+        raise AlignmentError(f"The {len(links)} pairs within wcs.refine_radius_arcsec = {radius:g} look like stars that "
+                             "are close by chance: check the starting WCS and wcs.pixel_origin, or change the radius "
+                             "(larger than the error of the starting WCS, smaller than the distance between stars).")
     if solution.validation["available"]:
         held = solution.pairs["validation_holdout"].to_numpy(bool)
         before, after = distance[held], solution.validation["rms_arcsec"]

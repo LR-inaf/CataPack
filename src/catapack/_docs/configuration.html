@@ -322,8 +322,8 @@ run because the job has a problem.</p>
 </div>
 <p>The steps are <code class="docutils literal notranslate"><span class="pre">align</span></code>, <code class="docutils literal notranslate"><span class="pre">match</span></code> and <code class="docutils literal notranslate"><span class="pre">combine</span></code>, unless <code class="docutils literal notranslate"><span class="pre">[run]</span> <span class="pre">steps</span></code> lists others:
 <code class="docutils literal notranslate"><span class="pre">wcs</span></code> solves or refines the WCS of every comparison (see
-<a class="reference internal" href="wcs.html"><span class="std std-doc">Calibrating a WCS</span></a>), and the matching that follows it without an <code class="docutils literal notranslate"><span class="pre">align</span></code>
-step uses the corrected positions. <code class="docutils literal notranslate"><span class="pre">combine</span></code> is skipped, with a note, when
+<a class="reference internal" href="wcs.html"><span class="std std-doc">Calibrating a WCS</span></a>). The matching uses the positions computed last, by
+<code class="docutils literal notranslate"><span class="pre">align</span></code> or by <code class="docutils literal notranslate"><span class="pre">wcs</span></code>, unless <code class="docutils literal notranslate"><span class="pre">match.coordinates</span></code> says otherwise. <code class="docutils literal notranslate"><span class="pre">combine</span></code> is skipped, with a note, when
 <code class="docutils literal notranslate"><span class="pre">[combine]</span></code> has no outputs.</p>
 <p><strong>Everything is checked first.</strong> Missing settings, unknown columns in the
 expressions and results that would be replaced are reported together, before
@@ -331,8 +331,10 @@ anything is computed or written.</p>
 <p><strong>A catalog that fails does not stop the others.</strong> It is left out of the later
 steps, and the summary says why. Expressions such as <code class="docutils literal notranslate"><span class="pre">WAVE(&#64;F606W)</span></code> use the
 catalogs that remain; an expression that names a missing catalog makes <code class="docutils literal notranslate"><span class="pre">combine</span></code> fail.
-So does one that selects catalogs by number (<code class="docutils literal notranslate"><span class="pre">mag_[1,3]</span></code>), because the
+So does one that uses catalog numbers (<code class="docutils literal notranslate"><span class="pre">mag_2</span></code>, <code class="docutils literal notranslate"><span class="pre">mag_[1,3]</span></code>, <code class="docutils literal notranslate"><span class="pre">NS</span></code>), because the
 numbers would change.</p>
+<p><strong>Rows without a position</strong> are left out of the pairs and kept in the results; a note
+gives their number.</p>
 <section id="the-results-folder">
 <h3>The results folder<a class="headerlink" href="#the-results-folder" title="Link to this heading">¶</a></h3>
 <div class="table-wrapper colwidths-auto docutils container">
@@ -359,10 +361,10 @@ numbers would change.</p>
 <td><p>outcome, settings and input files of every catalog in that step</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">summary.json</span></code></p></td>
-<td><p>the summary of the last run</p></td>
+<td><p>the summary of the last run (a file of yours with this name is kept)</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">catapack-run.toml</span></code></p></td>
-<td><p>the job as it was run, with every file, role, missing-value marker and setting</p></td>
+<td><p>the job that gives the results in the folder: every file, role, missing-value marker and setting</p></td>
 </tr>
 </tbody>
 </table>
@@ -370,7 +372,9 @@ numbers would change.</p>
 <p><code class="docutils literal notranslate"><span class="pre">catapack</span> <span class="pre">run</span> <span class="pre">results/catapack-run.toml</span> <span class="pre">--output</span> <span class="pre">again</span></code> gives the same numbers,
 even if files are added to the data folder later. A step refuses to use
 results of an earlier one when an input file, or the way it is read, has changed
-since, and names the step to run again.</p>
+since, and names the step to run again. When only a setting has changed, the saved
+results are used with a note, and <code class="docutils literal notranslate"><span class="pre">catapack-run.toml</span></code> keeps the settings they were
+made with. Results made out of date by running an earlier step again are left out of it.</p>
 </section>
 <section id="catalogs-larger-than-the-memory">
 <h3>Catalogs larger than the memory<a class="headerlink" href="#catalogs-larger-than-the-memory" title="Link to this heading">¶</a></h3>

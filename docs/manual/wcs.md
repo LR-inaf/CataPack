@@ -61,6 +61,10 @@ the starting one needs a correction, given the scatter of the residuals:
 | `kept` | a correction is needed, but the new WCS fits worse; often a distorted field without `wcs.sip_degree` | the starting ones |
 | `solved` | there was no starting WCS (or `wcs.mode = "solve"`) | the new WCS |
 
+The step fails when the separations of the pairs are spread over the whole search
+circle, as for unrelated stars: the starting WCS is then wrong by more than
+`wcs.refine_radius_arcsec`, or the radius reaches the neighbouring stars.
+
 `step.json` and `summary.json` report the probability (`p_value`), the mean correction at
 the stars (`shift_arcsec`), the uncertainty of the fitted WCS there (`uncertainty_arcsec`, per
 axis) and the RMS before and after, on stars left out of the fit. `calibrated.*` holds

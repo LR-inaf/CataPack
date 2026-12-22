@@ -347,7 +347,8 @@ def crossmatch_to_disk(left, right, directory, *, radius, policy="unique", inval
         if records is not None: records._mmap.close(); records = None
         if left_records is not None: left_records._mmap.close(); left_records = None
         for file in stage.glob("*.bin"): file.unlink()
-        manifest = {"schema_version": 1, "timings": timings, "left_rows": ln, "right_rows": rn, "candidate_pairs": total,
+        manifest = {"schema_version": 1, "timings": timings, "left_rows": ln, "right_rows": rn,
+                    "left_without_position": ln-valid_l, "right_without_position": rn-valid_r, "candidate_pairs": total,
                     "accepted_pairs": accepted, "spatial_partitions": len(leaves),
                     "left_source": left.source_id, "right_source": right.source_id,
                     "left_identity": left_identity,"right_identity": right_identity,

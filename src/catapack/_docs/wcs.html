@@ -336,6 +336,9 @@ the starting one needs a correction, given the scatter of the residuals:</p>
 </tbody>
 </table>
 </div>
+<p>The step fails when the separations of the pairs are spread over the whole search
+circle, as for unrelated stars: the starting WCS is then wrong by more than
+<code class="docutils literal notranslate"><span class="pre">wcs.refine_radius_arcsec</span></code>, or the radius reaches the neighbouring stars.</p>
 <p><code class="docutils literal notranslate"><span class="pre">step.json</span></code> and <code class="docutils literal notranslate"><span class="pre">summary.json</span></code> report the probability (<code class="docutils literal notranslate"><span class="pre">p_value</span></code>), the mean correction at
 the stars (<code class="docutils literal notranslate"><span class="pre">shift_arcsec</span></code>), the uncertainty of the fitted WCS there (<code class="docutils literal notranslate"><span class="pre">uncertainty_arcsec</span></code>, per
 axis) and the RMS before and after, on stars left out of the fit. <code class="docutils literal notranslate"><span class="pre">calibrated.*</span></code> holds

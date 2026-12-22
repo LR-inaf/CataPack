@@ -37,7 +37,7 @@ def _sample(source, columns, priority, count=2000):
         rows = batch.source_rows[good] if rows is None else np.r_[rows,batch.source_rows[good]]
         take = np.argsort(keys,kind="stable")[:count]
         frames, keys, rows = frames.iloc[take].reset_index(drop=True),keys[take],rows[take]
-    if frames is None or not len(frames): raise AlignmentError("No finite sample coordinates.")
+    if frames is None or not len(frames): raise AlignmentError("No row has a position (and a finite sampling priority).")
     return Catalog(frames,source.id_column,source.sky,source.source_id,rows,source.metadata)
 
 
@@ -49,7 +49,7 @@ class ProjectedSource:
 
     def iter_batches(self, *, batch_size=None, columns=None):
         for batch in self.source.iter_batches(batch_size=batch_size):
-            xy = self.plane.project(*batch.coordinates_deg())
+            xy = self.plane.project_visible(*batch.coordinates_deg())
             frame = batch.table.copy()
             frame[self.columns[0]],frame[self.columns[1]] = xy.T
             yield Catalog(frame,batch.id_column,batch.sky,batch.source_id,batch.source_rows,batch.metadata)
@@ -89,11 +89,15 @@ def _tangent_plane(source, folder, memory):
     with path.open("wb") as stream:
         for batch in source.iter_batches(columns=[source.id_column, source.sky.ra, source.sky.dec]):
             ra, dec = batch.coordinates_deg()
-            if not np.isfinite(ra).all() or not np.isfinite(dec).all() or (np.abs(dec) > 90).any():
-                raise AlignmentError("Projection requires nonempty finite valid sky coordinates.")
+            valid = np.isfinite(ra) & np.isfinite(dec)
+            ra, dec = ra[valid], dec[valid]
+            if (np.abs(dec) > 90).any():
+                raise AlignmentError("Declination is outside [-90, 90] degrees.")
             sums += np.sin(np.deg2rad(ra)).sum(), np.cos(np.deg2rad(ra)).sum()
             count += len(ra)
             np.asarray(dec, float).tofile(stream)
+    if not count:
+        raise AlignmentError("No row of the reference has a sky position.")
     median = streaming_median(lambda: _read_blocks(path, float, memory), count)
     path.unlink()
     return TangentPlane(float(np.rad2deg(np.arctan2(sums[0]/count, sums[1]/count)) % 360), median)
@@ -300,7 +304,7 @@ def register_sources(moving,reference,directory,*,moving_columns=("x","y"),refer
             if target is not None: shutil.rmtree(target)
             target = stage/f"pairs-{iteration}"
             matched = crossmatch_to_disk(m,ref,target,radius=tolerance,batch_size=batch_size,_nearest=True,
-                    working_memory_mb=working_memory_mb,max_candidates=max_candidates,cancel=cancel,workers=workers,
+                    working_memory_mb=working_memory_mb,max_candidates=max_candidates,cancel=cancel,workers=workers,invalid="exclude",
                     _planar=((moving_columns,model),(reference_columns,None)),_plane_unit=unit)
             pairs = _Pairs(matched,moving_xy,reference_xy,stage/"pairs.bin",working_memory_mb)
             if len(pairs.keep) < max(6,len(_powers(degree))):
